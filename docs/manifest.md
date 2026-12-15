@@ -6,6 +6,40 @@ Read from `basedef/basedef.yml` by default. Run commands from the project root: 
 
 For a working project, start with [init and Apply](project.md). For less obvious merge behavior, compare the [two destination files](destinations.md) and their effective values before changing a Host.
 
+## Validate before deploying
+
+`basedef manifest check` is the built-in linter. Run it from the project root or as a CI step. Choose the command that matches how you deploy:
+
+Default `basedef/basedef.yml`:
+
+```sh
+basedef manifest check
+```
+
+Default file plus the `prod` overlay:
+
+```sh
+basedef -d prod manifest check
+```
+
+Independent production file, with no merge:
+
+```sh
+basedef --manifest basedef/basedef.prod.yml manifest check
+```
+
+Success prints `<base>: valid Manifest` and exits zero. On failure the command reports an error and exits nonzero. Fix the reported problem and run the check again. Validate each [destination or standalone file](project-layout.md) you intend to ship; the CLI doesn't scan unrelated YAML files.
+
+**You don't have to remember to run it first.** Commands that use a Manifest, including `deploy`, `setup` and `manifest apply`, validate the entire selected configuration before running hooks, building images or changing Hosts. Naming one Service or Host doesn't skip errors elsewhere. The agent validates the Manifest again on Apply. `init` and `auth id` don't require an existing Manifest.
+
+| Check | What it establishes |
+| --- | --- |
+| `manifest check` | Local YAML, merged fields and types, Host placement, Callsign conflicts, health timers, secret reference syntax and ingress rules. No Host connection, vault unlock or registry login. |
+| `secrets check` | The selected agents can resolve their **installed** references. It doesn't check unapplied edits or test an external login. |
+| `status api` | Current replica readiness. Read the counts and test a real request; a successful query can still report a degraded Service. |
+
+A valid Manifest isn't a dry run. It doesn't prove an image exists, a Host is reachable or your application will start. For example, `deadbolt://prod/Session/credential` can pass before the vault exists. [Pair the Host](deadbolt.md) before testing the value with `secrets check`.
+
 ## Minimal shape
 
 ```yaml

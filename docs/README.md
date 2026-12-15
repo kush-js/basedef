@@ -27,7 +27,7 @@ Already operating a Base? Jump to the [CLI reference](commands.md), [troubleshoo
 | Connect workloads | [Callsigns, Switchboard and cross-Base contracts](networking.md) · [iroh](iroh.md) · [WireGuard](wireguard.md) · [Tailscale and Headscale](tailscale.md) |
 | Publish HTTPS | [Ingress choices](ingress.md) · [Certificates and rotation](certificates.md) · [Cloudflare proxy or Tunnel](cloudflare.md) · [Dedicated load balancers](load-balancers.md) |
 | Authorize operators and CI | [Control paths](control-and-ci.md) · [Controller grants and revocation](access-policy.md) · [GitHub Actions and other CI systems](ci-recipes.md) |
-| Manage credentials | [Secret sources](secrets.md) · [Deadbolt and 1Password Connect](secret-providers.md) |
+| Manage credentials | [Secret sources](secrets.md) · [Set up Deadbolt](deadbolt.md) · [1Password Connect](secret-providers.md#use-1password-connect-instead) |
 | Export logs | [Deploy files and application logs over OpenTelemetry](telemetry.md) · [Docker rotation](logging.md#set-a-rotation-policy) |
 | Maintain running Hosts | [Operations and retirement](operations.md) · [Logs and exec](logging.md) · [Recovery](recovery.md) · [Upgrades](upgrading.md) |
 | Understand or extend basedef | [Architecture](architecture.md) · [Coding-agent skill](agent-skill.md) · [Development and verification](development.md) |

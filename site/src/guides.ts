@@ -26,7 +26,8 @@ export const groups = [
   ] },
   { title: 'Access & secrets', pages: [
     ['control-and-ci', 'Control & CI'], ['access-policy', 'Controller grants'], ['ci-recipes', 'CI workflows'],
-    ['secrets', 'Secret sources'], ['secret-providers', 'Deadbolt & 1Password'],
+    ['secrets', 'Secret sources'], ['deadbolt', 'Set up Deadbolt'],
+    ['secret-providers', 'Vaults & 1Password'],
   ] },
   { title: 'Operations', pages: [
     ['operations', 'Operating a Base'], ['logging', 'Logs & exec'], ['telemetry', 'Log export & OTel'],

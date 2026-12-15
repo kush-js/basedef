@@ -160,7 +160,7 @@ Use your own OTLP/HTTP endpoint and store the complete header value in `basedef/
 | Connect private Services | [Callsigns](docs/networking.md) · [iroh](docs/iroh.md) · [WireGuard](docs/wireguard.md) · [Tailscale and Headscale](docs/tailscale.md) |
 | Expose a public endpoint | [Certificates](docs/certificates.md) · [Cloudflare](docs/cloudflare.md) · [Load balancing](docs/load-balancers.md) |
 | Deploy from CI without storing SSH keys | [Controller grants](docs/access-policy.md) · [GitHub OIDC and Deploy tokens](docs/ci-recipes.md) |
-| Supply runtime credentials | [Environment and files](docs/environment.md) · [Deadbolt and 1Password Connect](docs/secret-providers.md) |
+| Supply runtime credentials | [Environment and files](docs/environment.md) · [Set up Deadbolt](docs/deadbolt.md) · [1Password Connect](docs/secret-providers.md#use-1password-connect-instead) |
 | Diagnose a failure or roll back | [CLI](docs/commands.md) · [Logs and exec](docs/logging.md) · [Troubleshooting](docs/troubleshooting.md) · [Recovery](docs/recovery.md) |
 | Build, test or contribute | [Development](docs/development.md) · [All documentation](docs/README.md) |
 

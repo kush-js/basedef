@@ -45,7 +45,7 @@ Host, Site and tag filters intersect. They select where a command runs; they don
 | --- | --- |
 | `basedef init` | Create the Manifest and parents, `basedef/secrets` (0600), inactive hook samples and Git/Docker ignore rules. Preserve existing files; fail if the Manifest exists. See [project layout](getting-started.md#initialize-a-project). |
 | `basedef manifest` | Print the normalized, merged local Manifest including public pins. Does not fetch a live Host's copy. |
-| `basedef manifest check` | Validate YAML, overlays, references and configuration constraints locally. Does not verify secret values, provision resources, check DNS or pull images. |
+| `basedef manifest check` | [Lint the selected Manifest](manifest.md#validate-before-deploying) locally. Exits nonzero on error. Commands using a Manifest also validate automatically. No Host, vault or registry access. |
 | `basedef manifest apply` | Admin: send the entire approved Manifest and Host-specific dotenv values to selected enrolled agents. Reconcile Wire, adapters and applicable ingress. Does not create new application Releases. |
 | `basedef setup [service]` | Admin: bootstrap selected Hosts, apply, boot missing accessories only and deploy the selected Service or all Services. Accepts Deploy flags plus repeated `--env NAME`. Not an ordinary redeploy. |
 
@@ -206,7 +206,7 @@ basedef --host data accessory exec redis redis-cli ping
 | `basedef lock acquire` | Block new administrative changes and Deploys on the selected Hosts. Not a global transaction. |
 | `basedef lock release` | Remove the mutation lock. Check why it is held before releasing. |
 
-`auth id` and `auth token` run locally. Creating a token does not check its issuer's live grants. `secrets init` also runs locally; `secrets pair-host` is an administrative request to one agent. Use [hidden invitation input](secret-providers.md#enroll-then-pair-one-host-at-a-time). `secrets status` and `secrets check` inspect the installed configuration, not unsubmitted edits.
+`auth id` and `auth token` run locally. Creating a token does not check its issuer's live grants. `secrets init` also runs locally; `secrets pair-host` is an administrative request to one agent. Follow [Set up Deadbolt](deadbolt.md) for the install order and [hidden invitation input](deadbolt.md#pair-the-host). `secrets status` and `secrets check` inspect the installed configuration, not unsubmitted edits.
 
 `lock acquire` blocks your own mutations too. It isn't a prerequisite for `deploy` and doesn't prevent an authorized `exec`. Before releasing, [establish who holds the lock](recovery.md#use-a-lock-for-maintenance-not-for-deployment).
 

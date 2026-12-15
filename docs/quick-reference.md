@@ -61,7 +61,7 @@ These are alternatives, not a script. Examples use the [API and inference Base](
 | Command | Effect |
 | --- | --- |
 | `init` | Create local starter files. No Host contact. |
-| `manifest check` / `manifest apply` | Validate locally / install the complete configuration on selected agents. Neither rolls out an image. |
+| `manifest check` / `manifest apply` | [Lint locally](manifest.md#validate-before-deploying) / install the complete configuration on selected agents. Deploys validate automatically. Neither Manifest command rolls out an image. |
 | `host bootstrap` / `host setup --yes` | Enroll a Docker-ready machine / authorize remote Docker preparation and enrollment. Neither deploys the app. |
 | `setup api` | Bootstrap, apply, boot missing accessories and deploy `api`. Use for initial setup, not every release. |
 | `deploy api` | Build, push and deploy only `api`. Bare `deploy` selects **all matching Services**. |
@@ -77,7 +77,7 @@ These are alternatives, not a script. Examples use the [API and inference Base](
 | `switchboard routes` | Inspect the installed private directory on selected agents. Doesn't prove the backend works. |
 | `ingress logs` / `ingress sync` | Read proxy logs / reconcile the installed proxy settings. |
 | `build` / `registry` | Build, push or prefetch images / manage operator registry login. |
-| `auth` / `secrets` | Manage controller credentials / inspect or pair secret sources. `auth token` prints a secret. |
+| `auth` / `secrets` | Manage controller credentials / inspect secret sources or [pair a Deadbolt Host](deadbolt.md). `auth token` prints a secret. |
 | `audit` / `lock` | Read the Host journal / inspect or change the maintenance lock. A held lock blocks your Deploy too. |
 | `prune` / `service remove` | Delete history beyond retention / delete all Releases of a Service on selected Hosts. Both can remove rollback options. |
 

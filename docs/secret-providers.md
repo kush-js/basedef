@@ -1,10 +1,10 @@
-# Pair Deadbolt or connect 1Password
+# Deadbolt details and 1Password Connect
 
 [Docs](README.md) · [Secret sources](secrets.md) · [Host enrollment](hosts.md) · [Recovery](recovery.md)
 
 How can `api` get its session key without putting it on the build or Deploy runner? Give the **agent on `edge`** access to a dedicated vault. Deadbolt keeps a synchronized copy there. With 1Password Connect the agent makes HTTPS requests to a server you operate. Neither adapter needs a vault login in the Service.
 
-Choose one of the following setups. Both use the [example Manifest](examples/basedef.yml) adapted as `basedef/basedef.yml`, with Docker ready on all three Hosts. Keep `services.api.env.clear` and replace `services.api.env.secret` rather than adding a second `secret` key. Leave `inference` and `redis` alone. Run enrollment and Apply from a trusted administrator's workstation.
+**First time?** [Set up Deadbolt from your laptop](deadbolt.md). This page covers importing a field from a file, pairing failures and the alternative of 1Password Connect. The examples assume the [example Manifest](examples/basedef.yml) adapted as `basedef/basedef.yml`, with Docker ready on all three Hosts. Keep `services.api.env.clear` and replace `services.api.env.secret` rather than adding a second `secret` key.
 
 ## Create a Deadbolt item
 
@@ -15,14 +15,7 @@ secret:
   SESSION_KEY: deadbolt://prod/Session/credential
 ```
 
-Use a vault containing only what this Host can be trusted with. **Pairing adds a vault device**, not a grant to read one field. Install a compatible [Deadbolt CLI](https://github.com/anomalyco/deadbolt) on the workstation. For a **new** vault, in a private, unrecorded terminal:
-
-```sh
-basedef manifest check
-basedef secrets init prod
-```
-
-This runs `deadbolt init prod` locally. Protect the passphrase and recovery kit separately. For an existing vault, skip initialization and unlock a trusted member device instead. Create an API item named `Session` with a text field `credential`. For example, if `SESSION_KEY_FILE` names an owner-only file outside the checkout containing exactly the intended value:
+Use a vault containing only what this Host can be trusted with. **Pairing adds a vault device**, not a grant to read one field. [Create the vault](deadbolt.md#create-the-vault-and-item) or unlock an existing one. Instead of typing the value at the prompt, you can import it from an owner-only file outside the checkout. With `SESSION_KEY_FILE` set to the path, create the `Session` item once:
 
 ```sh
 deadbolt -v prod new api credential=- --name Session < "$SESSION_KEY_FILE"
@@ -32,39 +25,15 @@ Use a unique item title or ID and the **exact** field name. `deadbolt://Session/
 
 ## Enroll, then pair one Host at a time
 
-On fresh Hosts, separate enrollment from Deploy:
+Follow [Host preparation](deadbolt.md#prepare-the-host) and [pairing with hidden input](deadbolt.md#pair-the-host) before the first Deploy. In the example, look for `bd-inference-demo-edge` in `deadbolt -v prod devices`. A new Host needs its own invitation, not a copy of another Host's state.
 
-```sh
-basedef host bootstrap
-basedef manifest apply
-basedef --host edge secrets status
-```
+Apply provisions a sidecar where an effective reference needs Deadbolt. Setting `secrets.provider: deadbolt` alone doesn't do that. The agent downloads the pinned Linux x86-64 or arm64 archive from `anoma.ly` and verifies its size and SHA-256. A running, unpaired sidecar is expected before the first join.
 
-Apply provisions a sidecar where an effective reference needs Deadbolt. Setting `secrets.provider: deadbolt` alone doesn't do that. The agent needs HTTPS access to `anoma.ly` to fetch the pinned Linux x86-64 or arm64 archive. It checks size and SHA-256 before installation. A running, unpaired sidecar is expected here.
-
-On the unlocked device run `deadbolt -v prod devices add`. Keep it online and waiting. The four-word invitation authorizes a join; use it once within five minutes. In a second private **Bash** terminal, hide input explicitly: `pair-host` reads a line from stdin but doesn't disable terminal echo itself.
-
-```bash
-(
-  set +x
-  IFS= read -rs -p 'Deadbolt invitation: ' invitation || exit 1
-  printf '\n' >&2
-  basedef --host edge secrets pair-host <<< "$invitation"
-)
-```
-
-Check `deadbolt -v prod devices` on the inviting device for `bd-inference-demo-edge` (adjust for your Base). Then run:
-
-```sh
-basedef --host edge secrets status
-basedef --host edge secrets check
-```
-
-Look for an unlocked device and available vaults. Peer counts don't prove the latest change arrived. `check` resolves each distinct effective reference in the **installed** Manifest, including applicable registry, Wire and ingress credentials, not just `SESSION_KEY`. It doesn't print values or test application authentication.
+`basedef --host edge secrets check` resolves each distinct effective reference in the **installed** Manifest, including applicable registry, Wire, ingress and log-export credentials. It doesn't print values or test application authentication. Peer counts don't prove the latest change arrived.
 
 ### When the first Apply fails
 
-- A new agent saves its first validated Manifest **before** configuring infrastructure. If Wire or ingress immediately needs a Deadbolt field, pair that Host, repeat Apply and check again. A failed batch may have left later Hosts without a Manifest; apply there before pairing.
+- A new agent saves its first validated Manifest **before** configuring infrastructure. If Wire, ingress or log export immediately needs a Deadbolt field, pair that Host, repeat Apply and check again. A failed batch may have left later Hosts without a Manifest; apply there before pairing.
 - A later configuration failure normally leaves the previous Manifest installed. If it has no Deadbolt references, `pair-host` refuses even if a sidecar exists. Stage the workload reference first, pair and check, then switch dependent infrastructure. Don't deploy the workload between these steps.
 - After an interrupted join, inspect device membership and Status before requesting another code. If pairing succeeded but unlocking failed, restore the matching `bd-<base>-state` (including `deadbolt.key`) and `bd-<base>-deadbolt-state` volumes. Don't generate a replacement key. The agent unlocks the store for unattended sync; protect both volumes and their backups.
 
