@@ -1,0 +1,187 @@
+#!/usr/bin/env bash
+# Opt-in integration test against a local Linux Docker Engine. No public listeners.
+set -euo pipefail
+bin=$(realpath "${BASEDEF_BIN:-target/debug/basedef}")
+work=$(mktemp -d)
+base=smoke-$(basename "$work" | cut -d. -f2 | tr '[:upper:]' '[:lower:]')
+prefix=bd-$base
+cd "$work"
+export HOME="$work" DEMO_VALUE=redacted-smoke-value
+unset BASEDEF_DEPLOY_TOKEN BASEDEF_GITHUB_AUDIENCE BASEDEF_AGENT_BINARY
+cleanup() {
+    docker rm -fv "$prefix-agent" >/dev/null 2>&1 || :
+    docker ps -aq --filter "label=basedef.base=$base" | xargs -r docker rm -fv >/dev/null || :
+    docker rm -fv "$prefix-registry" >/dev/null 2>&1 || :
+    docker network rm "$prefix" >/dev/null 2>&1 || :
+    docker volume ls -q --filter "name=^$prefix-" | xargs -r docker volume rm >/dev/null || :
+    docker image rm "basedef-agent:$base" >/dev/null 2>&1 || :
+    if [[ -n ${repo:-} ]]; then
+        docker image rm "$repo:v1" "$repo:v2" "$repo:bad" >/dev/null 2>&1 || :
+    fi
+    rm -rf "$work"
+}
+trap cleanup EXIT
+trap 'exit 1' INT TERM
+
+# Failures must be for the intended reason, not a bad CLI invocation, absent
+# Docker image, or a disconnected agent.
+reject() {
+    local reason=$1
+    shift
+    if "$bin" "$@" >failure.log 2>&1; then
+        echo "Unexpected success: $*" >&2
+        exit 1
+    fi
+    grep -F "$reason" failure.log || { cat failure.log >&2; exit 1; }
+    if grep -Fq "$DEMO_VALUE" failure.log; then
+        echo 'Secret disclosed in failure output' >&2
+        exit 1
+    fi
+}
+
+api_containers() {
+    docker ps -aq --filter "label=basedef.base=$base" --filter 'label=basedef.service=api' | sort
+}
+
+api_volumes() {
+    docker volume ls -q --filter "name=^$prefix-svc-api-.*-secrets$" | sort
+}
+
+docker run --name "$prefix-registry" -d -p 127.0.0.1::5000 registry:2 >/dev/null
+repo=$(docker port "$prefix-registry" 5000/tcp)/api
+cat > basedef.yml <<EOF
+base: $base
+hosts:
+  dev: {address: local}
+boot: {drain: 0, retain: 3}
+services:
+  api:
+    artifact: $repo
+    hosts: [dev]
+    replicas: 2
+    port: 80
+    health: {path: /health, timeout: 5}
+    env:
+      secret: {TEST_ENV: 'env://DEMO_VALUE'}
+      files: {TEST_FILE: 'env://DEMO_VALUE'}
+  docs:
+    artifact: nginx:alpine
+    hosts: [dev]
+    port: 80
+    env:
+      secret: [SHARED, DOCS_KEY:ORIGIN_KEY]
+      files: {CREDENTIAL: 'dotenv://ORIGIN_KEY'}
+accessories:
+  cache:
+    artifact: redis:7-alpine
+    hosts: [dev]
+    port: 6379
+EOF
+printf 'FROM nginx:alpine\nCOPY version /usr/share/nginx/html/health\n' > Dockerfile
+echo v1 >version
+"$bin" host bootstrap --env DEMO_VALUE
+cp ".basedef/$base.pins.yml" enrolled.yml
+printf 'SHARED=shared\nORIGIN_KEY=common\n' >.basedef/secrets-common
+printf 'ORIGIN_KEY="private value=one"\nUNRELATED=not-for-this-service\n' >.basedef/secrets
+printf '.basedef/secrets*\n' >.dockerignore
+"$bin" setup docs --local-image
+"$bin" service exec docs sh -ec '
+    test "$SHARED" = shared
+    test "$DOCS_KEY" = "private value=one"
+    test "$(cat /run/secrets/CREDENTIAL)" = "$DOCS_KEY"
+    test -z "${ORIGIN_KEY+x}${UNRELATED+x}"
+'
+"$bin" accessory exec cache sh -ec 'test -z "${SHARED+x}${DOCS_KEY+x}"'
+[[ -z $(docker ps -aq --filter "name=^/$prefix-deadbolt$") ]]
+printf 'ORIGIN_KEY=rotated\n' >.basedef/secrets
+"$bin" manifest apply
+mv .basedef/secrets saved-env
+"$bin" redeploy docs --local-image
+"$bin" service exec docs sh -ec 'test "$DOCS_KEY" = rotated && test "$(cat /run/secrets/CREDENTIAL)" = rotated'
+mv saved-env .basedef/secrets
+"$bin" service stop docs
+"$bin" status docs | grep -F 'docs stopped 0/1'
+"$bin" switchboard routes | grep -F 'docs.wire:80 -> unavailable'
+"$bin" service start docs
+"$bin" status docs | grep -F 'docs healthy 1/1'
+
+"$bin" deploy api --version v1
+"$bin" secrets check
+"$bin" status | grep -F 'api healthy 2/2'
+"$bin" service exec api sh -ec '
+    test -n "$TEST_ENV"
+    test "$TEST_ENV" = "$(cat /run/secrets/TEST_FILE)"
+    test "$(stat -c %a /run/secrets/TEST_FILE)" = 400
+    # BusyBox test -w can succeed as root even on a read-only mount.
+    ! touch /run/secrets/write-probe
+'
+"$bin" service exec api wget -qO- http://api.wire/health | grep -F v1
+"$bin" service exec api wget -qO- http://docs.wire/ | grep -F 'Welcome to nginx'
+"$bin" service exec api sh -c 'printf "PING\r\n" | nc -w 1 cache.wire 6379' | grep -F PONG
+"$bin" switchboard routes | grep -F 'api.wire:80'
+"$bin" logs api --grep health --since 1 --timestamps | grep -F /health
+[[ -z $("$bin" logs api --grep never-in-the-access-log) ]]
+"$bin" lock acquire
+"$bin" lock status | grep -F '[dev] locked'
+reject 'Deploy lock is held' deploy -P api --version v1
+"$bin" lock release
+
+# Re-resolve a missing file secret only on the next Deploy. The failed
+# candidate must leave neither a writer container nor its volume behind.
+before=$(api_containers)
+volumes=$(api_volumes)
+[[ $(wc -l <<<"$before") == 2 && -n $volumes ]]
+cat >basedef.missing.yml <<'EOF'
+services:
+  api:
+    env:
+      files: {TEST_FILE: 'env://ABSENT_VALUE'}
+EOF
+"$bin" -d missing manifest apply
+reject 'ABSENT_VALUE' secrets check
+reject 'ABSENT_VALUE' deploy api -P --version v1
+[[ $(api_containers) == "$before" && $(api_volumes) == "$volumes" ]]
+[[ -z $(docker ps -aq --filter "label=basedef.base=$base" --filter 'label=basedef.component=secret-writer') ]]
+"$bin" manifest apply
+"$bin" status api | grep -F 'api healthy 2/2 Release v1'
+
+echo v2 >version
+"$bin" build push api --version v2
+"$bin" build pull api --version v2
+[[ $(api_containers) == "$before" ]]
+"$bin" deploy api -P --version v2
+"$bin" service exec api wget -qO- http://api.wire/health | grep -F v2
+before=$(api_containers)
+volumes=$(api_volumes)
+printf 'FROM nginx:alpine\n' >Dockerfile
+reject 'failed readiness' deploy api --version bad
+[[ $(api_containers) == "$before" && $(api_volumes) == "$volumes" ]]
+"$bin" status | grep -F 'api healthy 2/2 Release v2'
+"$bin" service exec api wget -qO- http://api.wire/health | grep -F v2
+# A failed rollback must not stop the serving replicas.
+reject 'no matching retained Release' rollback unknown --service api
+"$bin" service releases api | grep -F 'current v2 '
+"$bin" rollback v1 --service api
+"$bin" service exec api wget -qO- http://api.wire/health | grep -F v1
+[[ -z $(docker ps --filter "network=$prefix" --format '{{.Ports}}' | grep -- '->' || :) ]]
+"$bin" audit | grep -F 'failed deploy api'
+printf 'boot: {retain: 1}\n' >basedef.prune.yml
+"$bin" -d prune manifest apply
+"$bin" prune api
+[[ $(api_containers | wc -l) == 2 && $(api_volumes | wc -l) == 1 ]]
+reject 'no matching retained Release' rollback v2 --service api
+"$bin" host bootstrap --replace --env DEMO_VALUE
+cmp enrolled.yml ".basedef/$base.pins.yml"
+"$bin" secrets check
+"$bin" redeploy docs --local-image
+"$bin" service exec docs sh -ec 'test "$DOCS_KEY" = common'
+"$bin" status | grep -F 'api healthy 2/2 Release v1'
+"$bin" service exec api wget -qO- http://api.wire/health | grep -F v1
+"$bin" service remove api --yes
+[[ -z $(api_containers) && -z $(api_volumes) ]]
+"$bin" status api | grep -F 'api not deployed'
+"$bin" accessory stop cache
+"$bin" status cache | grep -F 'cache stopped 0/1'
+"$bin" accessory start cache
+"$bin" accessory exec cache redis-cli ping | grep -F PONG
+printf 'Docker rollout, private routing, secrets, rejection, rollback, pruning and recovery passed.\n'

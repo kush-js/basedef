@@ -1,0 +1,667 @@
+//! Commands shared by operator workstations, CI runners, and the agent image.
+
+use crate::{
+    agent, build, control, host,
+    manifest::Manifest,
+    rpc::{Logs, Request},
+    secrets, wire,
+};
+use anyhow::{Context as _, Result, bail, ensure};
+use clap::{Args, Parser, Subcommand};
+use std::{fs, io::Write, net::SocketAddr, path::PathBuf, process::Stdio};
+use tokio::process::Command as Process;
+
+#[derive(Parser)]
+#[command(
+    name = "basedef",
+    version,
+    about = "Deploy Services to Linux Hosts using plain Docker"
+)]
+struct Cli {
+    #[arg(short = 'c', long, global = true, default_value = "basedef.yml")]
+    manifest: PathBuf,
+    #[arg(short = 'd', long, global = true)]
+    destination: Option<String>,
+    #[arg(long, global = true, value_delimiter = ',')]
+    host: Vec<String>,
+    #[arg(long, global = true)]
+    site: Option<String>,
+    #[arg(long, global = true)]
+    tag: Option<String>,
+    #[command(subcommand)]
+    cmd: Command,
+}
+#[derive(Subcommand)]
+enum Command {
+    /// Write a starter Manifest (will not replace an existing file).
+    Init,
+    /// Enroll Hosts, apply the Manifest, boot accessories and deploy.
+    Setup {
+        #[command(flatten)]
+        deploy: Deploy,
+        #[arg(long)]
+        env: Vec<String>,
+    },
+    /// Build, push, pull, check and switch to a Release.
+    Deploy(Deploy),
+    /// Roll out a prebuilt Artifact without rebuilding.
+    Redeploy(Deploy),
+    /// Roll back to a retained Release, defaulting to the previous one.
+    Rollback {
+        version: Option<String>,
+        #[arg(long)]
+        service: Option<String>,
+    },
+    #[command(subcommand)]
+    Build(Build),
+    /// Validate and print the merged Manifest, or apply it as an administrator.
+    Manifest {
+        #[command(subcommand)]
+        action: Option<ManifestAction>,
+    },
+    #[command(alias = "details")]
+    Status {
+        service: Option<String>,
+    },
+    Logs {
+        service: String,
+        #[command(flatten)]
+        options: Logs,
+    },
+    #[command(subcommand, alias = "app")]
+    Service(Workload),
+    #[command(subcommand)]
+    Accessory(Workload),
+    #[command(subcommand)]
+    Host(HostCmd),
+    #[command(subcommand, alias = "proxy")]
+    Ingress(Ingress),
+    #[command(subcommand)]
+    Switchboard(Switchboard),
+    Callsign {
+        service: String,
+    },
+    #[command(subcommand)]
+    Secrets(Secrets),
+    #[command(subcommand)]
+    Registry(Registry),
+    #[command(subcommand)]
+    Lock(Lock),
+    #[command(subcommand)]
+    Auth(Auth),
+    Audit,
+    Prune {
+        service: Option<String>,
+    },
+    #[command(hide = true)]
+    Agent,
+    #[command(hide = true)]
+    InternalRpc,
+    #[command(hide = true)]
+    DeadboltJoin,
+    #[command(hide = true)]
+    WireForward {
+        listen: SocketAddr,
+        target: String,
+    },
+    #[command(external_subcommand)]
+    Alias(Vec<String>),
+}
+#[derive(Subcommand)]
+enum ManifestAction {
+    Check,
+    Apply,
+}
+#[derive(Subcommand)]
+enum Switchboard {
+    Routes,
+}
+#[derive(Subcommand)]
+enum Lock {
+    Status,
+    Acquire,
+    Release,
+}
+#[derive(Subcommand)]
+enum Registry {
+    Login,
+    Logout,
+}
+#[derive(Subcommand)]
+enum Secrets {
+    Status,
+    Check,
+    PairHost,
+    /// Initialize the explicitly configured Deadbolt adapter on this workstation.
+    Init {
+        vault: String,
+    },
+}
+#[derive(Subcommand)]
+enum Auth {
+    Id,
+    Token {
+        #[arg(long)]
+        service: Option<String>,
+        #[arg(long, default_value_t = 600)]
+        ttl: u64,
+    },
+}
+#[derive(Subcommand)]
+enum HostCmd {
+    /// Install the agent via Docker (local engine or SSH). Pass --env NAME, not a value.
+    Bootstrap {
+        #[arg(long)]
+        env: Vec<String>,
+        #[arg(long)]
+        replace: bool,
+    },
+    Logs(Logs),
+    Status,
+}
+#[derive(Subcommand)]
+enum Ingress {
+    Sync,
+    Logs {
+        #[arg(long)]
+        tunnel: bool,
+        #[command(flatten)]
+        options: Logs,
+    },
+}
+#[derive(Subcommand)]
+enum Build {
+    Push(Deploy),
+    Deliver(Deploy),
+    Pull(Deploy),
+    Dev(Deploy),
+}
+#[derive(Subcommand)]
+enum Workload {
+    Boot(Deploy),
+    Reboot(Deploy),
+    Start {
+        service: String,
+    },
+    Stop {
+        service: String,
+    },
+    Restart {
+        service: String,
+    },
+    Remove {
+        service: String,
+        #[arg(long, required = true)]
+        yes: bool,
+    },
+    Logs {
+        service: String,
+        #[command(flatten)]
+        options: Logs,
+    },
+    Exec {
+        service: String,
+        #[arg(required = true, trailing_var_arg = true, allow_hyphen_values = true)]
+        argv: Vec<String>,
+    },
+    #[command(alias = "details")]
+    Status {
+        service: String,
+    },
+    #[command(alias = "containers", alias = "artifacts")]
+    Releases {
+        service: String,
+    },
+}
+#[derive(Args)]
+struct Deploy {
+    /// By default deploy all Services in the Manifest.
+    service: Option<String>,
+    /// Pull a prebuilt Artifact. Do not build or push.
+    #[arg(short = 'P', long)]
+    skip_push: bool,
+    /// Use an Artifact already present on each Host. Skip build, push and pull.
+    #[arg(long, conflicts_with = "skip_push")]
+    local_image: bool,
+    #[arg(long,conflicts_with_all=["skip_push","local_image"])]
+    no_cache: bool,
+    /// Release tag (default: Git HEAD, or the tag of a pinned prebuilt Artifact).
+    #[arg(long)]
+    version: Option<String>,
+}
+
+const STARTER: &str = r#"base: demo
+hosts:
+  dev:
+    address: local
+services:
+  api:
+    artifact: registry.example.com/team/api
+    hosts: [dev]
+    port: 3000
+    health: {path: /health, timeout: 30}
+    # Optional: read only these names from .basedef/secrets (or secrets.env_file).
+    # env:
+    #   secret: [DATABASE_URL, API_KEY]
+# Add ingress when this name points to your Host:
+# ingress:
+#   proxy: caddy  # default; or haproxy
+#   hosts: [dev]
+#   routes: {api.example.com: api}
+#   tls:
+#     email: ops@example.com
+#     cloudflare: {zone_id: YOUR_ZONE_ID, token: env://CF_API_TOKEN, proxied: true}
+"#;
+
+fn selected(m: &Manifest, hosts: &[String], service: &str) -> Result<Vec<String>> {
+    let svc = m.workload(service)?;
+    Ok(svc
+        .hosts
+        .iter()
+        .filter(|h| hosts.contains(h))
+        .cloned()
+        .collect())
+}
+
+#[derive(PartialEq, Clone, Copy)]
+enum Flow {
+    Deploy,
+    Push,
+    Deliver,
+    Pull,
+    Dev,
+    Accessory,
+}
+
+async fn deliver(m: &Manifest, hosts: &[String], opts: &Deploy, flow: Flow) -> Result<()> {
+    let services = if flow == Flow::Accessory {
+        &m.accessories
+    } else {
+        &m.services
+    };
+    if let Some(name) = &opts.service {
+        ensure!(
+            services.contains_key(name),
+            "unknown Service or accessory {name}"
+        );
+    }
+    let skip = opts.skip_push || opts.local_image || matches!(flow, Flow::Pull | Flow::Accessory);
+    ensure!(
+        !skip || !matches!(flow, Flow::Push | Flow::Dev | Flow::Deliver),
+        "build requires a buildable Artifact"
+    );
+    let mut matched = false;
+    for name in services
+        .keys()
+        .filter(|name| opts.service.as_ref().is_none_or(|s| s == *name))
+    {
+        let target = selected(m, hosts, name)?;
+        if target.is_empty() {
+            continue;
+        }
+        matched = true;
+        let svc = &services[name];
+        let version = build::version(svc, opts.version.as_deref(), skip).await?;
+        println!("{name}: {}", build::artifact(svc, &version)?);
+        if !skip {
+            build::build(m, name, &version, opts.no_cache, flow != Flow::Dev).await?;
+        }
+        match flow {
+            Flow::Push | Flow::Dev => {}
+            Flow::Deliver | Flow::Pull => {
+                host::batch(
+                    m,
+                    &target,
+                    Request::Pull {
+                        service: name.clone(),
+                        version,
+                    },
+                )
+                .await?
+            }
+            Flow::Deploy | Flow::Accessory => {
+                build::hook("pre-deploy", &m.base, name, &version).await?;
+                host::batch(
+                    m,
+                    &target,
+                    Request::Deploy {
+                        service: name.clone(),
+                        version: version.clone(),
+                        local: opts.local_image,
+                    },
+                )
+                .await?;
+                build::hook("post-deploy", &m.base, name, &version).await?;
+            }
+        }
+    }
+    ensure!(matched, "no matching workloads on the selected Hosts");
+    Ok(())
+}
+
+async fn workload(m: &Manifest, hosts: &[String], op: Workload, accessory: bool) -> Result<()> {
+    let (name, request) = match op {
+        Workload::Boot(mut opts) | Workload::Reboot(mut opts) => {
+            opts.skip_push = true;
+            return deliver(
+                m,
+                hosts,
+                &opts,
+                if accessory {
+                    Flow::Accessory
+                } else {
+                    Flow::Deploy
+                },
+            )
+            .await;
+        }
+        Workload::Status { service } => (service.clone(), Request::Status(Some(service))),
+        Workload::Releases { service } => (service.clone(), Request::History(service)),
+        Workload::Exec { service, argv } => (service.clone(), Request::Exec { service, argv }),
+        Workload::Logs { service, options } => {
+            (service.clone(), Request::Logs { service, options })
+        }
+        other => {
+            let (service, action) = match other {
+                Workload::Start { service } => (service, "start"),
+                Workload::Stop { service } => (service, "stop"),
+                Workload::Restart { service } => (service, "restart"),
+                Workload::Remove { service, yes: true } => (service, "remove"),
+                _ => bail!("removal requires --yes"),
+            };
+            (
+                service.clone(),
+                Request::Lifecycle {
+                    service,
+                    action: action.into(),
+                },
+            )
+        }
+    };
+    ensure!(
+        if accessory {
+            m.accessories.contains_key(&name)
+        } else {
+            m.services.contains_key(&name)
+        },
+        "unknown workload {name}"
+    );
+    host::batch(m, &selected(m, hosts, &name)?, request).await
+}
+
+pub async fn run() -> Result<()> {
+    let mut cli = Cli::parse();
+    match cli.cmd {
+        Command::Agent => return agent::serve().await,
+        Command::InternalRpc => return agent::proxy().await,
+        Command::DeadboltJoin => return secrets::deadbolt_join().await,
+        Command::WireForward { listen, ref target } => return wire::forward(listen, target).await,
+        Command::Init => {
+            fs::OpenOptions::new()
+                .create_new(true)
+                .write(true)
+                .open(&cli.manifest)?
+                .write_all(STARTER.as_bytes())?;
+            println!("Created {}", cli.manifest.display());
+            return Ok(());
+        }
+        Command::Auth(Auth::Id) => {
+            println!("{}", control::controller_id()?);
+            return Ok(());
+        }
+        _ => {}
+    }
+    let mut m = Manifest::load(&cli.manifest, cli.destination.as_deref())?;
+    if let Command::Alias(args) = &cli.cmd {
+        let expansion = m
+            .aliases
+            .get(&args[0])
+            .with_context(|| format!("unknown command {}", args[0]))?;
+        // clap captures the alias and all trailing arguments. Replace just the
+        // name so selectors on either side apply exactly as in a direct call.
+        let argv = std::env::args_os();
+        let prefix = argv.len() - args.len();
+        let expanded = Cli::parse_from(
+            argv.take(prefix).chain(
+                expansion
+                    .iter()
+                    .chain(&args[1..])
+                    .map(std::ffi::OsString::from),
+            ),
+        );
+        if cli.manifest != expanded.manifest || cli.destination != expanded.destination {
+            m = Manifest::load(&expanded.manifest, expanded.destination.as_deref())?;
+        }
+        cli = expanded;
+    }
+    ensure!(crate::manifest::label(&m.base), "invalid Base name");
+    host::hydrate(&mut m)?;
+    m.validate()?;
+    for h in &cli.host {
+        ensure!(m.hosts.contains_key(h), "unknown Host {h}");
+    }
+    let hosts: Vec<_> = m
+        .hosts
+        .iter()
+        .filter(|(name, h)| {
+            (cli.host.is_empty() || cli.host.contains(name))
+                && cli.site.as_ref().is_none_or(|s| h.site.as_ref() == Some(s))
+                && cli.tag.as_ref().is_none_or(|s| h.tags.contains(s))
+        })
+        .map(|(name, _)| name.clone())
+        .collect();
+    ensure!(!hosts.is_empty(), "no matching Hosts");
+    let request = match cli.cmd {
+        Command::Manifest { action: None } => {
+            print!("{}", serde_yaml_ng::to_string(&m)?);
+            return Ok(());
+        }
+        Command::Manifest {
+            action: Some(ManifestAction::Check),
+        } => {
+            println!("{}: valid Manifest", m.base);
+            return Ok(());
+        }
+        Command::Manifest {
+            action: Some(ManifestAction::Apply),
+        } => {
+            let files = secrets::dotenv::prepare(&m, &hosts, cli.destination.as_deref())?;
+            return host::apply(&m, &hosts, files).await;
+        }
+        Command::Host(HostCmd::Bootstrap { env, replace }) => {
+            return host::bootstrap(&mut m, &hosts, &env, replace).await;
+        }
+        Command::Host(HostCmd::Logs(options)) => Request::Logs {
+            service: "@agent".into(),
+            options,
+        },
+        Command::Host(HostCmd::Status) => Request::Status(None),
+        Command::Setup { deploy, env } => {
+            let files = secrets::dotenv::prepare(&m, &hosts, cli.destination.as_deref())?;
+            host::bootstrap(&mut m, &hosts, &env, false).await?;
+            host::apply(&m, &hosts, files).await?;
+            if m.accessories
+                .values()
+                .any(|s| s.hosts.iter().any(|h| hosts.contains(h)))
+            {
+                let opt = Deploy {
+                    service: None,
+                    version: None,
+                    skip_push: true,
+                    local_image: deploy.local_image,
+                    no_cache: false,
+                };
+                deliver(&m, &hosts, &opt, Flow::Accessory).await?;
+            }
+            if m.services.is_empty() {
+                return Ok(());
+            }
+            return deliver(&m, &hosts, &deploy, Flow::Deploy).await;
+        }
+        Command::Deploy(opts) => return deliver(&m, &hosts, &opts, Flow::Deploy).await,
+        Command::Redeploy(mut opts) => {
+            opts.skip_push = true;
+            return deliver(&m, &hosts, &opts, Flow::Deploy).await;
+        }
+        Command::Build(op) => {
+            let (o, f) = match op {
+                Build::Push(o) => (o, Flow::Push),
+                Build::Dev(o) => (o, Flow::Dev),
+                Build::Deliver(o) => (o, Flow::Deliver),
+                Build::Pull(o) => (o, Flow::Pull),
+            };
+            return deliver(&m, &hosts, &o, f).await;
+        }
+        Command::Rollback { version, service } => {
+            let name = service
+                .or_else(|| {
+                    (m.services.len() == 1).then(|| m.services.keys().next().unwrap().clone())
+                })
+                .context("specify --service for rollback")?;
+            return host::batch(
+                &m,
+                &selected(&m, &hosts, &name)?,
+                Request::Rollback {
+                    service: name,
+                    version,
+                },
+            )
+            .await;
+        }
+        Command::Service(op) => return workload(&m, &hosts, op, false).await,
+        Command::Accessory(op) => return workload(&m, &hosts, op, true).await,
+        Command::Status {
+            service: Some(name),
+        } => {
+            return host::batch(
+                &m,
+                &selected(&m, &hosts, &name)?,
+                Request::Status(Some(name)),
+            )
+            .await;
+        }
+        Command::Status { service: None } => Request::Status(None),
+        Command::Logs { service, options } => {
+            return host::batch(
+                &m,
+                &selected(&m, &hosts, &service)?,
+                Request::Logs { service, options },
+            )
+            .await;
+        }
+        Command::Ingress(op) => {
+            let ing = m.ingress.as_ref().context("no ingress configured")?;
+            let targets = hosts
+                .into_iter()
+                .filter(|h| ing.hosts.contains(h))
+                .collect::<Vec<_>>();
+            let req = match op {
+                Ingress::Sync => Request::Ingress,
+                Ingress::Logs { tunnel, options } => Request::Logs {
+                    service: if tunnel { "@cloudflared" } else { "@ingress" }.into(),
+                    options,
+                },
+            };
+            return host::batch(&m, &targets, req).await;
+        }
+        Command::Switchboard(Switchboard::Routes) => Request::Routes,
+        Command::Callsign { service } => {
+            let svc = m.workload(&service)?;
+            let callsign = svc.callsign(&service);
+            if let Some(port) = svc.port {
+                println!("{callsign}.wire:{port}");
+            } else {
+                println!("{callsign}");
+            }
+            return Ok(());
+        }
+        Command::Secrets(Secrets::PairHost) => {
+            ensure!(hosts.len() == 1, "select one Host with --host");
+            eprintln!("Deadbolt pairing code (stdin):");
+            let mut code = String::new();
+            std::io::stdin().read_line(&mut code)?;
+            Request::Pair(code.trim().into())
+        }
+        Command::Secrets(Secrets::Init { vault }) => {
+            ensure!(
+                secrets::deadbolt_configured(&m),
+                "secrets init requires a deadbolt:// reference or secrets.provider: deadbolt"
+            );
+            return build::run(
+                Process::new("deadbolt")
+                    .arg("init")
+                    .arg(vault)
+                    .stdin(Stdio::inherit()),
+            )
+            .await;
+        }
+        Command::Secrets(Secrets::Status) => Request::SecretsStatus,
+        Command::Secrets(Secrets::Check) => Request::SecretsCheck,
+        Command::Auth(Auth::Token { service, ttl }) => {
+            if let Some(s) = &service {
+                m.workload(s)?;
+            }
+            println!("{}", control::token(&m.base, service.as_deref(), ttl)?);
+            return Ok(());
+        }
+        Command::Lock(op) => Request::Lock(match op {
+            Lock::Acquire => Some(true),
+            Lock::Release => Some(false),
+            Lock::Status => None,
+        }),
+        Command::Registry(Registry::Login) => {
+            return build::login(&m, cli.destination.as_deref()).await;
+        }
+        Command::Registry(Registry::Logout) => {
+            return build::run(
+                Process::new("docker")
+                    .arg("logout")
+                    .arg(&m.registry.context("registry required")?.server),
+            )
+            .await;
+        }
+        Command::Audit => Request::Audit,
+        Command::Prune { service } => {
+            if let Some(s) = &service {
+                m.workload(s)?;
+            }
+            for (name, _) in m
+                .workloads()
+                .filter(|(n, _)| service.as_ref().is_none_or(|s| s == *n))
+            {
+                let group = selected(&m, &hosts, name)?;
+                if !group.is_empty() {
+                    host::batch(&m, &group, Request::Prune(name.clone())).await?;
+                }
+            }
+            return Ok(());
+        }
+        _ => bail!("invalid command alias"),
+    };
+    host::batch(&m, &hosts, request).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn split_deploy_and_global_destinations() {
+        let cli = Cli::try_parse_from([
+            "basedef",
+            "deploy",
+            "api",
+            "-P",
+            "-d",
+            "prod",
+            "--version",
+            "deadbeef",
+        ])
+        .unwrap();
+        assert_eq!(cli.destination.as_deref(), Some("prod"));
+        let Command::Deploy(opts) = cli.cmd else {
+            panic!()
+        };
+        assert!(opts.skip_push && opts.version.as_deref() == Some("deadbeef"));
+        assert!(Cli::try_parse_from(["basedef", "deploy", "-P", "--no-cache"]).is_err());
+    }
+}
