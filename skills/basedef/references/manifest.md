@@ -14,6 +14,7 @@ services:
   web:
     hosts: [dev]
     artifact: nginx:alpine
+    callsign: web
     port: 80
     health: {path: /}
 ```
@@ -37,6 +38,7 @@ services:
   api:
     hosts: [edge]
     artifact: registry.example.org/team/api
+    callsign: api
     builder: {context: ./api, dockerfile: ./api/Dockerfile}
     replicas: 2
     port: 3000
@@ -49,6 +51,7 @@ services:
   inference:
     hosts: [gpu]
     artifact: registry.example.org/team/inference
+    callsign: inference
     port: 8000
     health: {path: /ready, timeout: 120, interval: 2}
 accessories:
@@ -66,8 +69,8 @@ An actual database needs application-level authentication and a backup plan. A t
 
 ## Field checklist
 
-- `base` is a lowercase DNS label up to 50 characters. Use distinct Bases and independent storage per environment. Hosts, workloads and Callsigns use lowercase DNS labels up to 63 characters. No duplicate workload names across `services` and `accessories`, duplicate Callsigns, `localhost` Callsign or `bd-<base>-` Callsign prefix.
-- Every workload needs unique, nonempty `hosts` and an `artifact`. A port enables TCP addressing; omit it for a worker. Specify `cmd` as a list, `volumes` as Docker bind strings, `labels` as string values outside `basedef.*`, numeric `cpus`, bytes in `memory`, Docker `user`, `logging.driver` and string `logging.options`. No arbitrary `docker run` option map.
+- `base` is a lowercase DNS label up to 50 characters. Use distinct Bases and independent storage per environment. Hosts, workloads, Wire names and Callsigns use lowercase DNS labels up to 63 characters. No duplicate workload names across `services` and `accessories`. Reject overlapping Callsigns on the same Wire, ambiguous Host-qualified names, `localhost`, `dns`, `switchboard` or the `bd-<base>-` Callsign prefix.
+- Every workload needs unique, nonempty `hosts` and an `artifact`. Only **explicit** `callsign` plus `port` enables receiving TCP over Wire. Omit `callsign` for outbound-only access. A port alone can serve local ingress and health checks. Set `wires: [default, asia]` to join the default and a named Wire declared under top-level `wires: {asia: {}}`. Lists replace, not append. Specify `cmd` as a list, `volumes` as Docker bind strings, `labels` as string values outside `basedef.*`, numeric `cpus`, bytes in `memory`, Docker `user`, `logging.driver` and string `logging.options`. No arbitrary `docker run` option map.
 - `replicas` is per Host. Accessories have one per Host, no transparent replication. `health.path` requires `port` and an absolute, encoded path. No path means TCP when a port is set. In all cases Docker must report running and healthy if the image has a health check.
 - `builder` supports `context`, `dockerfile`, `platforms`, `args`, `target`, `remote` (existing Buildx builder name), `cache_from`, `cache_to`. Never put sensitive data in `args`. The operator controls the build; the installed Host Manifest controls the repository used for a pull.
 - `boot.limit` = parallel Hosts, not containers. `wait`, `drain`, `stop_timeout` are seconds. `retain` includes the current Release; `1` prevents local rollback.

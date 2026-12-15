@@ -1,4 +1,5 @@
-# A destination is a recursive merge. Lists, including volumes, replace base lists.
+# The overlay inherits the api, inference and cache Callsigns.
+# Maps merge recursively. Lists, including wires and volumes, replace base lists.
 base: inference-prod
 hosts:
   edge: {address: deploy@prod-edge.example.org}

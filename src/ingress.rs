@@ -186,6 +186,10 @@ pub fn validate(m: &Manifest) -> Result<()> {
             s.port.is_some_and(|p| p != 0),
             "ingress Service {service} requires a port"
         );
+        ensure!(
+            s.callsign.is_some() || i.hosts.iter().all(|host| s.hosts.contains(host)),
+            "ingress Service {service} requires an explicit Callsign for a remote backend"
+        );
         if let Some(path) = s.health.as_ref().and_then(|h| h.path.as_deref()) {
             health_path(path).with_context(|| format!("Service {service}"))?;
         }
@@ -839,7 +843,7 @@ mod tests {
 base: test
 hosts: {one: {}, two: {}, app: {}}
 services:
-  api: {hosts: [app], artifact: nginx, port: 80}
+  api: {hosts: [app], artifact: nginx, callsign: api, port: 80}
 ingress:
   hosts: [one, two]
   routes: {api.example.org: api}
@@ -1069,6 +1073,7 @@ frontend service
                 docker: crate::docker::Docker::new()?,
                 base: m.base.clone(), prefix: format!("bd-test-{}", &id[..12]),
                 host: "edge".into(), network: "bridge".into(), agent: "localhost".into(),
+                wire: Default::default(),
                 root: dir.clone(), policy: Default::default(), http: reqwest::Client::new(),
                 live: Default::default(), switchboard: Default::default(), gate: Default::default(),
             };

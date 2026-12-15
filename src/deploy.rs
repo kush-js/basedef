@@ -142,8 +142,17 @@ async fn create(
     }
     labels["basedef.service"] = json!(name);
     labels["basedef.release"] = json!(release.version);
-    labels["basedef.callsign"] = json!(svc.callsign(name));
-    let mut config = json!({"Image":release.image,"Env":env,"Labels":labels,"HostConfig":{"NetworkMode":ctx.network,"Binds":binds,"RestartPolicy":{"Name":"unless-stopped"}}});
+    if let Some(callsign) = &svc.callsign {
+        labels["basedef.callsign"] = json!(callsign);
+    }
+    let mut config = json!({
+        "Image": release.image, "Env": env, "Labels": labels,
+        "HostConfig": {
+            "NetworkMode": ctx.network, "Binds": binds, "RestartPolicy": {"Name":"unless-stopped"},
+            "Dns": [ctx.wire.ip],
+        },
+        "NetworkingConfig": {"EndpointsConfig": {(ctx.network.as_str()): {}, (ctx.wire.name.as_str()): {}}}
+    });
     if !svc.cmd.is_empty() {
         config["Cmd"] = json!(svc.cmd);
     }
@@ -169,7 +178,7 @@ async fn create(
         release.containers.push(id);
         ctx.docker.start(release.containers.last().unwrap()).await?;
     }
-    Ok(())
+    ctx.wire.access.refresh().await
 }
 
 fn address(v: &Value, network: &str, port: u16) -> Option<String> {
@@ -248,6 +257,7 @@ async fn wait_ready(ctx: &Context, svc: &Service, release: &Release) -> Result<V
 }
 
 pub async fn refresh(ctx: &Context, m: &Manifest) -> Result<bool> {
+    ctx.wire.access.refresh().await?;
     let mut current = BTreeMap::new();
     for (name, svc) in m.workloads().filter(|(_, s)| s.hosts.contains(&ctx.host)) {
         let h = history(ctx, name)?;
@@ -295,7 +305,7 @@ async fn stop(ctx: &Context, m: &Manifest, release: &Release) -> Result<()> {
     for id in &release.containers {
         ctx.docker.stop(id, m.boot.stop_timeout).await?;
     }
-    Ok(())
+    ctx.wire.access.refresh().await
 }
 
 pub async fn roll(
@@ -406,6 +416,7 @@ pub async fn lifecycle(ctx: &Context, m: &Manifest, name: &str, action: &str) ->
             for id in &active.containers {
                 ctx.docker.start(id).await?;
             }
+            ctx.wire.access.refresh().await?;
             let targets = wait_ready(ctx, svc, active).await?;
             h.stopped = false;
             route(ctx, m, name, targets, &h).await?;

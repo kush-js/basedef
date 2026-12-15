@@ -25,6 +25,8 @@ pub struct Manifest {
     pub control: Control,
     #[serde(default)]
     pub wire: wire::Wire,
+    #[serde(default)]
+    pub wires: BTreeMap<String, wire::Network>,
     pub ingress: Option<ingress::Ingress>,
     #[serde(default)]
     pub secrets: secrets::Secrets,
@@ -90,6 +92,8 @@ impl Registry {
 pub struct Service {
     pub hosts: Vec<String>,
     pub callsign: Option<String>,
+    #[serde(default = "default_wires")]
+    pub wires: Vec<String>,
     pub artifact: String,
     pub port: Option<u16>,
     #[serde(default = "one")]
@@ -110,14 +114,12 @@ pub struct Service {
     pub logging: Option<Logging>,
     pub user: Option<String>,
 }
-fn one() -> u16 {
-    1
+fn default_wires() -> Vec<String> {
+    vec!["default".into()]
 }
 
-impl Service {
-    pub fn callsign<'a>(&'a self, name: &'a str) -> &'a str {
-        self.callsign.as_deref().unwrap_or(name)
-    }
+fn one() -> u16 {
+    1
 }
 
 #[derive(Clone, Serialize, Deserialize, Default)]
@@ -237,6 +239,7 @@ impl Manifest {
     pub fn workloads(&self) -> impl Iterator<Item = (&String, &Service)> {
         self.services.iter().chain(&self.accessories)
     }
+
     pub fn workload(&self, name: &str) -> Result<&Service> {
         self.services
             .get(name)
@@ -274,17 +277,11 @@ impl Manifest {
             }
         }
         let mut names = BTreeSet::new();
-        let mut callsigns = BTreeSet::new();
         self.env.validate()?;
         for (name, svc) in self.workloads() {
             ensure!(
                 label(name) && names.insert(name),
                 "invalid or duplicate Service name {name}"
-            );
-            let callsign = svc.callsign(name);
-            ensure!(
-                label(callsign) && callsigns.insert(callsign) && callsign != "localhost",
-                "invalid or duplicate Callsign {callsign}"
             );
             ensure!(
                 !svc.hosts.is_empty()
@@ -404,7 +401,7 @@ mod tests {
     fn rejects_ambiguous_or_unknown_routes() {
         for service in [
             "{artifact: api, hosts: [missing]}",
-            "{artifact: api, hosts: [here], callsign: db}",
+            "{artifact: api, hosts: [here], callsign: switchboard}",
             "{artifact: api, hosts: [here], port: 0}",
         ] {
             let m:Manifest=serde_yaml_ng::from_str(&format!("base: app\nhosts: {{here: {{}}}}\nservices: {{api: {service}}}\naccessories: {{db: {{artifact: redis, hosts: [here]}}}}" )).unwrap();

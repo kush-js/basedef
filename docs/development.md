@@ -98,7 +98,7 @@ On interruption, inspect resources from that run and remove only what it created
 | CLI and Manifest | [cli.rs](../src/cli.rs), [manifest.rs](../src/manifest.rs) |
 | Bootstrap, control and permissions | [host.rs](../src/host.rs), [control.rs](../src/control.rs), [auth.rs](../src/control/auth.rs), [github.rs](../src/control/github.rs), [rpc.rs](../src/rpc.rs) |
 | Agent state and Releases | [agent.rs](../src/agent.rs), [deploy.rs](../src/deploy.rs), [docker.rs](../src/docker.rs), [build.rs](../src/build.rs) |
-| Wire and Switchboard | [wire.rs](../src/wire.rs), [router.rs](../src/wire/router.rs), [sidecars.rs](../src/wire/sidecars.rs), [peer TLS](../src/wire/tls.rs) |
+| Wire and Switchboard | [wire.rs](../src/wire.rs), [DNS](../src/wire/dns.rs), [bridge](../src/wire/bridge.rs), [router.rs](../src/wire/router.rs), [sidecars.rs](../src/wire/sidecars.rs), [peer TLS](../src/wire/tls.rs) |
 | Ingress and ACME | [ingress.rs](../src/ingress.rs), [Caddy](../src/ingress/caddy.rs), [tls.rs](../src/tls.rs) |
 | Secret adapters | [secrets.rs](../src/secrets.rs), [dotenv](../src/secrets/dotenv.rs), [Deadbolt](../src/secrets/deadbolt.rs), [1Password](../src/secrets/onepassword.rs) |
 

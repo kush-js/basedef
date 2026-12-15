@@ -17,6 +17,8 @@
 
 The CLI chooses build settings and target Hosts from local files. The agent uses **the approved Manifest on that Host** to choose the repository, mounts, environment and runtime options. A Deploy request carries a Service and Release, not a replacement configuration. If the versions disagree, stop and reconcile deliberately. Do not treat a Deploy error as permission to apply an unreviewed Manifest.
 
+A Deploy doesn't grant [Wire access](networking.md) or install edited Callsigns, memberships or peer pins. Apply those changes as an admin on all affected Hosts. A caller needs Wire membership, not its own listening port. If you're [upgrading from v0.1.0](getting-started.md#change-or-upgrade), replace agents first, apply and recreate **all** workloads. Restarting an old container doesn't add the internal bridge or DNS configuration.
+
 ## Build once and deploy the same tag
 
 ```sh

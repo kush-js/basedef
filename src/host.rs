@@ -9,13 +9,16 @@ use crate::{
     manifest::{Host, Manifest, Transport},
     rpc::Request,
     secrets::dotenv,
+    wire,
 };
 use anyhow::{Context as _, Result, bail, ensure};
+use ipnet::Ipv4Net;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
     io::Write,
+    net::Ipv4Addr,
     path::{Path, PathBuf},
     process::{Command, Stdio},
     time::Duration,
@@ -124,6 +127,86 @@ fn validate_env(env: &[String]) -> Result<()> {
     Ok(())
 }
 
+// Keep the bridge MAC stable on --replace too: existing callers cache the
+// hardware address for every virtual IP, not just the agent's DNS address.
+fn wire_endpoint(network: &str, subnet: Ipv4Net) -> String {
+    let ip = Ipv4Addr::from(u32::from(subnet.network()) + 2);
+    let [a, b, c, d] = ip.octets();
+    format!("name={network},ip={ip},mac-address=02:bd:{a:02x}:{b:02x}:{c:02x}:{d:02x}")
+}
+
+// Keep service IPs outside Docker's allocation range, with no address or
+// route on the bare Host. The existing Base bridge still carries egress.
+fn wire_network(host: &Host, prefix: &str, base: &str) -> Result<String> {
+    let network = format!("{prefix}-wire");
+    let list = execute(host, &["network", "ls", "-q"], None)?;
+    let mut args = vec!["network", "inspect", "--format", "{{json .}}"];
+    args.extend(list.lines());
+    let networks = execute(host, &args, None)?;
+    let mut occupied = Vec::new();
+    for line in networks.lines() {
+        let info: serde_json::Value = serde_json::from_str(line)?;
+        let pools = info["IPAM"]["Config"]
+            .as_array()
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+        if info["Name"] == network {
+            ensure!(
+                info["Internal"] == true
+                    && info["Labels"]["basedef.wire.bridge"] == base
+                    && info["Driver"] == "bridge"
+                    && !pools.is_empty(),
+                "refusing to reuse unrelated network {network}"
+            );
+            let subnet: Ipv4Net = pools[0]["Subnet"]
+                .as_str()
+                .context("missing Wire subnet")?
+                .parse()?;
+            ensure!(
+                subnet.prefix_len() == 20
+                    && pools[0]["IPRange"]
+                        == format!("{}/21", Ipv4Addr::from(u32::from(subnet.network()) + 2048)),
+                "unexpected Docker address range on {network}"
+            );
+            return Ok(wire_endpoint(&network, subnet));
+        }
+        occupied.extend(
+            pools
+                .iter()
+                .filter_map(|pool| pool["Subnet"].as_str()?.parse::<Ipv4Net>().ok()),
+        );
+    }
+    let subnet = (0..2048u32)
+        .map(|n| Ipv4Net::new(Ipv4Addr::from(0x0a80_0000 + (n << 12)), 20).unwrap())
+        .find(|pool| {
+            !occupied
+                .iter()
+                .any(|net| net.contains(pool) || pool.contains(net))
+        })
+        .context("no free /20 for the internal Wire bridge")?;
+    let start = u32::from(subnet.network());
+    let range = format!("{}/21", Ipv4Addr::from(start + 2048));
+    execute(
+        host,
+        &[
+            "network",
+            "create",
+            "--internal",
+            "--opt",
+            "com.docker.network.bridge.inhibit_ipv4=true",
+            "--label",
+            &format!("basedef.wire.bridge={base}"),
+            "--subnet",
+            &subnet.to_string(),
+            "--ip-range",
+            &range,
+            &network,
+        ],
+        None,
+    )?;
+    Ok(wire_endpoint(&network, subnet))
+}
+
 fn install(m: &Manifest, name: &str, host: &Host, env: &[String], replace: bool) -> Result<()> {
     let prefix = format!("bd-{}", m.base);
     let agent = format!("{prefix}-agent");
@@ -216,6 +299,7 @@ fn install(m: &Manifest, name: &str, host: &Host, env: &[String], replace: bool)
         );
     }
     validate_env(env)?;
+    let wire_network = wire_network(host, &prefix, &m.base)?;
     if current {
         let sidecar = format!("{prefix}-wire-transport");
         if exists(&sidecar)?
@@ -251,11 +335,20 @@ fn install(m: &Manifest, name: &str, host: &Host, env: &[String], replace: bool)
         "unless-stopped",
         "--network",
         &prefix,
+        "--network",
+        &wire_network,
+        "--cap-add",
+        "NET_ADMIN",
         "-v",
         "/var/run/docker.sock:/var/run/docker.sock",
         "-v",
         &volume,
     ];
+    let binding;
+    if let Some(address) = wire::tailnet_binding(m, name) {
+        binding = format!("{address}:{}", wire::PEER_PORT);
+        args.extend(["--publish", &binding]);
+    }
     for key in env {
         args.extend(["--env", key.as_str()]);
     }

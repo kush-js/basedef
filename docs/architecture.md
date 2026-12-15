@@ -2,51 +2,80 @@
 
 [Docs](README.md) · [Manifest](manifest.md) · [Access](control-and-ci.md)
 
-`basedef` has two roles. The operator CLI runs builds and coordinates batches. The same executable runs inside an agent container on each Host, talks to Docker Engine over its Unix socket, and maintains local routes. There is no separate scheduler or central database. If a Host goes away, basedef does not automatically provision a replacement or move its workloads.
+The operator runs `basedef` on a workstation or in CI. The same executable runs in **one agent container per Base on each enrolled Host**. That agent handles control requests, manages Docker, runs Switchboard DNS, checks health and routes private TCP connections. There is no leader, central database or container per Callsign.
+
+Here an HTTPS request reaches the `api` Service on `edge`. The API reads from the `redis` accessory on `data` using its Callsign, `cache`. Solid arrows trace the request and cache lookup. Dashed arrows show how the operator and agents manage the deployment.
 
 ```mermaid
-flowchart TB
-  M[Manifest and public pins] --> CLI[Operator CLI or CI]
-  CLI -->|Buildx push| REG[Image registry]
+flowchart TD
+  M[Manifest and pins] -.-> CLI[Operator CLI or CI]
+  CLI -.->|Buildx push| REG[Image registries]
   subgraph H1[Host: edge]
-    D1[Docker Engine] <-->|Unix socket| A1[Agent and Switchboard]
     T[Optional cloudflared] -->|loopback| P[Caddy or HAProxy]
-    A1 -.->|configure| P
-    P --> API[API replicas]
-    API -->|inference.wire:8000| F[Callsign forwarder]
-    F --> A1
-    K1[Optional secret sources] --> A1
+    P -->|HTTP| API[api Service]
+    API -->|cache.wire:6379| A1[Agent with Switchboard]
+    S1[State and secrets] -.-> A1
+    A1 -.->|socket| D1[Docker Engine]
   end
-  subgraph H2[Host: compute]
-    A2[Agent and Switchboard] <-->|Unix socket| D2[Docker Engine]
-    A2 --> INF[Inference replicas]
-    K2[Optional secret sources] --> A2
+  subgraph H2[Host: data]
+    S2[State and secrets] -.-> A2[Agent with Switchboard]
+    A2 -->|TCP 6379| DB[redis accessory]
+    A2 -.->|socket| D2[Docker Engine]
   end
-  CLI -->|enroll| D1
-  CLI <-->|control| A1
-  CLI <-->|control| A2
-  U[HTTPS clients] -->|direct or Cloudflare proxy| P
-  U --> CF[Cloudflare edge]
-  CF <-->|outbound tunnel| T
-  D1 -->|pull| REG
-  D2 -->|pull| REG
-  A1 <-->|Wire: pinned peer streams| A2
+  U[HTTPS client] -->|TLS on 443| P
+  U -->|Cloudflare Tunnel| T
+  CLI -.->|Deploy and Status| A1
+  CLI -.->|Boot and Status| A2
+  A1 -->|Encrypted Wire| A2
+  D1 -.->|pull| REG
+  D2 -.->|pull| REG
 ```
 
-The two public paths are alternatives. With no `ingress`, the proxy and connector are absent. The agent is not a public API endpoint.
+## Follow a request
 
-## Four separate decisions
+1. **Ingress.** The agent configures Caddy or HAProxy to route a public hostname to ready `api` replicas. The proxy can terminate TLS on Host TCP 443, directly or behind the Cloudflare proxy. Alternatively, Cloudflare terminates TLS at its edge and `cloudflared` opens an outbound encrypted Tunnel, handing HTTP to the proxy over shared loopback. With the Tunnel, the proxy publishes no Host port. Omit [ingress](ingress.md) for a private Base.
+2. **DNS.** The API connects to `redis://cache.wire:6379`. Docker's embedded resolver forwards the lookup to the agent on `edge`. `switchboard.wire` is that local DNS server (UDP and TCP 53), not an administrative endpoint. The answer directs the API's TCP connection to the local agent.
+3. **Routing.** The agent uses its applied Manifest and public peer pins to choose a placement. In this example only `data` hosts `redis`, so the agent opens an encrypted [Wire](networking.md) stream to the pinned agent on `data`. That agent connects to a healthy local Redis container on port 6379. Neither Host publishes the database port.
 
-1. **Placement:** the Manifest names Hosts for each Service and accessory. Sites and tags filter operator actions. They do not alter connectivity or confer access.
-2. **Control:** how an operator reaches an agent. Direct Docker access is administrative. Remote iroh verifies a pinned endpoint and controller proof, Deploy token or GitHub OIDC grant. [Control and CI](control-and-ci.md)
-3. **Wire:** how containers reach peers by Callsign. Each Host gets a Docker bridge, local forwarders for port-bearing workloads and a Switchboard based on the applied Manifest. Each remote peer has a Wire identity distinct from its control identity. [Networking](networking.md)
-4. **Ingress:** which HTTP hostnames are public, where TLS terminates, and whether the proxy publishes TCP 443. Only named Services become public. [Ingress](ingress.md)
+The caller chooses how much freedom to give Switchboard:
+
+- **Nearest:** `cache.wire:6379` tries healthy replicas on the caller's Host, then other Hosts in the same named Site, then the remaining Hosts. A local connection needs no remote peer.
+- **Exact Host:** `cache.data.wire:6379` selects only healthy replicas on `data`. No other Host will receive that connection. The key `redis` is not an additional address.
+
+Only managed Services and accessories with both an explicit Callsign and a TCP port receive Wire traffic. A caller needs membership, not a Callsign. The agent checks that membership on DNS lookup and again on connection. The Wire does not move open connections or provide general access to a Host's network.
+
+## Named Wires and separate Bases
+
+An application can belong to more than one named Wire. In this example, a caller on `asia` and `africa` reaches two independent databases. The remote path needs a peer contract on both sides.
+
+```mermaid
+flowchart TD
+  subgraph Apps[Base: apps]
+    Client[API on edge] -->|PostgreSQL over TCP| Local[Local Switchboard]
+    Local -->|db.asia.wire:5432| LocalDB[Postgres on asia]
+    Imports[Imports db on africa] -.-> Local
+  end
+  subgraph Storage[Base: storage]
+    Exports[Exports db to edge] -.-> Remote[Remote Switchboard]
+    Remote -->|Declared port 5432| RemoteDB[Postgres on africa]
+  end
+  Local -->|db.africa.wire via pinned iroh| Remote
+```
+
+Within a Base, `wire.transport` selects iroh, WireGuard or Tailscale. Across Bases, the two agents authenticate with **Wire public keys**, not controller keys, deploy tokens or shared credentials. Imports declare the name and port. Exports grant a specific peer access to a local Callsign on that Wire. An import cannot be exported again. A missing membership, wrong pin, wrong port or absent grant cannot select another database. See [Wire configuration and examples](networking.md).
+
+## From enrollment to a Release
+
+1. **Enroll.** On a fresh supported Linux Host, `host setup` can install Docker Engine and containerd over SSH. With Docker already available, use `host bootstrap`. Enrollment imports the Linux binary into a Docker image, starts the agent and records separate public control and Wire identities. There is no basedef OS package or system service on the Host.
+2. **Apply.** The Manifest assigns each Service and accessory to specific Hosts. Enroll all peers first, then run `manifest apply` on all affected Hosts. Each agent stores the approved Manifest and resolves [secret references](secrets.md) for its workloads and infrastructure. Sites and tags can filter operator actions; neither grants access.
+3. **Build and deploy.** In this example `basedef accessory boot redis` starts a prebuilt image on `data`. `basedef deploy api` uses Buildx to push the API image, then requests a Release on `edge`. The agent uses the Docker Unix socket to pull the image and start replicas with the **already approved** configuration. A Deploy does not replace the Manifest.
+4. **Check health.** The agent checks container state, image health checks and configured TCP or HTTP readiness before switching Service traffic. It keeps probing live replicas. `basedef status api` reports the Release and ready versus desired replicas. Check the actual HTTPS and cache paths too: a DNS answer or healthy connector alone does not prove the request works.
+
+[Control](control-and-ci.md) carries commands and Status, not application traffic. Local Docker and Docker over SSH (including over Tailscale) give administrative access. With iroh the operator verifies the pinned control endpoint and the agent checks a controller proof, scoped Deploy token or GitHub OIDC grant. Deploy-only credentials cannot read Status. Registry push and pull credentials are separate from these grants.
 
 ## What runs on the Host
 
-`host setup` runs a one-time shell script over the existing SSH connection. For fresh supported machines this installs Docker Engine and containerd, not a basedef OS package or service. Enrollment imports the Linux binary into a Docker image. The agent container uses the Docker socket and a named volume. Restart policy `unless-stopped` lets Docker restore the agent after a reboot.
-
-The proxy, Tunnel connector, forwarding helpers and managed adapters are containers. Selecting **host** Tailscale explicitly reuses your existing host installation; it isn't installed by basedef. The **container** mode avoids that dependency. Docker controls the lifetime of all basedef components even when a container shares a network namespace.
+Each Service replica and accessory runs in its own container on the Base network and a dedicated internal Wire bridge. The agent uses `NET_ADMIN` **in its container's network namespace** to give different routes their own virtual addresses, even when they share the same port. It binds DNS to that bridge only. The proxy, Tunnel connector and optional managed integrations such as Deadbolt and userspace Tailscale run in separate containers. Host Tailscale instead reuses an existing installation that you manage.
 
 Inspect the target Engine (replace `demo` with your Base name):
 
@@ -68,12 +97,16 @@ docker inspect -f '{{.Config.Cmd}} {{.HostConfig.RestartPolicy.Name}}' bd-demo-a
 | Per-Release secret volumes | Read-only in workloads; removed when that Release is discarded. |
 | Optional companion volumes | Direct Caddy ACME storage (separate production/staging), Tailscale node state and Deadbolt vault state. |
 
-At startup the agent restores local routes before processing control requests. It periodically probes current Releases and refreshes infrastructure. A CLI disconnect does not cancel an accepted remote rollout. Use [Status and audit](operations.md) before retrying. A lock is per Host, not a transaction spanning the entire Base.
+## Restarts and outages
+
+- **Local restart.** Docker's `unless-stopped` policy restarts the agent and running workloads after a reboot unless you stopped them deliberately. The agent restores routes from local state before accepting control requests. Back up agent state separately from application data. Never run two copies of the same Host identity.
+- **Lost Host.** Surviving agents keep routing independently. A nearest-name call can use another healthy placement if one already exists. In the example, losing `data` leaves `api` without its cache. No agent provisions a replacement Host, migrates workloads or copies volumes. Plan [placement and data recovery](operations.md#move-or-retire-a-workload) and external ingress failover separately.
+- **Interrupted rollout.** The CLI coordinates [Deploy batches](deployments.md), but disconnecting does not cancel an accepted remote rollout. Locks and Release journals are per Host. There is no Base-wide transaction or automatic distributed rollback. Check [Status and audit](operations.md) on each Host before retrying.
 
 ## Security checklist
 
 - Treat the agent, Docker socket, enrollment account and anyone with administrative Docker access as Host administrators. Never publish the Engine socket or mount it in an application. Review mounts, images, aliases, build context and executable hooks before trusting a Manifest.
-- Use separate Bases, credentials and volumes for different trust domains. A Base is not a tenant isolation boundary against a Host administrator. Callsigns are routing names, not authorization policies. Authenticate databases and internal APIs even on an encrypted Wire.
+- Use separate Bases, credentials and volumes for different trust domains. Wire membership limits paths through Switchboard, not direct IP access between containers on the same Docker bridge. A Base is not a tenant isolation boundary against a Host administrator. Authenticate databases and internal APIs even on an encrypted Wire.
 - Limit controller grants, protect the registry and require approval on production CI environments. Someone who can choose running code may read all secrets available to that code.
 - Keep real secrets out of Git, build contexts, `env.clear`, logs and command-line arguments. Protect private volumes and backups. Revoke compromised credentials at their issuer; deleting a container cannot revoke a leaked token.
 - Decide inbound firewall rules separately for IPv4 and IPv6. Review Docker-published ports and cloud security groups. basedef does not close unrelated listeners or manage your firewall.

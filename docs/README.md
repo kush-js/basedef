@@ -15,7 +15,7 @@ These guides describe the CLI in this checkout. Use `basedef --version` and `bas
 | --- | --- |
 | [CLI](commands.md) | All public commands, aliases, arguments, flags and exit behavior |
 | [Architecture](architecture.md) | Control and traffic paths, permissions, persistence and failure boundaries |
-| [Wire](networking.md) | Callsigns, Switchboard, iroh, WireGuard and both Tailscale modes |
+| [Wire](networking.md) | Callsigns, named Wires, cross-Base peers, Switchboard, iroh, WireGuard and both Tailscale modes |
 | [Ingress](ingress.md) | Direct HTTPS, Cloudflare proxy, custom certificates, Tunnel and dedicated load balancers |
 | [Secrets](secrets.md) | Host vs operator resolution, rotation and provider setup |
 | [Control and CI](control-and-ci.md) | Enrollment policy, scopes, tokens and GitHub Actions OIDC |
@@ -28,7 +28,7 @@ These guides describe the CLI in this checkout. Use `basedef --version` and `bas
 | Term | Meaning |
 | --- | --- |
 | Base | An environment named by `base`. Use distinct names for separate environments. |
-| Site | A named grouping by provider, region or location. It does not provision machines. |
+| Site | A named grouping of Hosts. Nearest routes prefer the same Site after local targets. It does not provision machines. |
 | Host | A Linux machine with a Docker Engine and an enrolled basedef agent. |
 | Manifest | The YAML desired state, merged with an optional destination overlay. |
 | Service | A deployed application or worker. An accessory is a separately managed supporting workload. |
@@ -36,9 +36,9 @@ These guides describe the CLI in this checkout. Use `basedef --version` and `bas
 | Release | A version installed on a Host. The journal records the image ID, container IDs and any secret volume. |
 | Deploy | Create a Release and switch traffic to the ready replicas. |
 | Status | Host reachability and the readiness of deployed workloads. |
-| Wire | Private TCP connectivity between Hosts. |
-| Callsign | Stable workload name, independent of its current addresses. |
-| Switchboard | Each agent's directory of Callsigns, placements and live endpoints. |
+| Wire | A private DNS and TCP scope for member workloads. A Base has `default` and optional named Wires. |
+| Callsign | Explicit receiving name for a Service or accessory. A TCP port is also needed for a route. |
+| Switchboard | Each agent's directory of Wire names, placements and live endpoints, used for DNS and TCP routing. |
 
 ## Example project
 

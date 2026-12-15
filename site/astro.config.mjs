@@ -17,13 +17,15 @@ function guides() {
         link.url = `/docs/${page}${hash ? `#${hash}` : ''}`;
       } else if (path.startsWith('examples/')) link.url = `/docs/${path}`;
     });
-    visit(tree, 'code', (block) => {
-      if (block.lang !== 'mermaid') return;
+    let heading = '';
+    visit(tree, (block) => {
+      if (block.type === 'heading') heading = block.children[0]?.value ?? '';
+      if (block.type !== 'code' || block.lang !== 'mermaid') return;
       const svg = renderMermaidSVG(block.value, {
         bg: '#141b17', fg: '#edf2ed', accent: '#58f588', line: '#a0ada4',
         font: 'sans-serif', transparent: true, padding: 18, nodeSpacing: 38,
       });
-      const name = file.stem === 'architecture' ? 'Control and traffic paths' : 'Release rollout and rollback';
+      const name = heading.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;');
       const data = Buffer.from(svg).toString('base64');
       block.type = 'html';
       block.value = `<figure class="diagram"><label><input type="checkbox"> Full size</label><div tabindex="0" aria-label="${name}"><img src="data:image/svg+xml;base64,${data}" alt="${name}"></div></figure>`;

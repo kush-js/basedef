@@ -481,6 +481,98 @@ fn ci_credentials_do_not_fall_back_to_local_docker_or_ssh() {
 }
 
 #[test]
+fn only_explicit_callsigns_generate_nearest_and_exact_wire_names() {
+    let dir = tempdir().unwrap();
+    let cli = || basedef(dir.path());
+    fs::write(
+        dir.path().join("basedef.yml"),
+        r#"
+base: lab
+hosts: {hostxyz: {}, edge: {}}
+wires: {asia: {}, africa: {}}
+services:
+  worker: {hosts: [edge], artifact: app, port: 9000, wires: [asia, africa]}
+  db: {hosts: [edge], artifact: postgres, port: 5432, callsign: cache, wires: [africa]}
+accessories:
+  redis: {hosts: [hostxyz], artifact: redis, port: 6379, callsign: cache, wires: [default, asia]}
+"#,
+    )
+    .unwrap();
+    assert_eq!(
+        ok(cli().args(["callsign", "redis"])),
+        "cache.wire:6379\ncache.asia.wire:6379\n"
+    );
+    assert_eq!(
+        ok(cli().args([
+            "--host", "hostxyz", "callsign", "redis", "--wire", "default"
+        ])),
+        "cache.hostxyz.wire:6379\n"
+    );
+    assert_eq!(
+        ok(cli().args(["callsign", "db", "--host", "edge"])),
+        "cache.edge.africa.wire:5432\n"
+    );
+    rejected(
+        cli().args(["callsign", "redis", "--host", "edge"]),
+        "not placed on edge",
+    );
+    rejected(
+        cli().args(["callsign", "redis", "--wire", "africa"]),
+        "not on Wire africa",
+    );
+    rejected(cli().args(["callsign", "worker"]), "no explicit Callsign");
+}
+
+#[test]
+fn collisions_stop_all_mutations_before_build_or_host_access() {
+    let dir = tempdir().unwrap();
+    let cli = || basedef(dir.path());
+    fs::write(
+        dir.path().join("basedef.yml"),
+        r#"
+base: prod
+hosts: {asia: {address: local}, edge: {address: local}}
+wires: {asia: {}}
+services:
+  api: {hosts: [asia], artifact: app, callsign: cache, port: 3000}
+accessories:
+  redis: {hosts: [edge], artifact: redis, callsign: cache, port: 6379}
+"#,
+    )
+    .unwrap();
+    for args in [
+        &["deploy", "api", "--host", "asia"][..],
+        &["deploy", "api", "-P", "--version", "v1"],
+        &["build", "push", "api"],
+        &["setup"],
+        &["host", "setup", "--yes"],
+        &["manifest", "apply"],
+    ] {
+        rejected(
+            cli().args(args),
+            "Callsign conflict: cache.wire is claimed by api and redis",
+        );
+    }
+    fs::write(
+        dir.path().join("basedef.test.yml"),
+        "accessories: {redis: {wires: [asia]}}\n",
+    )
+    .unwrap();
+    rejected(
+        cli().args(["-d", "test", "manifest", "check"]),
+        "Callsign conflict: cache.asia.wire",
+    );
+    for reserved in ["dns", "switchboard", "localhost", "bd-prod-agent"] {
+        fs::write(
+            dir.path().join("basedef.test.yml"),
+            format!("services: {{api: {{callsign: {reserved}}}}}\n"),
+        )
+        .unwrap();
+        rejected(cli().args(["-d", "test", "deploy"]), "reserved Callsign");
+    }
+}
+
+#[test]
 fn destructive_or_ambiguous_operations_fail_before_host_access() {
     let dir = tempdir().unwrap();
     let cli = || basedef(dir.path());

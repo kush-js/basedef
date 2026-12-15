@@ -16,8 +16,8 @@ use sha2::{Digest, Sha256};
 use tokio::time::{sleep, timeout};
 
 use super::{
-    CALL_PORT, PEER_PORT, SOCKS_PORT, Tailscale, TailscaleMode, Transport, WireGuard, key_valid,
-    udp_port,
+    PEER_PORT, SOCKS_PORT, Tailscale, TailscaleMode, Transport, WireGuard, key_valid,
+    tailnet_binding, udp_port,
 };
 use crate::{Context, manifest::Manifest, secrets};
 
@@ -124,40 +124,24 @@ async fn ensure_helper(
     Ok(true)
 }
 
-fn forwarder(image: &str, network: &str, listen: String, target: String) -> Value {
-    json!({
-        "Image": image,
-        "Cmd": ["/basedef", "wire-forward", listen, target],
-        "User": "65534:65534",
-        "Env": ["TOKIO_WORKER_THREADS=1"],
-        "HostConfig": {"NetworkMode": network, "ReadonlyRootfs": true, "PidsLimit": 32}
-    })
-}
-
-fn callsign(image: &str, network: &str, agent: &str, name: &str, alias: &str, port: u16) -> Value {
-    let mut spec = forwarder(
-        image,
-        network,
-        format!("0.0.0.0:{port}"),
-        format!("{agent}:{CALL_PORT}/{name}"),
-    );
-    // This sysctl is private to this unprivileged, single-Service netns.
-    if port < 1024 {
-        spec["HostConfig"]["Sysctls"] = json!({"net.ipv4.ip_unprivileged_port_start":"0"});
-    }
-    spec["NetworkingConfig"] = json!({"EndpointsConfig": {
-        (network): {"Aliases": [alias, format!("{alias}.wire")]}
-    }});
-    spec
-}
-
 pub(super) async fn apply(ctx: &Context, m: &Manifest) -> Result<Topology> {
     let agent = ctx
         .docker
         .inspect(&ctx.agent)
         .await?
         .context("Wire requires a running agent")?;
-    let image = agent["Image"].as_str().context("missing agent image ID")?;
+    let binding = &agent["HostConfig"]["PortBindings"][format!("{PEER_PORT}/tcp")];
+    let correct = match tailnet_binding(m, &ctx.host) {
+        Some(address) => {
+            binding[0]["HostIp"] == address.ip().to_string()
+                && binding[0]["HostPort"] == address.port().to_string()
+        }
+        None => binding.is_null(),
+    };
+    ensure!(
+        correct,
+        "Host Tailscale binding changed; run host bootstrap --replace"
+    );
     let bridge = agent["NetworkSettings"]["Networks"][&ctx.network]["IPAddress"]
         .as_str()
         .context("agent not on the Base bridge")?
@@ -171,14 +155,12 @@ pub(super) async fn apply(ctx: &Context, m: &Manifest) -> Result<Topology> {
         inbound: bridge,
         destinations: BTreeMap::new(),
     };
-    let service_container = |name: &str| ctx.component(&format!("call-{name}"));
-    let mut desired: BTreeSet<_> = m
-        .workloads()
-        .filter(|(_, svc)| svc.port.is_some())
-        .map(|(name, _)| service_container(name))
-        .collect();
+    let mut desired = BTreeSet::new();
     let transport = ctx.component("wire-transport");
-    if m.hosts.len() > 1 && m.wire.transport != Transport::Iroh {
+    if m.hosts.len() > 1
+        && m.wire.transport != Transport::Iroh
+        && tailnet_binding(m, &ctx.host).is_none()
+    {
         desired.insert(transport.clone());
     }
     // Track new names before creating anything, even if setup is interrupted.
@@ -186,24 +168,11 @@ pub(super) async fn apply(ctx: &Context, m: &Manifest) -> Result<Topology> {
     if !desired.is_subset(&old) {
         save_names(ctx, &old.union(&desired).cloned().collect())?;
     }
-    if desired.contains(&transport) {
+    if m.hosts.len() > 1 {
         match m.wire.transport {
             Transport::WireGuard => wireguard(ctx, m, &transport, &mut topology).await?,
             Transport::Tailscale => tailscale(ctx, m, &agent, &transport, &mut topology).await?,
-            Transport::Iroh => unreachable!(),
-        }
-    }
-    for (name, svc) in m.workloads() {
-        if let Some(port) = svc.port {
-            let spec = callsign(
-                image,
-                &ctx.network,
-                &ctx.agent,
-                name,
-                svc.callsign(name),
-                port,
-            );
-            ensure_helper(ctx, &service_container(name), spec, &[]).await?;
+            Transport::Iroh => (),
         }
     }
     cleanup(ctx, &old, &desired).await?;
@@ -335,26 +304,9 @@ async fn tailscale(
         .as_ref()
         .context("missing wire.tailscale")?;
     let port = ts.port.unwrap_or(PEER_PORT);
-    match ts.mode {
-        TailscaleMode::Host => {
-            // Only this tiny bind-only forwarder joins the Host network. It
-            // has neither Docker access nor a mount of the tailscaled socket.
-            let ip = ts.addresses[&ctx.host];
-            let image = agent["Image"].as_str().context("missing agent image")?;
-            let spec = forwarder(
-                image,
-                "host",
-                format!("{ip}:{port}"),
-                format!("{}:{PEER_PORT}", topo.bridge),
-            );
-            if ensure_helper(ctx, name, spec, &[]).await? {
-                check_started(ctx, name).await.context("host Tailscale requires a live tailscale0 with the configured address and an unused port")?;
-            }
-        }
-        TailscaleMode::Userspace => {
-            topo.inbound = Ipv4Addr::LOCALHOST;
-            userspace(ctx, m, ts, agent, name, port).await?;
-        }
+    if ts.mode == TailscaleMode::Userspace {
+        topo.inbound = Ipv4Addr::LOCALHOST;
+        userspace(ctx, m, ts, agent, name, port).await?;
     }
     for host in m.hosts.keys().filter(|host| **host != ctx.host) {
         let dest = match ts.mode {
@@ -434,20 +386,6 @@ async fn userspace(
 mod tests {
     use super::*;
     use base64::{Engine as _, engine::general_purpose::STANDARD};
-
-    #[test]
-    fn callsign_aliases_keep_colliding_ports_private() {
-        let a = callsign("sha256:abc", "base-net", "agent", "payments", "api", 80);
-        let b = callsign("sha256:abc", "base-net", "agent", "assets", "cdn", 80);
-        assert_eq!(
-            a["NetworkingConfig"]["EndpointsConfig"]["base-net"]["Aliases"],
-            json!(["api", "api.wire"])
-        );
-        assert_ne!(a["Cmd"][3], b["Cmd"][3]);
-        assert_eq!(a["Cmd"][2], "0.0.0.0:80");
-        assert!(a["HostConfig"].get("PortBindings").is_none());
-        assert!(a["HostConfig"].get("Binds").is_none());
-    }
 
     #[test]
     fn hub_only_routes_other_hosts_and_cannot_proxy_arbitrary_ips() {

@@ -63,6 +63,7 @@ pub struct Context {
     pub http: reqwest::Client,
     pub live: Arc<RwLock<BTreeMap<String, Vec<String>>>>,
     pub switchboard: Arc<Mutex<wire::Switchboard>>,
+    pub(crate) wire: wire::Bridge,
     pub gate: Arc<Mutex<()>>,
 }
 
@@ -79,6 +80,7 @@ pub(crate) fn test_context(root: &Path) -> Result<Context> {
         host: "edge".into(),
         network: "bridge".into(),
         agent: "localhost".into(),
+        wire: Default::default(),
         root: root.into(),
         policy: Default::default(),
         http: reqwest::Client::new(),
@@ -138,6 +140,15 @@ impl Context {
         secrets::reconcile(self, m).await?;
         deploy::refresh(self, m).await?;
         wire::reconcile(self, m).await?;
+        self.wire
+            .access
+            .set_members(
+                m.workloads()
+                    .filter(|(_, s)| s.hosts.contains(&self.host))
+                    .map(|(name, s)| (name.clone(), s.wires.clone()))
+                    .collect(),
+            )
+            .await;
         // Only issue certificates when a route is first needed or this Host is a dedicated LB.
         if let Some(ing) = &m.ingress
             && ing.hosts.contains(&self.host)
@@ -288,10 +299,15 @@ pub async fn serve() -> Result<()> {
     let enrollment: Enrollment = serde_json::from_slice(&fs::read(root.join("host.json"))?)?;
     enrollment.policy.validate()?;
     let prefix = format!("bd-{}", enrollment.base);
+    let docker = Docker::new()?;
+    let agent = format!("{prefix}-agent");
+    let mut dns_workers = tokio::task::JoinSet::new();
+    let wire = wire::Bridge::start(&docker, &agent, &prefix, &mut dns_workers).await?;
     let ctx = Context {
-        docker: Docker::new()?,
+        docker,
+        wire,
         network: prefix.clone(),
-        agent: format!("{prefix}-agent"),
+        agent,
         prefix,
         base: enrollment.base,
         host: enrollment.host,

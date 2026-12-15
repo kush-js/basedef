@@ -4,7 +4,7 @@
 
 ## Run a private web server
 
-Use an empty directory and a disposable Linux Docker Engine. Run `docker context show` first. The agent gets administrative access to that Engine via the Docker socket. This example deploys one container and publishes **no ports**.
+Use an empty directory and a disposable Linux Docker Engine. Run `docker context show` first. The agent gets administrative access to that Engine via the Docker socket. This example runs one agent and one web container and publishes **no ports**.
 
 Save this as `basedef.yml`:
 
@@ -16,6 +16,7 @@ services:
   web:
     hosts: [dev]
     artifact: nginx:alpine
+    callsign: web
     port: 80
     health: {path: /}
 ```
@@ -28,11 +29,13 @@ basedef service exec web wget -qO- http://web.wire:80/
 basedef logs web --lines 10
 ```
 
-`-P` pulls the prebuilt image. Look for `web healthy 1/1 Release alpine` and the nginx welcome page. The request runs inside the Docker network, not against `localhost:80` on your laptop. The agent and state persist until you [clean up the demo](getting-started.md#clean-up-the-local-demo).
+`-P` pulls the prebuilt image. Look for `web healthy 1/1 Release alpine` and the nginx welcome page. `callsign: web` and `port: 80` opt the Service into receiving connections on the default Wire. The request runs inside the web container, not against `localhost:80` on your laptop. The agent and state persist until you [clean up the demo](getting-started.md#clean-up-the-local-demo).
 
 ## Connect three Hosts
 
-The API runs on `edge`, inference on `gpu` and Redis on `data`. The API dials `inference.wire:8000` and `cache.wire:6379` over iroh. `cache` is the Redis accessory’s Callsign. No reverse proxy or public application port is required.
+The API runs on `edge`, inference on `gpu` and Redis on `data`. All three join the default Wire and explicitly receive as `api`, `inference` and `cache`. The API dials `inference.wire:8000` and `cache.wire:6379` over iroh. To target only `data`, use `cache.data.wire:6379`. `redis` is the accessory key for CLI commands, not its DNS name. No reverse proxy or public application port is required.
+
+See [Wire addressing](networking.md#addressing-and-traffic) to restrict callers to a named Wire, or [connect two Bases](networking.md#connect-two-bases) without granting deployment access.
 
 [Download basedef.yml](examples/basedef.yml)
 

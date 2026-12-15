@@ -316,11 +316,9 @@ These terms are used consistently for basedef concepts:
   - `wireguard`
   - `tailscale` — with a choice of containerized userspace Tailscale or the
     Host's existing Tailscale.
-- **Callsigns and Switchboard**: every Service gets a stable **Callsign**
-  identity instead of relying on IP addresses; **Switchboard** is the
-  communications directory, service discovery, and routing control plane that
-  resolves Callsigns to live endpoints across the Wire, dialable from any Host
-  or container regardless of transport.
+- **Callsigns and Switchboard**: Services and accessories opt into receiving
+  Wire traffic with an explicit Callsign and port. Each Host agent runs
+  Switchboard, which resolves names and routes member workloads' connections.
 - **Closed ports by default**: the only public listener is the reverse proxy
   on 443 (when proxy ingress is used). With Cloudflare Tunnel ingress, no
   inbound ports are open at all.
@@ -723,34 +721,20 @@ Adopt Kamal's push-from-anywhere model:
 
 ### Callsigns, addressing, and Switchboard
 
-- **Callsign:** every Service gets a stable identity (e.g., `inference`)
-  instead of relying on IP addresses. Callsigns survive Deploys, Host moves,
-  and multiple instances; callers dial Callsigns, not Host/container IPs.
-  `basedef callsign api` shows/manages a Service's Callsign.
-- **Switchboard** is the communications directory, service discovery, and
-  routing control plane: it maps Callsigns to owning Hosts/endpoints, tracks
-  which live container backs each Service through rolling Deploys, holds
-  routing decisions used by ingress, load balancing, and Wire, and exposes
-  them via `basedef switchboard routes`. Agents register Callsigns/endpoints
-  with Switchboard and apply its routes; implementation details TBD.
-- Transport-independent Service addresses, e.g. `inference.wire:8000`,
-  `redis.wire:6379` (Callsign + port; `inference` resolves through
-  Switchboard); Host names (e.g. `api-1.wire`) for admin/debug. Exact internal
-  domain suffix TBD; `.wire` is the working example.
-- DNS delivery mechanism is still open: public A records pointing at private
-  Wire IPs, basedef Switchboard-driven DNS with container `--dns` set at
-  creation, or `--add-host` injection (ground-up tool can set these freely).
-- Port preservation: dialing `name:port` should keep the Service's port across
-  transports. With single-Wire-IP transports (Tailscale host node, L3) two
-  exposed Services on one Host cannot share a port; may need per-Service
-  virtual IPs/forwarders or explicit port mapping.
+- A **Callsign** is explicit. Without `callsign` and `port` a workload can
+  initiate connections on its Wires, but cannot receive Wire traffic.
+- `cache.wire` selects the nearest healthy placement. `cache.data.wire`
+  selects the `data` Host only. Named Wires use `cache.asia.wire` and
+  `cache.data.asia.wire`. No generated or bare aliases.
+- **Switchboard** runs in each agent, not on a central server. DNS and
+  TCP routing check membership. See [networking](docs/networking.md) for
+  isolated Wires and explicit cross-Base iroh imports and exports.
 
 ### Wire transports
 
-Every agent runs a local Switchboard. On the Base bridge, an unprivileged
-forwarder per Callsign provides `<callsign>` and `<callsign>.wire` Docker DNS
-aliases. The agent chooses a healthy replica on each new TCP connection.
-Services can share a port because they have distinct aliases and containers.
+The agent provides private DNS and a virtual address per route on an internal
+Wire bridge. It chooses a healthy replica for each new TCP connection.
+Services can share a port without running a container per Callsign.
 The ingress pool uses local replicas directly and a private forwarding socket
 per remote Host. Backend HTTP probes cross the Wire to test the real origin.
 Traffic within a Host does not need a VPN. Cross-Host choices:
@@ -768,8 +752,8 @@ Traffic within a Host does not need a VPN. Cross-Host choices:
   independent official Tailscale container, with `auth_key` as a secret
   reference and persistent state. Use MagicDNS or `addresses` keyed by Host.
   `mode: host` uses an existing tailnet: provide the Hosts' Tailscale IPv4
-  `addresses` and omit `auth_key`. Only the forwarding helper uses Host
-  networking; basedef does not install or reconfigure Tailscale. Permit the
+  `addresses` and omit `auth_key`. Docker binds the agent peer port to the
+  specified tailnet address. basedef does not reconfigure Tailscale. Permit the
   configured TCP port (default `16421`) in tailnet policy.
 
 WireGuard and Tailscale routes additionally authenticate the peer's Wire
@@ -901,12 +885,14 @@ services:
   inference:
     hosts: [inference-1]
     artifact: registry.example.com/myapp-inference
+    callsign: inference
     builder: {context: ./inference}
     port: 8000
 accessories:
   redis:
     artifact: redis:7-alpine
     hosts: [redis-1]
+    callsign: redis
     port: 6379
     volumes: [redis-data:/data]
 ingress:
@@ -928,7 +914,7 @@ load balancer can be a separate Host listed only under `ingress.hosts`.
   extension/plugin.
 - Vocabulary fixed: Base, Host, Site, Wire, Service, Deploy, Manifest,
   Switchboard, Callsign, Artifact, Release, Status.
-- Every Service gets a stable Callsign identity; Switchboard is the
+- Services explicitly opt into a stable Callsign identity; Switchboard is the
   communications directory, service discovery, and routing control plane.
 - Rust single static binary; CLI and agent are the same binary.
 - Hosts are Linux machines requiring only Docker (SSH only for initial

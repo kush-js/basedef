@@ -17,7 +17,7 @@ Use the installed `basedef` CLI, not Kamal, Docker Compose, Swarm or a hand-writ
 Read only the references needed for the request. Paths are relative to this skill directory, not the user's application repository.
 
 - [Manifest authoring](references/manifest.md): create or review YAML, migrate from Kamal, map a Dockerfile or split a Base across Hosts.
-- [Networking and TLS](references/traffic.md): choose the Wire, check Callsign reachability, expose an HTTPS endpoint or rotate an origin certificate.
+- [Networking and TLS](references/traffic.md): choose Wires, validate opt-in Callsigns and Host-qualified names, check cross-Base import/export permissions, expose an HTTPS endpoint or rotate an origin certificate.
 - [Access and secrets](references/access.md): enroll Hosts or controllers, change policy, set up GitHub Actions OIDC, dotenv, Deadbolt or 1Password.
 - [Operations and recovery](references/operations.md): exact command choices, rollout ordering, diagnostics, failed candidates, pruning and data safety.
 

@@ -2,29 +2,191 @@
 
 [Docs](README.md) · [Architecture](architecture.md) · [Ingress](ingress.md)
 
-Use an internal address such as `http://inference.wire:8000` or `redis://cache.wire:6379` in the caller. A Callsign defaults to the workload key. In the [multi-Host example](examples/basedef.yml), the accessory `redis` overrides it with `callsign: cache`.
+To **receive** private TCP connections, give a Service or accessory both a `callsign` and a `port`. To **call** it, join the same Wire. A caller can be a background worker with neither field.
+
+In the [multi-Host example](examples/basedef.yml), `redis` is the accessory key, `cache` is its explicit Callsign and `6379` is its container port. The API uses `redis://cache.wire:6379`. To see the nearest address, the exact address on `data` and the routes on the caller's Host:
 
 ```sh
 basedef callsign redis
+basedef --host data callsign redis
 basedef --host edge switchboard routes
 basedef status redis
 basedef accessory exec redis redis-cli ping
 ```
 
-`callsign` computes the name locally. It does **not** prove reachability. The last command tests the database locally on its Host, not the network hop from the API. Also test from a client container using its own client or a known safe read-only request.
+The first two commands compute `cache.wire:6379` and `cache.data.wire:6379` from the local Manifest. `switchboard routes` shows active Wire names on the selected agent. Neither proves reachability. The last command tests Redis locally, not the hop from the API. Also test from the actual caller with its client or a safe read-only request.
 
 ## Addressing and traffic
 
-- A workload with `port` gets Docker DNS aliases `<callsign>` and `<callsign>.wire` on each Base bridge. They aren't public DNS records and do not automatically resolve on the operator laptop or Host OS. Two Services can use the same container port. Without a port there is no TCP route.
-- The agent selects a placement and then a ready replica for each new connection, rotating across choices and trying alternatives on connection failure. An inbound peer can reach local placements only. The proxy can use local replica IPs and separate private forwarding addresses for remote Hosts.
-- A route may show a remote forwarding socket even when its far end is down. Check the application protocol end to end. Existing TCP connections are not moved between replicas, and `boot.drain` can end before long sessions finish.
-- This is TCP Service routing, not a general-purpose IP VPN, arbitrary UDP forwarding or an SSH service. `wire.transport` is independent of [control transport](control-and-ci.md#control-paths).
+There is no implicit Callsign. `port` alone can support readiness checks and local ingress; it doesn't create a Wire name. A Callsign without a port has no DNS or TCP target. With `callsign: cache` on `redis`, use `cache.wire`, not `redis.wire`, `redis.data.wire` or bare `cache`. No application port is published on the Host.
+
+### Join one or more Wires
+
+`wire` (singular) sets the Base's transport. Top-level `wires` declares additional named Wires. `default` always exists; don't declare it. On **each** Service or accessory, omitting `wires` means `[default]`. An explicit list **replaces** that default. `wires: []` disables Wire access in both directions.
+
+```yaml
+base: shop
+hosts:
+  edge: {address: deploy@edge.example.org}
+  hostxyz: {address: deploy@data.example.org}
+wire:
+  transport: iroh
+wires:
+  asia: {}
+  africa: {}
+services:
+  worker:
+    hosts: [edge]
+    artifact: registry.example.org/shop/jobs:v42
+    wires: [asia]
+    env:
+      clear:
+        REDIS_URL: redis://cache.asia.wire:6379
+accessories:
+  redis:
+    hosts: [hostxyz]
+    artifact: redis:7-alpine
+    callsign: cache
+    port: 6379
+    wires: [default, asia, africa]
+```
+
+| Wire | Nearest ready placement | Exact placement on `hostxyz` |
+| --- | --- | --- |
+| `default` | `cache.wire:6379` | `cache.hostxyz.wire:6379` |
+| `asia` | `cache.asia.wire:6379` | `cache.hostxyz.asia.wire:6379` |
+| `africa` | `cache.africa.wire:6379` | `cache.hostxyz.africa.wire:6379` |
+
+The worker can use only the `asia` row. A named Wire doesn't search other Wires, even for the same Callsign. The default form has **no** extra `default` label. In an exact address the Host key comes **before** the Wire name.
+
+```sh
+basedef callsign redis
+basedef callsign redis --wire africa
+basedef --host hostxyz callsign redis --wire asia
+```
+
+These print all three nearest addresses, only `cache.africa.wire:6379`, and only `cache.hostxyz.asia.wire:6379`, respectively. Use the receiving **workload key** as the argument. `basedef callsign worker` fails because the worker has no explicit Callsign; that does not prevent it from connecting.
+
+Run `basedef manifest check` before applying. Use lowercase DNS labels, not dotted names. `localhost`, `dns`, `switchboard` and the `bd-<base>-` prefix are reserved for Callsigns. Within **one Wire**, a Callsign can belong to only one Service, accessory or import, even if the ports differ. Multiple placements of one workload are fine. Different workloads can reuse a Callsign on disjoint Wires. Avoid collisions between Host and Wire names: `cache.asia.wire` cannot mean both an exact Host `asia` on `default` and the nearest `cache` on `asia`. Ambiguous addresses are rejected before deployment.
+
+### How a connection is chosen
+
+For each new connection to a **nearest** address, Switchboard prefers:
+
+1. A ready replica on the caller's Host.
+2. Another Host assigned to the **same named Site** as the caller.
+3. Other Hosts with a placement of that workload.
+
+Two Hosts with no `site` don't form a Site. Matching provider, region or tags doesn't make two distinct Sites equivalent. This is a placement preference, not a latency measurement. A failed connection attempt can try another eligible target. An **exact** address can select a ready replica on that Host only; if none can serve, the connection fails rather than falling back to another Host.
+
+Once data is flowing, the agent doesn't move the connection or replay bytes after a failure. `boot.drain` can expire before long sessions finish. A DNS answer or an open local listener doesn't prove a remote application is ready. Check the application protocol end to end.
+
+### PostgreSQL over TCP
+
+For a primary on `db1` with `callsign: orders`, `port: 5432` and `wires: [asia]`, a client on `asia` can connect to `orders.db1.asia.wire:5432`. For example, with a trusted CA configured in the client:
+
+```sh
+psql "host=orders.db1.asia.wire port=5432 dbname=shop user=app sslmode=verify-full"
+```
+
+Configure PostgreSQL authentication and TLS; the server certificate must cover the **name the client uses**. Peer authentication between agents doesn't replace database security. Switchboard doesn't inspect SQL, distinguish a writer from a read replica, replicate data, elect a primary or provide live session failover. Use a nearest name only for interchangeable targets. On disconnect, discard the broken connection and reconnect. If the response to `COMMIT` was lost, the transaction might have committed. Check the outcome before retrying; never blindly replay writes.
+
+### What runs on each Host
+
+One `bd-<base>-agent` container per Base per Host serves DNS and forwards TCP. There is no container per Callsign. The agent and managed Service and accessory containers join two Docker bridges:
+
+- `bd-<base>` is the ordinary Base network, including outbound access.
+- `bd-<base>-wire` is an `--internal` bridge. Docker allocates workload addresses from the upper half of the subnet. The lower half is reserved for the agent and virtual route addresses. `NET_ADMIN` lets the agent assign these addresses **in its own network namespace**, not on the Host. Distinct virtual addresses let different workloads use the same TCP port.
+
+Docker's embedded resolver (`127.0.0.11` inside the workload) uses the local agent at the internal subnet's `.2` as its DNS server. `dns.wire` and `switchboard.wire` point to that agent's **UDP/TCP port 53**, not an administrative RPC endpoint. The agent answers `.wire` locally, including misses; it never forwards those questions to public DNS. Other names use Docker's normal DNS path. No public DNS records or Host resolver changes are needed. Test from a managed caller, not the operator laptop or Host OS.
+
+Membership controls Wire DNS and TCP routes. It is **not** layer-2 isolation or a firewall for direct Docker addresses. Don't treat workloads sharing an Engine as mutually untrusted tenants. Wire is not a general IP VPN, arbitrary UDP forwarding or SSH. Application traffic is independent of [control transport](control-and-ci.md#control-paths) and [public ingress](ingress.md).
 
 ## Enroll first
 
-`host bootstrap` records a control `endpoint` and separate `wire` identity in `.basedef/<base>.pins.yml`. Explicit `wire.peers` is a map from Host name to its Wire public key. Usually let the CLI fill it from the pins. Multi-Host routes need a complete set before they activate. A single Host can use Callsigns without running cross-Host transport sidecars.
+`host bootstrap` records a control `endpoint` and separate `wire` identity for each Host in `.basedef/<base>.pins.yml`. `wire.peers` maps **this Base's** Host names to Wire public keys. Usually let the CLI fill it from the pins. Multi-Host routes need a complete set before they activate. A single Host can use local Callsigns without a transport sidecar.
 
 To add a Host, define it, bootstrap it with `--host`, verify the new public identities, distribute the updated pins, and apply to **all** affected Hosts. Check both ends of new routes. Never copy a private Host identity to another machine. See [placement changes](operations.md#move-or-retire-a-workload).
+
+`manifest apply` installs Wire configuration. A Deploy uses the configuration already approved on that Host; it doesn't distribute new memberships or pins. For existing installations, follow the [upgrade steps](getting-started.md#change-or-upgrade) to replace agents and recreate workloads with the new network and DNS settings.
+
+## Connect two Bases
+
+A named Wire is private to its Base until both operators explicitly connect their Hosts. Giving two Wires the same name doesn't connect them. Foreign peers use **iroh only**, never `default`, and grant no Deploy or other control access.
+
+Here `shop` on `edge` calls Redis in `storage` on `db1`. In the reverse direction `db1` can reach the `shop` API. Both join `africa` only. This example uses a disposable nginx server and Redis instance; add application credentials, storage and backups before using real data.
+
+1. Prepare one project directory per Base. Use the Manifests below with your SSH destinations and initially replace the entire `africa` mapping in each with `africa: {}`. Run `basedef host bootstrap` in each project once Docker is ready.
+2. Exchange and verify **only the public Wire pins** through a trusted channel. In `.basedef/storage.pins.yml` read `wire` under `db1`; in `.basedef/shop.pins.yml` read `wire` under `edge`. Never use `endpoint`, `basedef auth id`, a controller key or a private agent key.
+3. Add the `peers` mappings below. **Replace both illustrative `key` values** with the verified foreign pins. The key under `peers` is the remote **Host name**, and `base` is the remote **Base name**.
+
+**`shop/basedef.yml`** — use the public `wire` value for `db1` from the storage pins file:
+
+```yaml
+base: shop
+hosts:
+  edge: {address: deploy@edge.example.org}
+wire: {transport: iroh}
+wires:
+  africa:
+    peers:
+      db1:
+        base: storage
+        key: fcebbbc343846bd1cc4d524319a219b13054ac6862265afc2aed66c13458d2c8
+        imports: {cache: 6379}
+        exports: [api]
+services:
+  api:
+    hosts: [edge]
+    artifact: nginx:alpine
+    callsign: api
+    port: 80
+    wires: [africa]
+```
+
+**`storage/basedef.yml`** — use the public `wire` value for `edge` from the shop pins file:
+
+```yaml
+base: storage
+hosts:
+  db1: {address: deploy@db1.example.org}
+wire: {transport: iroh}
+wires:
+  africa:
+    peers:
+      edge:
+        base: shop
+        key: f4c2b4f7aa9ea132ca0ac5ec52a6d62a0e5dbc93424fc4ca29f22f27e83a3a70
+        imports: {api: 80}
+        exports: [cache]
+accessories:
+  redis:
+    hosts: [db1]
+    artifact: redis:7-alpine
+    callsign: cache
+    port: 6379
+    wires: [africa]
+```
+
+`imports` maps a remote **Callsign** to its actual TCP port. The other side must list that name in `exports` for this specific pinned peer. Both the caller and the receiving workload must join the named Wire. Only a local placement with an explicit Callsign and port can serve; the peer cannot forward to a third Host or re-export an import. To allow only `shop` → `storage`, omit `exports: [api]` in `shop` and `imports: {api: 80}` in `storage`. Keep both pins.
+
+Run `basedef manifest check` and `basedef manifest apply` in **both** projects. Each check is local; it can't verify the other operator's configuration. Then start and test the two ends:
+
+```sh
+# In storage/
+basedef accessory boot redis
+basedef --host db1 switchboard routes
+
+# In shop/
+basedef deploy api -P
+basedef --host edge switchboard routes
+basedef service exec api sh -c 'printf "PING\r\nQUIT\r\n" | nc -w 3 cache.africa.wire 6379'
+
+# Back in storage/ for the reverse direction
+basedef accessory exec redis wget -qO- http://api.edge.africa.wire:80/
+```
+
+Look for `+PONG` and the nginx page. To test the exact storage Host, repeat the first request with `cache.db1.africa.wire`. To revoke the connection, remove the grants and peer entries and apply on both sides. A change of Host identity requires a newly verified pin, not a DNS change.
 
 ## Choose one transport per Base
 
@@ -71,7 +233,11 @@ wire:
       data: 100.90.0.3
 ```
 
-Omit `auth_key` and map **every** Host to its own live `tailscale0` IPv4 in `100.64.0.0/10`. A small forwarding container uses Host networking and binds only that address and interface. basedef does not install, authenticate or change Host Tailscale. In either mode, allow the selected TCP port (default `16421`, minimum `1024`) between nodes. Wire pins authenticate both sides with mutual TLS in addition to the tailnet policy.
+Omit `auth_key` and map **every** Host to its own live tailnet IPv4 in `100.64.0.0/10`. Docker publishes the agent's TCP peer port `16421` **only** on the configured tailnet address and port. For example, `edge` uses `100.90.0.1:16421` by default. No basedef container uses Host networking for this. basedef doesn't install, authenticate or change Host Tailscale.
+
+The binding is set when Docker creates the agent. To add, change or remove it, use `host bootstrap --replace` or `host setup --yes --replace` on the affected Hosts, passing all required `--env NAME` options again, then apply the Manifest. Apply alone cannot change the binding.
+
+In either mode, allow the selected TCP port (default `16421`, minimum `1024`) between nodes. Wire pins authenticate both sides with mutual TLS in addition to the tailnet policy.
 
 ### WireGuard
 

@@ -1,6 +1,6 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
-    net::{IpAddr, Ipv4Addr, SocketAddr},
+    net::{Ipv4Addr, SocketAddr},
     sync::{
         Arc,
         atomic::{AtomicUsize, Ordering},
@@ -23,25 +23,26 @@ use tokio::{
 use tokio_rustls::{TlsConnector, client::TlsStream, rustls::pki_types::ServerName};
 
 use super::{
-    CALL_PORT, PEER_PORT, SOCKS_PORT, Transport, is_tailnet,
+    PEER_PORT, SOCKS_PORT, Transport,
     sidecars::{Destination, Topology},
     tls,
 };
 use crate::{Context, manifest::Manifest};
 
 const SETUP: Duration = Duration::from_secs(8);
-const MAX_LABEL: usize = 63;
+// Two DNS labels, separators, the Wire suffix and the declared TCP port.
+const MAX_ROUTE: usize = 63 + 1 + 63 + 5 + 1 + 5;
 
-/// Stream setup sends exactly one length-prefixed Service key. A positive
+/// Stream setup sends one length-prefixed Callsign, scope and port. A positive
 /// acknowledgement means the final Host has connected a healthy replica. No
 /// client bytes are consumed until then, so a failed route can be skipped
 /// safely, including for protocols where the server speaks first.
 async fn request<S: AsyncRead + AsyncWrite + Unpin>(stream: &mut S, service: &str) -> Result<()> {
     ensure!(
-        (1..=MAX_LABEL).contains(&service.len()),
+        (1..=MAX_ROUTE).contains(&service.len()),
         "invalid Wire route"
     );
-    let mut frame = [0u8; MAX_LABEL + 1];
+    let mut frame = [0u8; MAX_ROUTE + 1];
     frame[0] = service.len() as u8;
     frame[1..=service.len()].copy_from_slice(service.as_bytes());
     stream.write_all(&frame[..=service.len()]).await?;
@@ -52,10 +53,10 @@ async fn request<S: AsyncRead + AsyncWrite + Unpin>(stream: &mut S, service: &st
 
 async fn read_route<'a, S: AsyncRead + Unpin>(
     stream: &mut S,
-    label: &'a mut [u8; MAX_LABEL],
+    label: &'a mut [u8; MAX_ROUTE],
 ) -> Result<&'a str> {
     let len = stream.read_u8().await? as usize;
-    ensure!((1..=MAX_LABEL).contains(&len), "invalid Wire route");
+    ensure!((1..=MAX_ROUTE).contains(&len), "invalid Wire route");
     stream.read_exact(&mut label[..len]).await?;
     Ok(std::str::from_utf8(&label[..len])?)
 }
@@ -200,61 +201,84 @@ async fn replica(targets: &[String], cursor: &AtomicUsize) -> Result<Backend> {
     bail!("no healthy local replica")
 }
 
-enum Placement {
-    Local,
-    Remote(Arc<Peer>),
+#[derive(Default)]
+struct Tier {
+    peers: Vec<Arc<Peer>>,
+    cursor: AtomicUsize,
 }
 
 #[derive(Default)]
 struct Route {
-    hosts: Vec<Placement>,
-    next_host: AtomicUsize,
+    local: Option<String>,
+    same_site: Tier,
+    other_sites: Tier,
     next_replica: AtomicUsize,
 }
 
 impl Route {
-    async fn select(&self, ctx: &Context, name: &str, from_peer: bool) -> Result<Backend> {
-        // Never bounce a request from another Host across the Wire again.
-        // This also excludes stale local containers after a placement change.
-        if from_peer {
-            ensure!(
-                self.hosts.iter().any(|h| matches!(h, Placement::Local)),
-                "not a local Service"
-            );
-            return replica(&ctx.targets(name).await, &self.next_replica).await;
+    async fn local(&self, ctx: &Context) -> Result<Backend> {
+        // Peers can request only a local, registered placement. Never relay
+        // through a second Host or use stale replicas after a placement change.
+        let name = self.local.as_deref().context("not a local Service")?;
+        replica(&ctx.targets(name).await, &self.next_replica).await
+    }
+
+    async fn nearest(&self, ctx: &Context, name: &str) -> Result<Backend> {
+        if self.local.is_some()
+            && let Ok(backend) = self.local(ctx).await
+        {
+            return Ok(backend);
         }
-        for host in rotate(&self.hosts, &self.next_host) {
-            let attempt = match host {
-                Placement::Local => replica(&ctx.targets(name).await, &self.next_replica).await,
-                Placement::Remote(peer) => peer.dial(name).await,
-            };
-            if let Ok(backend) = attempt {
-                return Ok(backend);
+        for tier in [&self.same_site, &self.other_sites] {
+            for peer in rotate(&tier.peers, &tier.cursor) {
+                if let Ok(backend) = peer.dial(name).await {
+                    return Ok(backend);
+                }
             }
         }
         bail!("no reachable Host for {name}")
     }
 }
 
+#[derive(Clone)]
+enum Target {
+    Nearest,
+    Local,
+    Remote(Arc<Peer>),
+}
+
 struct Directory {
     ctx: Context,
     services: BTreeMap<String, Route>,
     allowed: BTreeSet<EndpointId>,
+    exports: BTreeMap<EndpointId, BTreeSet<String>>,
     slots: Arc<Semaphore>,
 }
 
 async fn respond<S: AsyncRead + AsyncWrite + Unpin>(
     mut stream: S,
     directory: Arc<Directory>,
-    from_peer: bool,
+    foreign: Option<EndpointId>,
 ) -> Result<()> {
-    let mut label = [0u8; MAX_LABEL];
+    let mut label = [0u8; MAX_ROUTE];
     let name = timeout(SETUP, read_route(&mut stream, &mut label)).await??;
-    let route = directory
-        .services
-        .get(name)
-        .context("unregistered Wire route")?;
-    let selected = route.select(&directory.ctx, name, from_peer).await;
+    let selected = async {
+        if let Some(peer) = foreign {
+            ensure!(
+                directory
+                    .exports
+                    .get(&peer)
+                    .is_some_and(|keys| keys.contains(name)),
+                "route not exported to peer"
+            );
+        }
+        let route = directory
+            .services
+            .get(name)
+            .context("unregistered Wire route")?;
+        route.local(&directory.ctx).await
+    }
+    .await;
     drop(directory);
     stream.write_u8(u8::from(selected.is_err())).await?;
     stream.flush().await?;
@@ -275,16 +299,21 @@ async fn serve_iroh(endpoint: Endpoint, directory: Arc<Directory>) {
                 let directory = directory.clone();
                 sessions.spawn(async move {
                     let Ok(Ok(conn)) = timeout(SETUP, async { incoming.await }).await else { return; };
-                    if !directory.allowed.contains(&conn.remote_id()) {
+                    let id = conn.remote_id();
+                    let foreign = if directory.allowed.contains(&id) {
+                        None
+                    } else if directory.exports.contains_key(&id) {
+                        Some(id)
+                    } else {
                         conn.close(1u32.into(), b"unauthorized");
                         return;
-                    }
+                    };
                     while let Ok((send, recv)) = conn.accept_bi().await {
                         let Ok(permit) = directory.slots.clone().try_acquire_owned() else { continue; };
                         let directory = directory.clone();
                         tokio::spawn(async move {
                             let _permit = permit;
-                            let _ = respond(io::join(recv, send), directory, true).await;
+                            let _ = respond(io::join(recv, send), directory, foreign).await;
                         });
                     }
                 });
@@ -321,53 +350,15 @@ where
     }
 }
 
-/// Hidden companion entrypoint. An alias forwards to a fixed route on the
-/// agent. Host Tailscale forwards opaque mTLS to a fixed private listener.
-pub async fn forward(listen_addr: SocketAddr, target: &str) -> Result<()> {
-    let (listener, address, route) = if let Some((address, name)) = target.split_once('/') {
-        ensure!(
-            listen_addr.ip().is_unspecified() && !name.is_empty(),
-            "invalid Callsign forwarding rule"
-        );
-        (TcpListener::bind(listen_addr).await?, address, Some(name))
-    } else {
-        ensure!(
-            matches!(listen_addr.ip(), IpAddr::V4(ip) if is_tailnet(ip)),
-            "not a Tailscale address"
-        );
-        let dest = target.parse::<SocketAddr>()?;
-        ensure!(
-            dest.port() == PEER_PORT && dest.is_ipv4(),
-            "not an agent Wire listener"
-        );
-        let socket = tokio::net::TcpSocket::new_v4()?;
-        socket.set_reuseaddr(true)?;
-        #[cfg(target_os = "linux")]
-        socket.bind_device(Some(b"tailscale0"))?;
-        socket.bind(listen_addr)?;
-        (socket.listen(1024)?, target, None)
-    };
-    let address: Arc<str> = address.into();
-    let route = route.map(Arc::<str>::from);
-    listen(
-        Arc::new(listener),
-        Arc::new(Semaphore::new(1024)),
-        move |mut client| {
-            let address = address.clone();
-            let route = route.clone();
-            async move {
-                let mut upstream = timeout(SETUP, TcpStream::connect(address.as_ref())).await??;
-                upstream.set_nodelay(true)?;
-                if let Some(name) = route {
-                    timeout(SETUP * 3, request(&mut upstream, &name)).await??;
-                }
-                copy_bidirectional(&mut client, &mut upstream).await?;
-                Ok(())
-            }
-        },
-    )
-    .await;
-    Ok(())
+// The destination address, not data supplied by the caller, selects the
+// placement. An exact Host never falls back, even if another Host is ready.
+async fn connect(directory: &Directory, name: &str, target: &Target) -> Result<Backend> {
+    let route = &directory.services[name];
+    match target {
+        Target::Nearest => route.nearest(&directory.ctx, name).await,
+        Target::Local => route.local(&directory.ctx).await,
+        Target::Remote(peer) => peer.dial(name).await,
+    }
 }
 
 async fn bind(old: Option<&Arc<TcpListener>>, ip: Ipv4Addr, port: u16) -> Result<Arc<TcpListener>> {
@@ -386,7 +377,7 @@ async fn bind(old: Option<&Arc<TcpListener>>, ip: Ipv4Addr, port: u16) -> Result
 #[derive(Default)]
 pub struct Switchboard {
     plan: Vec<u8>,
-    calls: Option<Arc<TcpListener>>,
+    calls: BTreeMap<Ipv4Addr, Arc<TcpListener>>,
     tunnel: Option<Arc<TcpListener>>,
     endpoint: Option<Endpoint>,
     ingress: BTreeMap<String, BTreeMap<String, Arc<TcpListener>>>,
@@ -418,12 +409,26 @@ impl Switchboard {
         mut topology: Topology,
         key: Option<SecretKey>,
     ) -> Result<()> {
-        let placements: Vec<_> = m
-            .workloads()
-            .filter(|(_, svc)| svc.port.is_some())
-            .map(|(name, svc)| (name, &svc.hosts))
+        let placements = super::entries(m)?;
+        let sites: Vec<_> = m
+            .hosts
+            .iter()
+            .map(|(host, config)| (host, &config.site))
             .collect();
-        let plan = serde_json::to_vec(&(&m.base, &m.wire, &topology, &placements))?;
+        let ingress = m
+            .ingress
+            .as_ref()
+            .filter(|i| i.hosts.contains(&ctx.host))
+            .map(|i| &i.routes);
+        let plan = serde_json::to_vec(&(
+            &m.base,
+            &m.wire,
+            &m.wires,
+            &topology,
+            &placements,
+            sites,
+            ingress,
+        ))?;
         if plan == self.plan {
             return Ok(());
         }
@@ -434,11 +439,21 @@ impl Switchboard {
         let mut peers = BTreeMap::new();
         let mut allowed = BTreeSet::new();
         let mut acceptor = None;
-        let alpn: Arc<[u8]> = format!("basedef/wire/1/{}", m.base).into_bytes().into();
+        let mut exports = BTreeMap::<EndpointId, BTreeSet<String>>::new();
+        let mut foreign = BTreeMap::new();
+        let alpn: Arc<[u8]> = format!("basedef/wire/2/{}", m.base).into_bytes().into();
         if let Some(key) = key {
-            let tls = if m.wire.transport == Transport::Iroh {
+            let id_here = key.public();
+            let tls = if m.wire.transport != Transport::Iroh && m.hosts.len() > 1 {
+                next.tunnel = Some(bind(self.tunnel.as_ref(), topology.inbound, PEER_PORT).await?);
+                Some(tls::Identity::new(&key, &alpn)?)
+            } else {
+                None
+            };
+            if m.wire.transport == Transport::Iroh || m.wires.values().any(|w| !w.peers.is_empty())
+            {
                 next.endpoint = Some(match &self.endpoint {
-                    Some(ep) if ep.id() == key.public() && !ep.is_closed() => ep.clone(),
+                    Some(ep) if ep.id() == id_here && !ep.is_closed() => ep.clone(),
                     _ => {
                         Endpoint::builder(presets::N0)
                             .secret_key(key)
@@ -452,11 +467,39 @@ impl Switchboard {
                             .await?
                     }
                 });
-                None
-            } else {
-                next.tunnel = Some(bind(self.tunnel.as_ref(), topology.inbound, PEER_PORT).await?);
-                Some(tls::Identity::new(&key, &alpn)?)
-            };
+                for (scope, network) in &m.wires {
+                    for (host, peer) in &network.peers {
+                        let id = peer.key.parse::<EndpointId>()?;
+                        ensure!(id != id_here, "cannot peer a Base with itself");
+                        for alias in &peer.exports {
+                            let entry = placements
+                                .iter()
+                                .find(|entry| {
+                                    entry.scope == scope
+                                        && entry.alias == alias
+                                        && entry.workload.is_some()
+                                })
+                                .context("unknown Wire export")?;
+                            if entry.hosts.contains(&ctx.host.as_str()) {
+                                exports.entry(id).or_default().insert(entry.key());
+                            }
+                        }
+                        if !peer.imports.is_empty() {
+                            foreign.insert(
+                                (scope.as_str(), host.as_str()),
+                                Arc::new(Peer::Iroh {
+                                    endpoint: next.endpoint.as_ref().unwrap().clone(),
+                                    id,
+                                    alpn: format!("basedef/wire/2/{}", peer.base)
+                                        .into_bytes()
+                                        .into(),
+                                    connection: Mutex::new(None),
+                                }),
+                            );
+                        }
+                    }
+                }
+            }
             for (host, pin) in &m.wire.peers {
                 if host == &ctx.host {
                     continue;
@@ -482,27 +525,67 @@ impl Switchboard {
             }
             if let Some(identity) = tls {
                 acceptor = Some(identity.acceptor(allowed.iter().copied().collect())?);
+                // A federation endpoint must not bypass the chosen intra-Base transport.
+                allowed.clear();
             }
         }
-        next.calls = Some(bind(self.calls.as_ref(), topology.bridge, CALL_PORT).await?);
+        let records = ctx.wire.directory(&ctx.root, &placements)?;
+        ctx.wire.configure(&records).await?;
         let mut services = BTreeMap::new();
-        for (name, hosts) in placements {
+        let mut calls = Vec::with_capacity(records.len());
+        let local_site = m.hosts[&ctx.host].site.as_deref();
+        let mut proxy_routes = Vec::new();
+        for entry in placements {
             let mut route = Route::default();
-            for host in hosts {
-                let placement = if host == &ctx.host {
-                    Placement::Local
+            let key: Arc<str> = entry.key().into();
+            let ip = records[&entry.address(None)].0;
+            calls.push((ip, entry.port, key.clone(), entry.scope, Target::Nearest));
+            for &host in &entry.hosts {
+                let target = if let Some(name) = entry.workload {
+                    if host == ctx.host {
+                        route.local = Some(name.to_owned());
+                        Target::Local
+                    } else {
+                        let peer = peers.get(host).context("unknown Wire Host")?.clone();
+                        if local_site.is_some() && m.hosts[host].site.as_deref() == local_site {
+                            route.same_site.peers.push(peer.clone());
+                        } else {
+                            route.other_sites.peers.push(peer.clone());
+                        }
+                        // Only a configured ingress may need a separate bridge socket.
+                        if ingress.is_some_and(|routes| routes.values().any(|s| s == name))
+                            && !next.ingress.get(name).is_some_and(|r| r.contains_key(host))
+                        {
+                            let old = self.ingress.get(name).and_then(|r| r.get(host));
+                            let listener = bind(old, topology.bridge, 0).await?;
+                            proxy_routes.push((listener.clone(), key.clone(), peer.clone()));
+                            next.ingress
+                                .entry(name.into())
+                                .or_default()
+                                .insert(host.into(), listener);
+                        }
+                        Target::Remote(peer)
+                    }
                 } else {
-                    let old = self.ingress.get(name).and_then(|r| r.get(host));
-                    let listener = bind(old, topology.bridge, 0).await?;
-                    next.ingress
-                        .entry(name.clone())
-                        .or_default()
-                        .insert(host.clone(), listener);
-                    Placement::Remote(peers.get(host).context("unknown Wire Host")?.clone())
+                    let peer = foreign[&(entry.scope, host)].clone();
+                    route.other_sites.peers.push(peer.clone());
+                    Target::Remote(peer)
                 };
-                route.hosts.push(placement);
+                calls.push((
+                    records[&entry.address(Some(host))].0,
+                    entry.port,
+                    key.clone(),
+                    entry.scope,
+                    target,
+                ));
             }
-            services.insert(name.clone(), route);
+            services.insert(key.to_string(), route);
+        }
+        for (ip, port, ..) in &calls {
+            let listener = bind(self.calls.get(ip), *ip, *port)
+                .await
+                .with_context(|| format!("listening on Wire {ip}:{port}"))?;
+            next.calls.insert(*ip, listener);
         }
         // Drop the back-reference to our own JoinSet. The shared ready-target
         // registry is retained and queried for every new inbound connection.
@@ -512,15 +595,38 @@ impl Switchboard {
             ctx: targets,
             services,
             allowed,
+            exports,
             slots: Arc::new(Semaphore::new(4096)),
         });
         self.shutdown().await;
-        let routes = directory.clone();
-        next.workers.spawn(listen(
-            next.calls.as_ref().unwrap().clone(),
-            directory.slots.clone(),
-            move |stream| respond(stream, routes.clone(), false),
-        ));
+        for (ip, _, name, scope, target) in calls {
+            let routes = directory.clone();
+            let scope: Arc<str> = scope.into();
+            next.workers.spawn(listen(
+                next.calls[&ip].clone(),
+                directory.slots.clone(),
+                move |mut stream| {
+                    let routes = routes.clone();
+                    let name = name.clone();
+                    let target = target.clone();
+                    let scope = scope.clone();
+                    async move {
+                        ensure!(
+                            routes
+                                .ctx
+                                .wire
+                                .access
+                                .allows(stream.peer_addr()?.ip(), &scope)
+                                .await,
+                            "caller is not a member of this Wire"
+                        );
+                        let backend = connect(&routes, &name, &target).await?;
+                        drop(routes);
+                        backend.relay(&mut stream).await
+                    }
+                },
+            ));
+        }
         if let Some(endpoint) = &next.endpoint {
             next.workers
                 .spawn(serve_iroh(endpoint.clone(), directory.clone()));
@@ -540,28 +646,24 @@ impl Switchboard {
                             tls.get_ref().1.alpn_protocol() == Some(&*alpn),
                             "wrong Wire protocol"
                         );
-                        respond(tls, routes, true).await
+                        respond(tls, routes, None).await
                     }
                 },
             ));
         }
-        for (service, hosts) in &next.ingress {
-            let service: Arc<str> = service.as_str().into();
-            for (host, listener) in hosts {
-                let service = service.clone();
-                let peer = peers[host].clone();
-                next.workers.spawn(listen(
-                    listener.clone(),
-                    directory.slots.clone(),
-                    move |mut stream| {
-                        let service = service.clone();
-                        let peer = peer.clone();
-                        async move { peer.dial(&service).await?.relay(&mut stream).await }
-                    },
-                ));
-            }
+        for (listener, key, peer) in proxy_routes {
+            next.workers.spawn(listen(
+                listener,
+                directory.slots.clone(),
+                move |mut stream| {
+                    let key = key.clone();
+                    let peer = peer.clone();
+                    async move { peer.dial(&key).await?.relay(&mut stream).await }
+                },
+            ));
         }
         *self = next;
+        ctx.wire.publish(records).await;
         Ok(())
     }
 }
@@ -575,15 +677,16 @@ mod tests {
         endpoint::{ConnectionError, NetReportConfig, PortmapperConfig},
     };
 
-    fn smtp_routes(ctx: Context, host: Placement, allowed: BTreeSet<EndpointId>) -> Arc<Directory> {
+    fn smtp_routes(ctx: Context, local: bool, allowed: BTreeSet<EndpointId>) -> Arc<Directory> {
         let route = Route {
-            hosts: vec![host],
+            local: local.then(|| "smtp".into()),
             ..Route::default()
         };
         Arc::new(Directory {
             ctx,
             services: [("smtp".into(), route)].into(),
             allowed,
+            exports: BTreeMap::new(),
             slots: Arc::new(Semaphore::new(4)),
         })
     }
@@ -593,14 +696,14 @@ mod tests {
         timeout(SETUP, async {
             let tmp = tempfile::tempdir()?;
             let ctx = crate::agent::test_context(tmp.path())?;
-            let routes = smtp_routes(ctx.clone(), Placement::Local, BTreeSet::new());
+            let routes = smtp_routes(ctx.clone(), true, BTreeSet::new());
             let calls = bind(None, Ipv4Addr::LOCALHOST, 0).await?;
             let addr = calls.local_addr()?;
             let mut board = Switchboard::default();
             board
                 .workers
                 .spawn(listen(calls, routes.slots.clone(), move |stream| {
-                    respond(stream, routes.clone(), false)
+                    respond(stream, routes.clone(), None)
                 }));
 
             let open = async |replica: &TcpListener| -> Result<_> {
@@ -653,7 +756,7 @@ mod tests {
                 .await
                 .insert("smtp".into(), vec![replica.local_addr()?.to_string()]);
 
-            let alpn = format!("basedef/wire/1/{}", ctx.base).into_bytes();
+            let alpn = format!("basedef/wire/2/{}", ctx.base).into_bytes();
             let endpoint = || -> Result<_> {
                 Ok(Endpoint::builder(presets::Minimal)
                     .portmapper_config(PortmapperConfig::Disabled)
@@ -667,7 +770,7 @@ mod tests {
                 .address_lookup(MemoryLookup::from_endpoint_info([addr.clone()]))
                 .bind()
                 .await?;
-            let routes = smtp_routes(ctx.clone(), Placement::Local, [client.id()].into());
+            let routes = smtp_routes(ctx.clone(), true, [client.id()].into());
             let worker = tokio::spawn(serve_iroh(server.clone(), routes));
 
             let stranger = endpoint()?.bind().await?;
@@ -691,16 +794,17 @@ mod tests {
                 .write()
                 .await
                 .insert("smtp".into(), vec![stale.local_addr()?.to_string()]);
-            let remote = smtp_routes(ctx, Placement::Remote(Arc::new(peer)), BTreeSet::new());
+            let remote = smtp_routes(ctx, false, BTreeSet::new());
             let (mut inbound, stream) = io::duplex(128);
-            let rejected = tokio::spawn(respond(stream, remote.clone(), true));
+            let rejected = tokio::spawn(respond(stream, remote.clone(), None));
             inbound.write_all(b"\x04smtp").await?;
             assert_eq!(inbound.read_u8().await?, 1);
             assert!(rejected.await?.is_err());
 
-            let (mut caller, stream) = io::duplex(128);
-            let relay = tokio::spawn(respond(stream, remote.clone(), false));
-            request(&mut caller, "smtp").await?;
+            let (mut caller, mut stream) = io::duplex(128);
+            let target = Target::Remote(Arc::new(peer));
+            let backend = connect(&remote, "smtp", &target).await?;
+            let relay = tokio::spawn(async move { backend.relay(&mut stream).await });
             let (mut backend, _) = replica.accept().await?;
             backend.write_all(b"220 ready\r\n").await?;
             let mut greeting = [0; 11];
@@ -719,6 +823,105 @@ mod tests {
             relay.await??;
             server.close().await;
             worker.await?;
+            Ok(())
+        })
+        .await?
+    }
+
+    #[tokio::test]
+    async fn nearest_prefers_local_then_same_site_and_exact_never_falls_back() -> Result<()> {
+        timeout(SETUP, async {
+            let tmp = tempfile::tempdir()?;
+            let ctx = crate::agent::test_context(tmp.path())?;
+            let local = TcpListener::bind("127.0.0.1:0").await?;
+            ctx.live
+                .write()
+                .await
+                .insert("smtp".into(), vec![local.local_addr()?.to_string()]);
+            let lookup = MemoryLookup::new();
+            let client = Endpoint::builder(presets::Minimal)
+                .clear_ip_transports()
+                .bind_addr("127.0.0.1:0")?
+                .address_lookup(lookup.clone())
+                .bind()
+                .await?;
+            let alpn: Arc<[u8]> = b"basedef/wire/2/test".as_slice().into();
+            let remote = async |same_site: bool| -> Result<_> {
+                let replica = TcpListener::bind("127.0.0.1:0").await?;
+                let mut target = ctx.clone();
+                target.live = Default::default();
+                target
+                    .live
+                    .write()
+                    .await
+                    .insert("smtp".into(), vec![replica.local_addr()?.to_string()]);
+                let ep = Endpoint::builder(presets::Minimal)
+                    .clear_ip_transports()
+                    .bind_addr("127.0.0.1:0")?
+                    .alpns(vec![alpn.to_vec()])
+                    .bind()
+                    .await?;
+                lookup.add_endpoint_info(
+                    EndpointAddr::new(ep.id()).with_ip_addr(ep.bound_sockets()[0]),
+                );
+                let mut routes = smtp_routes(target.clone(), true, BTreeSet::new());
+                let directory = Arc::get_mut(&mut routes).unwrap();
+                if same_site {
+                    directory.allowed.insert(client.id());
+                } else {
+                    directory
+                        .exports
+                        .insert(client.id(), ["smtp".into()].into());
+                    directory.services.insert(
+                        "forbidden".into(),
+                        Route {
+                            local: Some("smtp".into()),
+                            ..Default::default()
+                        },
+                    );
+                }
+                let worker = tokio::spawn(serve_iroh(ep.clone(), routes));
+                let peer = Arc::new(Peer::Iroh {
+                    endpoint: client.clone(),
+                    id: ep.id(),
+                    alpn: alpn.clone(),
+                    connection: Mutex::new(None),
+                });
+                Ok((replica, target, ep, worker, peer))
+            };
+            let (near, near_ctx, near_ep, near_worker, peer) = remote(true).await?;
+            let (far, _, far_ep, far_worker, foreign) = remote(false).await?;
+            let mut origin = smtp_routes(ctx.clone(), true, BTreeSet::new());
+            let route = Arc::get_mut(&mut origin)
+                .unwrap()
+                .services
+                .get_mut("smtp")
+                .unwrap();
+            route.same_site.peers.push(peer.clone());
+            route.other_sites.peers.push(foreign.clone());
+            let selected = connect(&origin, "smtp", &Target::Nearest).await?;
+            local.accept().await?;
+            drop(selected);
+            ctx.live.write().await.clear();
+            assert!(connect(&origin, "smtp", &Target::Local).await.is_err());
+            let selected = connect(&origin, "smtp", &Target::Nearest).await?;
+            near.accept().await?;
+            drop(selected);
+            near_ctx.live.write().await.clear();
+            assert!(
+                connect(&origin, "smtp", &Target::Remote(peer))
+                    .await
+                    .is_err()
+            );
+            assert!(foreign.dial("forbidden").await.is_err());
+            let selected = connect(&origin, "smtp", &Target::Nearest).await?;
+            far.accept().await?;
+            drop(selected);
+            client.close().await;
+            near_ep.close().await;
+            far_ep.close().await;
+            near_worker.await?;
+            far_worker.await?;
             Ok(())
         })
         .await?
@@ -752,7 +955,7 @@ mod tests {
     #[tokio::test]
     async fn frame_preserves_server_first_payload_and_rejects_bad_lengths() {
         let (mut client, mut server) = io::duplex(128);
-        let mut label = [0; MAX_LABEL];
+        let mut label = [0; MAX_ROUTE];
         let (res, ()) = tokio::join!(request(&mut client, "smtp"), async {
             assert_eq!(read_route(&mut server, &mut label).await.unwrap(), "smtp");
             server.write_all(b"\0hello").await.unwrap();
@@ -766,7 +969,7 @@ mod tests {
             server.write_u8(1).await.unwrap();
         });
         assert!(rejected.is_err());
-        for n in [0, 64, 255] {
+        for n in [0, MAX_ROUTE as u8 + 1, 255] {
             client.write_u8(n).await.unwrap();
             assert!(read_route(&mut server, &mut label).await.is_err());
         }

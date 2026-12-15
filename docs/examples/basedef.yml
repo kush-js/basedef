@@ -32,6 +32,7 @@ services:
     hosts: [edge]
     artifact: registry.example.org/team/api
     builder: {context: ./api, dockerfile: ./api/Dockerfile}
+    callsign: api
     port: 3000
     env:
       clear:
@@ -43,6 +44,7 @@ services:
     hosts: [gpu]
     artifact: registry.example.org/team/inference
     builder: {context: ./inference, dockerfile: ./inference/Dockerfile}
+    callsign: inference
     port: 8000
 
 accessories:

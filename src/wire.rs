@@ -1,5 +1,8 @@
-//! Switchboard uses Docker DNS for local discovery and a separate, pinned Wire
-//! identity for Host-to-Host streams. Neither side accepts an arbitrary target.
+//! Each agent serves its own DNS directory and pinned Host-to-Host streams.
+mod access;
+mod bridge;
+mod catalog;
+mod dns;
 mod router;
 mod sidecars;
 mod tls;
@@ -18,12 +21,13 @@ use serde::{Deserialize, Serialize};
 
 use crate::{Context, manifest::Manifest};
 
-pub use router::{Switchboard, forward};
+pub(crate) use bridge::Bridge;
+pub(crate) use catalog::{Network, entries, suffix};
+pub use router::Switchboard;
 
 // These are private to an agent's container network namespace. Only the
 // optional WireGuard listener or Tailscale node has any Host-facing sockets.
-const CALL_PORT: u16 = 16420;
-const PEER_PORT: u16 = 16421;
+pub(crate) const PEER_PORT: u16 = 16421;
 const SOCKS_PORT: u16 = 16422;
 
 #[derive(Clone, Default, Deserialize, Serialize)]
@@ -169,22 +173,20 @@ impl WireGuard {
     }
 }
 
+pub(crate) fn tailnet_binding(m: &Manifest, host: &str) -> Option<SocketAddr> {
+    let ts = m.wire.tailscale.as_ref()?;
+    (m.wire.transport == Transport::Tailscale && ts.mode == TailscaleMode::Host)
+        .then(|| SocketAddr::from((ts.addresses[host], ts.port.unwrap_or(PEER_PORT))))
+}
+
 fn active(m: &Manifest) -> bool {
-    m.workloads().any(|(_, svc)| svc.port.is_some())
+    m.workloads()
+        .any(|(_, s)| s.callsign.is_some() && s.port.is_some())
+        || m.wires.values().any(|scope| !scope.peers.is_empty())
 }
 
 pub fn validate(m: &Manifest) -> Result<()> {
-    let mut names = BTreeSet::new();
-    let reserved = format!("bd-{}-", m.base);
-    for (name, svc) in m.workloads() {
-        let callsign = svc.callsign(name);
-        ensure!(
-            callsign != "localhost" && !callsign.starts_with(&reserved),
-            "reserved Callsign {callsign}"
-        );
-        ensure!(names.insert(callsign), "duplicate Callsign {callsign}");
-        ensure!(svc.port != Some(0), "{name}: port cannot be zero");
-    }
+    entries(m)?;
     let control: BTreeSet<_> = m
         .hosts
         .values()
@@ -334,19 +336,22 @@ pub async fn reconcile(ctx: &Context, m: &Manifest) -> Result<()> {
     let mut board = ctx.switchboard.lock().await;
     if !active(m) {
         board.shutdown().await;
+        ctx.wire.clear().await;
         return sidecars::retire(ctx).await;
     }
     ensure!(m.hosts.contains_key(&ctx.host), "Host not in Base");
-    let key = if m.hosts.len() > 1 {
-        ensure!(
-            m.wire.peers.keys().eq(m.hosts.keys()),
-            "enroll every Host in wire.peers before activating multi-Host routes"
-        );
+    let key = if m.hosts.len() > 1 || m.wires.values().any(|scope| !scope.peers.is_empty()) {
         let key = wire_key(ctx)?;
-        ensure!(
-            m.wire.peers[&ctx.host].parse::<EndpointId>()? == key.public(),
-            "wire.peers does not match this Host's enrolled Wire key"
-        );
+        if m.hosts.len() > 1 {
+            ensure!(
+                m.wire.peers.keys().eq(m.hosts.keys()),
+                "enroll every Host in wire.peers before activating multi-Host routes"
+            );
+            ensure!(
+                m.wire.peers[&ctx.host].parse::<EndpointId>()? == key.public(),
+                "wire.peers does not match this Host's enrolled Wire key"
+            );
+        }
         Some(key)
     } else {
         None
@@ -367,7 +372,7 @@ pub async fn backends(ctx: &Context, m: &Manifest, service: &str) -> Result<Vec<
     } else {
         Vec::new()
     };
-    if svc.hosts.iter().any(|host| host != &ctx.host) {
+    if svc.callsign.is_some() && svc.hosts.iter().any(|host| host != &ctx.host) {
         let board = ctx.switchboard.lock().await;
         for host in svc.hosts.iter().filter(|host| **host != ctx.host) {
             targets.push(board.backend(service, host)?.to_string());

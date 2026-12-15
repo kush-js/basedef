@@ -16,7 +16,7 @@ basedef --host edge audit
 
 `status` reports `healthy`, `degraded`, `stopped` or `not deployed`. A successful command can still report a degraded workload. Compare ready/desired replicas, Release and returned Host list. A missing Host response is not a health verdict. `service releases` prints the current and retained versions with image and container IDs. `audit` shows Host-local events, not a central transaction log or full proof of application availability.
 
-Verify the path users take. Check a private endpoint **from a caller container** and an HTTPS endpoint from outside if one is configured. A reachable proxy, a healthy tunnel or a resolved Callsign alone is insufficient.
+Verify the path users take. Check a private endpoint **from a caller container on the same Wire** and an HTTPS endpoint from outside if one is configured. A reachable proxy, a healthy tunnel or a resolved Callsign alone is insufficient. Compare a nearest address such as `cache.wire:6379` with the exact `cache.data.wire:6379` to isolate a placement. `basedef callsign redis` computes addresses; `basedef --host edge switchboard routes` shows the caller agent's installed routes.
 
 ## Logs and non-interactive execution
 
@@ -65,7 +65,9 @@ basedef --host old service remove api --yes
 
 The second command is destructive: it stops the workload and removes all its retained containers and Release secret volumes on `old`. Only run it after checking traffic, recovery options and backups. Now remove `old` from the workload's `hosts` list and run `manifest apply` on every affected Host. A stateful move needs its own replication, backup, cutover and restore plan. Do not start two independent database writers against a shared data directory.
 
-To retire an entire machine, also remove its ingress placement while still reachable, revoke credentials and vault membership, and remove stale peer assignments. Verify the remaining peers. There is **no** `basedef host remove` or whole-Base teardown command. Review Docker resources by ownership before retiring them. Do not use a global system prune.
+Before retiring a Host, migrate clients using its exact Wire names; they never fall back. For a [cross-Base peer](networking.md#connect-two-bases), exchange verified replacement pins and coordinate a cutover with the other operator. Move each import to the new peer rather than importing the same Callsign twice on one Wire. Apply the changes on both sides and verify real traffic.
+
+To retire an entire machine, also remove its ingress placement while still reachable, revoke credentials and vault membership, and remove stale peer assignments. Verify the remaining peers. There is **no** `basedef host remove` or whole-Base teardown command. Review Docker resources by ownership, including both `bd-<base>` and `bd-<base>-wire`, before retiring them. Do not use a global system prune.
 
 ## Retention and backups
 

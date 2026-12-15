@@ -4,13 +4,15 @@
 
 Separate the operator-to-agent **control** channel from container-to-container **Wire** and public **ingress**. Tailscale for SSH can coexist with an iroh Wire and a Cloudflare public route. A public web proxy cannot carry arbitrary database or WireGuard traffic.
 
-1. Use `basedef callsign redis` to get the intended address. If `redis` overrides `callsign: cache`, clients use `cache.wire:6379`, but CLI operations still use `redis`.
-2. For authorized live checks, compare `basedef --host edge switchboard routes`, `basedef status redis` and the backing workload logs. Docker DNS aliases are valid inside the Base bridge, not automatically on the operator machine. Two workloads can share a port. No `port` means no TCP route.
-3. Probe the actual protocol from the caller with an existing, safe client if `exec` is authorized. An agent listener being reachable does not prove a remote replica is available. New connections can select different Hosts and replicas. Existing connections are not moved.
+1. Only explicit `callsign` and `port` enable inbound Wire traffic. With `redis` and `callsign: cache`, `basedef callsign redis` gives `cache.wire:6379`; `basedef --host data callsign redis` gives `cache.data.wire:6379`. No bare alias or `redis.*` fallback. Unqualified addresses try local, same named Site, then other Hosts. Exact addresses never change Hosts.
+2. Workloads can initiate connections without a Callsign. Check both memberships. A workload's `wires` defaults to `[default]`; `[asia, africa]` replaces it. `basedef callsign redis --wire asia` prints the `cache.asia.wire` address. Use `cache.data.asia.wire` for the `data` placement. Switchboard checks DNS and TCP in the local agent. `switchboard.wire` and `dns.wire` serve private DNS, not an admin API.
+3. Separate Bases need matching named Wires and explicit iroh contracts. On each side pin the other Host's **public Wire key** in `wires.<scope>.peers.<host>.key` and set `base` to the remote Base. Declare `imports: {cache: 6379}` on the caller side and `exports: [cache]` on the serving side. Do not share controller credentials, export imports, bypass conflicts or change trust without approval.
+4. For authorized live checks compare `basedef --host edge switchboard routes`, `basedef status redis` and workload logs. Probe the real protocol from a member container. DNS alone doesn't prove reachability. Use a single writer placement for writable databases. Broken sessions are not moved or replayed.
+5. When upgrading from 0.1, explicitly add Callsigns where inbound access is intended. Replace agents, re-pass required `--env` names, apply on all affected Hosts, then recreate workloads for the new Docker network and DNS. Get approval for downtime. The agent needs `NET_ADMIN` inside its container; Wire membership doesn't isolate arbitrary same-bridge IP traffic.
 
 ## Wire transport
 
-All port-bearing multi-Host deployments require all Host Wire pins. Enroll all Hosts before applying, and apply route changes on callers and destinations. Do not replace pins automatically.
+Active multi-Host Wires require all Host Wire pins. Enroll all Hosts before applying, and apply route changes on callers and destinations. Do not replace pins automatically.
 
 | Selection | Required fields and risks |
 | --- | --- |

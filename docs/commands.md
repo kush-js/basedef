@@ -6,7 +6,7 @@
 basedef [GLOBAL OPTIONS] COMMAND [SUBCOMMAND] [ARGUMENTS] [OPTIONS]
 ```
 
-`<name>` is required. `[name]` is optional. Use the **Manifest key** for a workload, not its public domain, Callsign override or image name. Omit a workload only when you intend to select all applicable workloads. `basedef help`, `basedef help service exec` and `basedef service exec --help` describe the installed command tree.
+`<name>` is required. `[name]` is optional. Use the **Manifest key** for a workload, not its public domain, Callsign or image name. Omit a workload only when you intend to select all applicable workloads. `basedef help`, `basedef help service exec` and `basedef service exec --help` describe the installed command tree.
 
 ## Global options
 
@@ -102,11 +102,22 @@ Services overlap old and new replicas during rollout. Accessories are stop-first
 | `basedef host logs` | Agent container output, not system logs. |
 | `basedef status [name]` | Report health for a Service or accessory, or all selected workloads. Inspect the text: a successful query can report `degraded`. |
 | `basedef logs <name>` | Shortcut for current workload logs across matching Hosts. |
-| `basedef callsign <name>` | Print `<callsign>.wire:<port>` locally. With no port, print the identity only. |
-| `basedef switchboard routes` | Show routing targets on selected Hosts. A remote forwarder isn't proof of end-to-end health. |
+| `basedef callsign <name> [--wire NAME]` | Compute nearest addresses locally, one per joined Wire. Use `--wire` to select one and `--host` for an exact placement. Errors without an explicit Callsign. No port means no DNS or TCP target. |
+| `basedef switchboard routes` | Show active Wire names and routing targets on selected Hosts. Check application health separately. |
 | `basedef ingress sync` | Reconcile the installed proxy, routes, certificates and optional tunnel on ingress Hosts. |
 | `basedef ingress logs [--tunnel]` | Active proxy logs, or connector logs with `--tunnel`. |
 | `basedef audit` | Print the selected Hosts' local audit journals. |
+
+For an accessory `redis` with `callsign: cache`, `port: 6379`, `hosts: [data]` and `wires: [default, asia]`:
+
+```sh
+basedef callsign redis                           # cache.wire:6379 and cache.asia.wire:6379
+basedef callsign redis --wire asia               # cache.asia.wire:6379
+basedef --host data callsign redis --wire asia   # cache.data.asia.wire:6379
+basedef --host edge switchboard routes           # inspect the caller's agent
+```
+
+Here `--host data` selects the **receiver** for `callsign`; it doesn't test the connection from `data`. Check from a [caller on the same Wire](networking.md#addressing-and-traffic). To change the agent's Docker binding for Host Tailscale, use `host bootstrap --replace` or `host setup --yes --replace`, re-pass the required environment and then apply. See [upgrades](getting-started.md#change-or-upgrade).
 
 ### Log options
 
@@ -160,4 +171,4 @@ For example, `basedef --host edge tail-api --grep timeout` selects the same Host
 
 Command failures return a nonzero exit code. Failed batches do not undo Hosts that already succeeded. There is no general dry-run, `--json` output flag, interactive shell, whole-Base `remove` or universal `--force` option. Use `manifest check` for structural validation and inspect actual Status before acting on failures.
 
-The binary also has hidden container entry points: `agent` (per-Host agent container), `internal-rpc` (private Docker exec bridge), `deadbolt-join` (sidecar pairing) and `wire-forward <listen> <target>` (private forwarding helper). They are not operator commands or a stable scripting API. Let basedef start them.
+The binary also has hidden container entry points: `agent` (including DNS and TCP forwarding), `internal-rpc` (private Docker exec bridge) and `deadbolt-join` (sidecar pairing). They are not operator commands or a stable scripting API. Let basedef start them.

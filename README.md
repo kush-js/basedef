@@ -48,6 +48,7 @@ services:
   web:
     hosts: [dev]
     artifact: nginx:alpine
+    callsign: web
     port: 80
     health: {path: /}
 ```
@@ -83,7 +84,9 @@ flowchart LR
 ```
 
 - **Wire** carries private traffic over iroh, WireGuard or Tailscale. Choose container or host Tailscale independently of how you deploy.
-- **Callsign** gives each workload a stable name. **Switchboard** maps those names to endpoints. Inspect them with `basedef switchboard routes`.
+- **Callsigns are opt-in.** Only workloads with an explicit `callsign` and `port` receive private TCP connections. `cache.wire` tries the nearest healthy placement. `cache.data.wire` stays on the `data` Host. A caller doesn't need its own Callsign.
+- **Switchboard** runs inside each Host's agent. It answers DNS and routes traffic; there is no container per name or central routing server. Inspect it with `basedef switchboard routes`.
+- **Named Wires** let a workload join multiple networks, such as `asia` and `africa`. `cache.asia.wire` and `cache.africa.wire` can refer to different Services. For separate Bases, explicitly import and export Callsigns using pinned iroh peers. See [private networking](docs/networking.md).
 - **Ingress** is optional. Publish HTTPS with Caddy or HAProxy, use Let's Encrypt or your own certificates, or connect Cloudflare Tunnel without opening an inbound application port.
 
 [Walk through the example](docs/examples.md#connect-three-hosts) · [Production overlay](docs/examples/basedef.prod.yml) · [Architecture and trust boundaries](docs/architecture.md)

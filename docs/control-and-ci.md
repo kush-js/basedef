@@ -18,7 +18,7 @@ The local, SSH and Tailscale paths invoke the agent's private control socket via
 
 ## Enrollment and operator access
 
-`basedef auth id` creates or reads `$HOME/.basedef/controller.key` and prints its public ID. Keep the directory private and the key owner-only. On first bootstrap, the installer enrolls the current operator as admin in addition to the Manifest's policy. Subsequent `manifest apply` does **not** replace that policy. To add or revoke controllers, change `control.policy` and re-enroll affected Hosts with `host bootstrap --replace` from a trusted operator. Re-pass all required `--env NAME` flags.
+`basedef auth id` creates or reads `$HOME/.basedef/controller.key` and prints its public ID. Keep the directory private and the key owner-only. Installing the CLI grants no access. Creating or replacing a Host agent enrolls the current operator as admin in addition to the Manifest's policy. Subsequent `manifest apply` does **not** replace that policy. To add or revoke controllers, change `control.policy` and re-enroll affected Hosts with `host bootstrap --replace` from a trusted operator. Re-pass all required `--env NAME` flags.
 
 ```yaml
 control:
@@ -40,6 +40,8 @@ Replace the example ID before checking the Manifest. `service` and `expires` (Un
 | `admin` | Includes the other scopes; unscoped admin is required for Apply, lock changes, lifecycle operations, rollback, pruning, pairing, secret checks, ingress sync and `--local-image`. |
 
 Only share the **public** `.basedef/<base>.pins.yml`. Record it for each destination. `endpoint` authenticates the control agent; `wire` authenticates its Wire peer. Never silence a mismatch by blindly deleting the file. Check the target Engine and restore the old state or verify a deliberate replacement out of band.
+
+For a [cross-Base Wire](networking.md#connect-two-bases), exchange only the relevant Hosts' public `wire` values. Both operators must approve the peer pins and Callsign grants in their own Manifests. A Wire export permits application traffic, not control RPC. A Deploy grant doesn't authorize changing Wire membership, imports, exports or pins.
 
 ## Short-lived Deploy tokens
 
@@ -96,7 +98,7 @@ jobs:
           persist-credentials: false
       - name: Install basedef
         env:
-          BASEDEF_VERSION: v0.1.0
+          BASEDEF_VERSION: v0.2.0
         run: |
           curl -fsSL "https://raw.githubusercontent.com/kush-js/basedef/$BASEDEF_VERSION/install.sh" -o "$RUNNER_TEMP/install.sh"
           sh "$RUNNER_TEMP/install.sh"

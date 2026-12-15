@@ -12,7 +12,7 @@ cleanup() {
     docker rm -fv "$prefix-agent" >/dev/null 2>&1 || :
     docker ps -aq --filter "label=basedef.base=$base" | xargs -r docker rm -fv >/dev/null || :
     docker rm -fv "$prefix-registry" >/dev/null 2>&1 || :
-    docker network rm "$prefix" >/dev/null 2>&1 || :
+    docker network rm "$prefix" "$prefix-wire" >/dev/null 2>&1 || :
     docker volume ls -q --filter "name=^$prefix-" | xargs -r docker volume rm >/dev/null || :
     docker image rm "basedef-agent:$base" >/dev/null 2>&1 || :
     if [[ -n ${repo:-} ]]; then
@@ -53,11 +53,14 @@ cat > basedef.yml <<EOF
 base: $base
 hosts:
   dev: {address: local}
+wires: {asia: {}, africa: {}}
 boot: {drain: 0, retain: 3}
 services:
   api:
     artifact: $repo
     hosts: [dev]
+    callsign: api
+    wires: [default, asia]
     replicas: 2
     port: 80
     health: {path: /health, timeout: 5}
@@ -67,14 +70,21 @@ services:
   docs:
     artifact: nginx:alpine
     hosts: [dev]
+    callsign: docs
+    wires: [default, asia, africa]
     port: 80
     env:
       secret: [SHARED, DOCS_KEY:ORIGIN_KEY]
       files: {CREDENTIAL: 'dotenv://ORIGIN_KEY'}
+  worker:
+    artifact: nginx:alpine
+    hosts: [dev]
+    port: 80
 accessories:
   cache:
     artifact: redis:7-alpine
     hosts: [dev]
+    callsign: redis
     port: 6379
 EOF
 printf 'FROM nginx:alpine\nCOPY version /usr/share/nginx/html/health\n' > Dockerfile
@@ -121,8 +131,28 @@ mv saved-env .basedef/secrets
 '
 "$bin" service exec api wget -qO- http://api.wire/health | grep -F v1
 "$bin" service exec api wget -qO- http://docs.wire/ | grep -F 'Welcome to nginx'
-"$bin" service exec api sh -c 'printf "PING\r\n" | nc -w 1 cache.wire 6379' | grep -F PONG
-"$bin" switchboard routes | grep -F 'api.wire:80'
+"$bin" service exec api sh -c 'printf "PING\r\n" | nc -w 1 redis.dev.wire 6379' | grep -F PONG
+"$bin" service exec api wget -qO- http://api.dev.wire/health | grep -F v1
+"$bin" service exec api wget -qO- http://docs.dev.asia.wire/ | grep -F 'Welcome to nginx'
+"$bin" service exec docs wget -qO- http://docs.africa.wire/ | grep -F 'Welcome to nginx'
+"$bin" service exec docs nslookup redis.dev.wire switchboard.wire | grep -F 'redis.dev.wire'
+"$bin" deploy worker --local-image
+"$bin" service exec worker wget -qO- http://api.wire/health | grep -F v1
+"$bin" service exec worker sh -ec '
+    for target in worker.wire worker.dev.wire cache.dev.wire docs.asia.wire api.elsewhere.wire; do
+        if nslookup "$target" >/dev/null 2>&1; then echo "Unexpected public route: $target"; exit 1; fi
+    done
+'
+africa_ip=$("$bin" service exec docs sh -c 'getent hosts docs.africa.wire | cut -d" " -f1' | awk '{print $NF}')
+test -n "$africa_ip"
+"$bin" service exec api sh -ec 'if wget -T 3 -qO- "http://$1/"; then exit 1; fi' sh "$africa_ip"
+[[ -z $(docker ps -aq --filter "name=^/$prefix-call-") ]]
+test "$(docker ps --filter "label=basedef.base=$base" --filter "label=basedef.component=agent" -q | wc -l)" = 1
+"$bin" switchboard routes >routes
+grep -F 'api.wire:80' routes
+grep -F 'redis.dev.wire:6379' routes
+grep -F 'switchboard.wire:53' routes
+! grep -E 'worker[.]|cache[.]' routes
 "$bin" logs api --grep health --since 1 --timestamps | grep -F /health
 [[ -z $("$bin" logs api --grep never-in-the-access-log) ]]
 "$bin" lock acquire
@@ -155,6 +185,7 @@ echo v2 >version
 [[ $(api_containers) == "$before" ]]
 "$bin" deploy api -P --version v2
 "$bin" service exec api wget -qO- http://api.wire/health | grep -F v2
+"$bin" service exec worker wget -qO- http://api.dev.wire/health | grep -F v2
 before=$(api_containers)
 volumes=$(api_volumes)
 printf 'FROM nginx:alpine\n' >Dockerfile
@@ -174,8 +205,11 @@ printf 'boot: {retain: 1}\n' >basedef.prune.yml
 "$bin" prune api
 [[ $(api_containers | wc -l) == 2 && $(api_volumes | wc -l) == 1 ]]
 reject 'no matching retained Release' rollback v2 --service api
+# A warm client must reconnect without waiting for stale ARP entries to expire.
+"$bin" service exec worker wget -T 3 -qO- http://api.dev.wire/health | grep -F v1
 "$bin" host bootstrap --replace --env DEMO_VALUE
 cmp enrolled.yml ".basedef/$base.pins.yml"
+"$bin" service exec worker wget -T 3 -qO- http://api.dev.wire/health | grep -F v1
 "$bin" secrets check
 "$bin" redeploy docs --local-image
 "$bin" service exec docs sh -ec 'test "$DOCS_KEY" = common'

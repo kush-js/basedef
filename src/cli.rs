@@ -8,7 +8,7 @@ use crate::{
 };
 use anyhow::{Context as _, Result, bail, ensure};
 use clap::{Args, Parser, Subcommand};
-use std::{net::SocketAddr, path::PathBuf, process::Stdio};
+use std::{path::PathBuf, process::Stdio};
 use tokio::process::Command as Process;
 
 #[derive(Parser)]
@@ -78,8 +78,12 @@ enum Command {
     Ingress(Ingress),
     #[command(subcommand)]
     Switchboard(Switchboard),
+    /// Print a private address. Use --host to target a specific placement.
     Callsign {
         service: String,
+        /// Select one Wire membership, e.g. default or asia.
+        #[arg(long)]
+        wire: Option<String>,
     },
     #[command(subcommand)]
     Secrets(Secrets),
@@ -99,11 +103,6 @@ enum Command {
     InternalRpc,
     #[command(hide = true)]
     DeadboltJoin,
-    #[command(hide = true)]
-    WireForward {
-        listen: SocketAddr,
-        target: String,
-    },
     #[command(external_subcommand)]
     Alias(Vec<String>),
 }
@@ -251,6 +250,7 @@ services:
     artifact: registry.example.com/team/api
     hosts: [dev]
     port: 3000
+    # callsign: api  # Opt into receiving private TCP traffic at api.wire:3000
     health: {path: /health, timeout: 30}
     # Optional: read only these names from .basedef/secrets (or secrets.env_file).
     # env:
@@ -407,7 +407,6 @@ pub async fn run() -> Result<()> {
         Command::Agent => return agent::serve().await,
         Command::InternalRpc => return agent::proxy().await,
         Command::DeadboltJoin => return secrets::deadbolt_join().await,
-        Command::WireForward { listen, ref target } => return wire::forward(listen, target).await,
         Command::Init => {
             crate::init::init(&cli.manifest, STARTER)?;
             println!(
@@ -586,13 +585,43 @@ pub async fn run() -> Result<()> {
             return host::batch(&m, &targets, req).await;
         }
         Command::Switchboard(Switchboard::Routes) => Request::Routes,
-        Command::Callsign { service } => {
+        Command::Callsign { service, wire } => {
             let svc = m.workload(&service)?;
-            let callsign = svc.callsign(&service);
-            if let Some(port) = svc.port {
-                println!("{callsign}.wire:{port}");
-            } else {
+            let callsign = svc.callsign.as_deref().with_context(|| {
+                format!("{service} has no explicit Callsign; set callsign: to receive Wire traffic")
+            })?;
+            if let Some(scope) = &wire {
+                ensure!(
+                    svc.wires.contains(scope),
+                    "{service} is not on Wire {scope}"
+                );
+            }
+            if !cli.host.is_empty() {
+                for host in &hosts {
+                    ensure!(
+                        svc.hosts.contains(host),
+                        "{service} is not placed on {host}"
+                    );
+                }
+            }
+            let Some(port) = svc.port else {
+                ensure!(cli.host.is_empty(), "workload has no Wire port");
                 println!("{callsign}");
+                return Ok(());
+            };
+            for scope in svc
+                .wires
+                .iter()
+                .filter(|s| wire.as_ref().is_none_or(|w| w == *s))
+            {
+                let suffix = wire::suffix(scope);
+                if cli.host.is_empty() {
+                    println!("{callsign}.{suffix}:{port}");
+                } else {
+                    for host in &hosts {
+                        println!("{callsign}.{host}.{suffix}:{port}");
+                    }
+                }
             }
             return Ok(());
         }

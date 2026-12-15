@@ -256,22 +256,44 @@ pub async fn run(ctx: &Context, req: Request, out: Sender<String>) -> Result<()>
         }
         Request::Routes => {
             let m = ctx.manifest()?;
-            for (name, svc) in m.workloads().filter(|(_, s)| s.port.is_some()) {
-                let targets = wire::backends(ctx, &m, name).await?;
-                send(
-                    &out,
-                    format!(
-                        "{}.wire:{} -> {}",
-                        svc.callsign(name),
-                        svc.port.unwrap(),
-                        if targets.is_empty() {
-                            "unavailable".into()
-                        } else {
-                            targets.join(", ")
+            send(
+                &out,
+                format!("switchboard.wire:53 -> {} (DNS)", ctx.wire.ip),
+            )
+            .await?;
+            for entry in wire::entries(&m)? {
+                let mut targets = Vec::new();
+                for &host in &entry.hosts {
+                    let target = match entry.workload {
+                        Some(name) if host == ctx.host => {
+                            let replicas = ctx.targets(name).await;
+                            if replicas.is_empty() {
+                                "unavailable".to_owned()
+                            } else {
+                                replicas.join(", ")
+                            }
                         }
-                    ),
-                )
-                .await?;
+                        Some(_) => format!("Wire peer {host}"),
+                        None => format!(
+                            "iroh peer {}/{}",
+                            m.wires[entry.scope].peers[host].base, host
+                        ),
+                    };
+                    send(
+                        &out,
+                        format!("{}:{} -> {target}", entry.address(Some(host)), entry.port),
+                    )
+                    .await?;
+                    if target != "unavailable" {
+                        targets.push(target);
+                    }
+                }
+                let target = if targets.is_empty() {
+                    "unavailable".into()
+                } else {
+                    targets.join(", ")
+                };
+                send(&out, format!("{} -> {target}", entry.key())).await?;
             }
             return Ok(());
         }
@@ -305,6 +327,10 @@ pub async fn run(ctx: &Context, req: Request, out: Sender<String>) -> Result<()>
         return send(&out, "Manifest applied".into()).await;
     }
     let m = ctx.manifest()?;
+    if matches!(req, Request::Deploy { .. } | Request::Rollback { .. }) {
+        // A persisted Manifest may predate the current Wire namespace.
+        wire::entries(&m)?;
+    }
     let event = match &req {
         Request::Deploy { service, .. }
         | Request::Rollback { service, .. }

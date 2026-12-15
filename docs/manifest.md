@@ -17,14 +17,16 @@ services:
     port: 80
 ```
 
-`base` and a nonempty `hosts` map are required. YAML field names are strict. Unknown keys are errors except for top-level `x-` extensions, which are removed after YAML merges. Use lowercase DNS labels (letters, digits, internal hyphens) for the Base, Hosts, workload names, Callsigns and destination. The Base is limited to 50 characters; other labels to 63.
+`base` and a nonempty `hosts` map are required. YAML field names are strict. Unknown keys are errors except for top-level `x-` extensions, which are removed after YAML merges. Use lowercase DNS labels (letters, digits, internal hyphens) for the Base, Hosts, workload names, Callsigns, named Wires and destination. The Base is limited to 50 characters; other labels to 63.
+
+Here `port` enables TCP readiness, not a Wire address. Add `callsign: api` to receive at `api.wire:80` and `api.edge.wire:80`. The Service can already call other receivers on the default Wire.
 
 ## Top-level keys
 
 | Field | Purpose and default when omitted |
 | --- | --- |
 | `base` | Environment identifier. Namespaces agent resources and selects the public pin file. |
-| `sites` | Map of Site names to optional `provider` and `region` strings. Descriptive grouping, not scheduling. |
+| `sites` | Map of Site names to optional `provider` and `region` strings. Nearest Wire routes prefer the same named Site after local replicas. Does not schedule workloads. |
 | `hosts` | Map of logical Host names to the connection/placement settings below. |
 | `services` | Application and worker map. Empty by default. |
 | `accessories` | Independently managed workload map. Empty by default. Names cannot overlap Services. |
@@ -32,7 +34,8 @@ services:
 | `boot` | Host batching, drain, stop and retention settings. |
 | `registry` | Optional `server` (hostname with optional port, no scheme), `username` and `password` reference. All three required together. [Registry behavior](deployments.md#registry-access). |
 | `control` | `transport` and `policy.controllers` / `policy.github`. [Access reference](control-and-ci.md). |
-| `wire` | Private transport and peer identities; defaults to `iroh`. [Wire fields](networking.md). |
+| `wire` | Common transport for the Base (default `iroh`) and same-Base `peers` pins. [Wire fields](networking.md). |
+| `wires` | Map of additional named Wires, e.g. `{asia: {}, africa: {}}`. The implicit `default` Wire must not be declared here. Named Wires can have [foreign peers](networking.md#connect-two-bases). |
 | `ingress` | Optional public routing. No ingress by default. Once enabled, defaults to Caddy. [TLS and tunnel fields](ingress.md). |
 | `secrets` | Optional `env_file`, `provider`, `onepassword`. No default manager. [Reference syntax](secrets.md). |
 | `aliases` | Map of command names to argument lists. See [CLI aliases](commands.md#aliases). |
@@ -56,8 +59,9 @@ Use these fields under `services.<name>` or `accessories.<name>`. No shorthand `
 | --- | --- |
 | `hosts` | Required nonempty list of distinct known Hosts. Order determines a workload's rollout batches. |
 | `artifact` | Required repository, optionally tagged or pinned by digest. Include the registry host in the image path; `registry.server` is not prepended. |
-| `callsign` | Defaults to the workload key. Must be unique across both maps. `localhost` and the prefix `bd-<base>-` are reserved. |
-| `port` | Container TCP port `1–65535`. Enables `<callsign>.wire:<port>`. Does not publish the port on the Host. |
+| `callsign` | Optional explicit receiving name. No default or automatic workload-key alias. Requires a `port` to create DNS and TCP routes. |
+| `port` | Container TCP port `1–65535`. Used for readiness, ingress and opted-in Wire routes. Does not publish the port on the Host. |
+| `wires` | List of memberships for calling and receiving. Omit for `[default]`; `[asia]` joins only `asia`, `[default, asia]` joins both and `[]` joins none. No Callsign or port is needed to call. |
 | `replicas` | Positive number **per Host**; default `1`. Accessories must use `1`. |
 | `cmd` | List of arguments replacing Docker `Cmd`, not the entrypoint. Use an explicit shell only if the image provides it. |
 | `user` | Docker user string such as `"1000:1000"`. Use a numeric UID for mounted secrets. |
@@ -68,6 +72,23 @@ Use these fields under `services.<name>` or `accessories.<name>`. No shorthand `
 | `health` | Optional HTTP path and readiness timing below. |
 | `env` | `clear` string map, `secret` list or reference map, `files` reference map. Local entries override inherited names in the same map. Do not mix clear and secret definitions for the same variable. |
 | `builder` | Buildx settings below. Accessories use prebuilt images; the `build` commands target Services. |
+
+### Wire names and peers
+
+Use `<callsign>.wire` or `<callsign>.<host>.wire` on `default`. Insert the named Wire just before `.wire` for other memberships, e.g. `cache.asia.wire` or `cache.db1.asia.wire`. The Host form is exact. See [addressing and traffic](networking.md#addressing-and-traffic).
+
+`manifest check` rejects malformed names, unknown Wires, duplicate Callsigns within a Wire (including imports) and ambiguous DNS addresses. `localhost`, `dns`, `switchboard` and the `bd-<base>-` prefix are reserved for Callsigns. Check the merged destination: an overlay list replaces, rather than extends, the original memberships.
+
+For a foreign Host use `wires.<wire>.peers.<remote-host>` on a named Wire with iroh. Do not add that Host to `hosts` or `wire.peers`.
+
+| Peer field | Meaning |
+| --- | --- |
+| `base` | Foreign Base name. The peer map key is the foreign Host name. |
+| `key` | That Host's **public** `wire` pin from the foreign `.basedef/<base>.pins.yml`, not its control `endpoint` or a controller identity. |
+| `imports` | Map of remote Callsign to TCP port, e.g. `{cache: 6379}`. Omit if not calling this peer. |
+| `exports` | List of local receiving Callsigns offered to this specific peer, e.g. `[api]`. Omit if not serving this peer. |
+
+Both sides must pin each other and match imports to exports. The caller and receiver must belong to the named Wire. No forwarding through a third Host. See [complementary Manifests](networking.md#connect-two-bases).
 
 ### Readiness and rollout
 

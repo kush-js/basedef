@@ -88,7 +88,9 @@ Allow [outbound TCP and UDP 7844](https://developers.cloudflare.com/cloudflare-o
 
 ## Placement, switching and verification
 
-The ingress Host can be dedicated. For example, place `api` on `[api-1, api-2]` and set `ingress.hosts: [edge]`. The proxy reaches ready local replicas directly and remote placements over the Wire. Configure a real HTTP health path so a probe crosses the remote forwarding socket. For multiple ingress Hosts use DNS-01, supplied PEMs or a tunnel. Provide external traffic steering or failover; the Manifest does not create an external load balancer.
+For a local backend on each ingress Host, a Service `port` is enough; a Callsign is optional. To use a **remote** backend, explicitly give the Service a Callsign and port on a [Wire](networking.md#addressing-and-traffic). For example, to dedicate `edge` to ingress, set `ingress.hosts: [edge]` and place `api` on `[api-1, api-2]` with `callsign: api` and `port: 3000` on the default Wire. Keep `routes: {api.example.org: api}`: the public hostname still maps to the **Service key**, not its Wire address.
+
+The proxy reaches ready local replicas directly and remote placements through the agent. Configure a real HTTP health path so a probe tests the remote application, not just the local TCP listener. For multiple ingress Hosts use DNS-01, supplied PEMs or a tunnel. Provide external traffic steering or failover; the Manifest does not create an external load balancer.
 
 ```sh
 basedef manifest check

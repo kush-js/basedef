@@ -23,7 +23,7 @@ BASEDEF_INSTALL_DIR="$HOME/bin" sh install.sh
 The script downloads the static binary for your architecture from the [latest stable GitHub Release](https://github.com/kush-js/basedef/releases/latest). To pin a particular release, pass the tag to the installer:
 
 ```sh
-curl -fsSL https://basedef.sh/install.sh | BASEDEF_VERSION=v0.1.0 sh
+curl -fsSL https://basedef.sh/install.sh | BASEDEF_VERSION=v0.2.0 sh
 ```
 
 The installer checks the compressed archive's SHA-256 and the binary's reported version before replacing an existing installation. The checksum comes from the same release, so it detects corruption, not a compromised publisher. You can also build from source below.
@@ -36,7 +36,7 @@ The installer checks the compressed archive's SHA-256 and the binary's reported 
 | Target Host | Linux and Docker Engine API 1.44+ at `/var/run/docker.sock`. `host setup` can install Docker over SSH on a fresh Debian or Ubuntu machine. |
 | Deploy-only CI | `basedef`, the checked-out Manifest and public pins, network access and a scoped token or OIDC. No Docker client or SSH key for an iroh `deploy -P` with an explicit version. |
 
-Docker Engine and containerd are host services. The basedef agent, Switchboard, workloads, proxies, `cloudflared` and managed Wire and secret helpers run **inside containers**. No basedef binary or systemd unit is installed on the target filesystem. If you select host Tailscale, you supply an existing host `tailscaled`; choose container Tailscale to avoid that dependency. A Host name refers to one Engine within a Base. Don't model multiple Hosts against the same Engine. Neither Compose nor Swarm is required.
+Docker Engine and containerd are Host services. **One basedef agent container per Base per Host** runs Switchboard, private DNS and TCP forwarding. No basedef binary or systemd unit is installed on the target filesystem. Workloads and optional third-party tools (Caddy or HAProxy, `cloudflared`, `wireproxy`, userspace Tailscale and Deadbolt) run in separate containers. Host Tailscale instead requires an existing Host node. A Host name refers to one Engine within a Base. Don't model multiple Hosts against the same Engine. Neither Compose nor Swarm is required.
 
 ## Build the CLI
 
@@ -116,7 +116,9 @@ basedef status
 basedef switchboard routes
 ```
 
-`host bootstrap` creates `bd-<base>-agent`, its private state volume and the Base bridge. It writes the two **public** identities for each Host to `.basedef/<base>.pins.yml`. Review and commit the pins with the Manifest so other operators and CI can authenticate the same machines. Keep `$HOME/.basedef/controller.key` private and backed up. Add `.basedef/secrets*`, `.env` and any custom secret file to both `.gitignore` and `.dockerignore` before building.
+`host bootstrap` creates `bd-<base>-agent`, its private state volume, the ordinary `bd-<base>` bridge and the internal `bd-<base>-wire` bridge. The agent gets Docker socket access and `NET_ADMIN` in its own network namespace for [private Wire addresses](networking.md#what-runs-on-each-host). Managed Services and accessories join both bridges when created.
+
+Bootstrap writes the two **public** identities for each Host to `.basedef/<base>.pins.yml`. Review and commit the pins with the Manifest so other operators and CI can authenticate the same machines. Keep `$HOME/.basedef/controller.key` private and backed up. Add `.basedef/secrets*`, `.env` and any custom secret file to both `.gitignore` and `.dockerignore` before building.
 
 Enroll all Hosts before applying a multi-Host Wire. `manifest apply` installs the complete approved configuration on selected Hosts and reconciles infrastructure. It does not start a new application Release. For explicit vault references, [pair or provision the adapter](secrets.md) before deploying workloads that depend on it.
 
@@ -126,14 +128,25 @@ Enroll all Hosts before applying a multi-Host Wire. `manifest apply` installs th
 | --- | --- |
 | Application code only | `basedef deploy api` or pull an explicit prebuilt version with `-P`. |
 | Manifest runtime settings or dotenv values | `basedef manifest apply`, then deploy affected Services and reboot affected accessories. |
-| Proxy routes or Wire placement | Apply on all affected agents, not just the backend. Verify actual paths. |
-| Agent version, control policy or agent environment | `basedef --host edge host bootstrap --replace`, including **all** required `--env NAME` options again. |
+| Proxy routes, Callsigns, Wire membership or peer grants | Apply on all affected agents, not just the backend. Recreate callers if their configured addresses changed. Verify actual paths. |
+| Agent version, control policy, agent environment or Host Tailscale address/port binding | `basedef --host edge host bootstrap --replace`, including **all** required `--env NAME` options again, then apply. |
 
 Replacement interrupts agent-managed traffic. Preserve the state volume and verify the returned pins. A new bootstrap operator becomes an admin; include other intended controllers in the enrollment policy. Never replace the agent just to restart an application. See [access](control-and-ci.md) and [operations](operations.md) before changing a production Host.
 
+### Upgrade from v0.1.0 to v0.2.0
+
+Installing the CLI doesn't update running agents or containers. Plan a maintenance window across the Base. Back up state and persistent data first. Existing connections can break; don't count on old and new routing working together.
+
+1. Install the v0.2.0 CLI using the [installer](#install-basedef). If using `BASEDEF_AGENT_BINARY`, update that binary too. Keep the existing Base name, private agent volumes and verified pins.
+2. Make every intended receiver explicit. For example, give `redis` both `callsign: cache` and `port: 6379`, then point clients at `cache.wire:6379`. Update old short names and implicit workload names, including in application configuration. Include remote ingress backends. Check [Wire memberships](networking.md#join-one-or-more-wires) and run `basedef manifest check`.
+3. Replace **every** agent using `basedef host bootstrap --replace` or `basedef host setup --yes --replace`. Pass **all** required `--env NAME` flags again. If values differ per Host, use separate commands with `--host`, for example `basedef --host edge host bootstrap --replace --env CF_API_TOKEN`. Verify the returned identities.
+4. Run `basedef manifest apply` on all Hosts. This updates the approved configuration and infrastructure, **not** the existing workload containers.
+5. **Recreate all Services and accessories**, including callers without a Callsign. Use `basedef accessory reboot redis` for the example accessory, then deploy `inference` and `api` in dependency order. To reuse a prebuilt Service image, use `basedef deploy api -P --version v42` with the actual approved tag. A `restart` reuses the old container and cannot install the new network and DNS configuration.
+6. Inspect `basedef status` and `basedef switchboard routes` on each Host, then test the [private addresses](networking.md#addressing-and-traffic) from their callers and any ingress from outside.
+
 ## Clean up the local demo
 
-These commands are **only** for the exact `base: demo`, `web`, `dev` configuration in the README. Confirm the Docker context and inspect the resources first. `service remove` permanently removes the Service's local Release history. The remaining commands remove the demo's agent and private network; deleting the state volume destroys its enrollment identity.
+These commands are **only** for the exact `base: demo`, `web`, `dev` configuration in the README. Confirm the Docker context and inspect the resources first. `service remove` permanently removes the Service's local Release history. The remaining commands remove the demo's agent and both bridges; deleting the state volume destroys its enrollment identity.
 
 ```sh
 docker context show
@@ -141,7 +154,7 @@ docker ps -a --filter label=basedef.base=demo
 basedef --host dev service remove web --yes
 docker stop bd-demo-agent
 docker rm bd-demo-agent
-docker rm -f bd-demo-call-web
+docker network rm bd-demo-wire
 docker network rm bd-demo
 docker volume rm bd-demo-state
 docker image rm basedef-agent:demo

@@ -18,7 +18,7 @@ basedef audit
 
 | Symptom | Check and next action |
 | --- | --- |
-| Unknown field, no matching Hosts or workloads | Inspect the merged `basedef manifest`. Use `hosts` lists, `artifact`, and `services`/`accessories` maps. Filters intersect. Use the workload key, not a Callsign override. Lists in an overlay replace base lists. |
+| Unknown field, no matching Hosts or workloads | Inspect the merged `basedef manifest`. Use `hosts` lists, `artifact`, and `services`/`accessories` maps. Filters intersect. Use the workload key, not a Callsign. Lists in an overlay replace base lists. |
 | `host setup` fails over SSH | Verify host identity and non-interactive SSH access. For installation, confirm the remote OS and root or passwordless sudo. For an existing Engine, check `/var/run/docker.sock` and the SSH account's Docker permissions in a fresh SSH session. Don't bypass host-key verification. |
 | Missing pins or `no pinned endpoint` | Confirm the working directory, Base name and `.basedef/<base>.pins.yml` are correct. Bootstrap only genuinely new Hosts via an admin channel. |
 | Pinned control or Wire key changed | Stop. Verify the machine, Docker context and agent state volume through a trusted path. Restore the original identity or explicitly re-enroll a verified replacement. Never auto-accept a new pin. |
@@ -38,8 +38,11 @@ basedef audit
 
 | Symptom | Check and next action |
 | --- | --- |
-| Callsign isn't resolving | Check `basedef callsign NAME` and `switchboard routes` on the caller Host. Test inside the Base bridge. Verify `port`, the `.wire` suffix, and that all agents have the same placement and Wire pins. |
-| Route exists, connection fails | Check final Host readiness and application response. A remote forwarding socket isn't proof the other side is healthy. For WireGuard verify keys, `/32` routing and UDP reachability. For Tailscale verify node membership, MagicDNS or configured IPs, ACLs and TCP port. |
+| `callsign` fails or a name doesn't resolve | Use the receiver's workload key with `basedef callsign redis`. Check for explicit `callsign: cache` and `port: 6379`. Test `cache.wire` from a managed caller, not the Host. Check `basedef --host edge switchboard routes` on the caller's agent. A caller doesn't need its own Callsign. |
+| Only one Wire fails | Check **both** membership lists after overlay merging. `[asia]` replaces `[default]`; `[]` disables Wire access. Try `basedef callsign redis --wire asia` and use `cache.asia.wire` or the exact `cache.data.asia.wire`. A miss never searches other Wires or public DNS. |
+| Names stopped working after an upgrade | Follow the [migration sequence](getting-started.md#change-or-upgrade). Replace all agents, apply and recreate both callers and receivers. Docker's `127.0.0.11` inside a managed workload is expected. Don't override it with public DNS. |
+| Route exists, connection fails | Check final Host readiness and application response. An exact address won't fall back. Compare all agents' installed placements and Wire pins. For WireGuard verify keys, `/32` routing and UDP reachability. For Tailscale verify node membership, MagicDNS or configured IPs, ACLs and TCP port. A changed Host Tailscale binding needs agent replacement. |
+| Foreign peer fails | Compare the [two Manifests](networking.md#connect-two-bases): same named Wire, iroh, reciprocal foreign Host and Base names, verified public `wire` pins, matching import port and export Callsign. The exporter must serve locally. Apply on both sides. |
 | ACME challenge fails | Direct mode needs all A/AAAA answers pointing to one reachable ingress on TCP 443 without a TLS-terminating proxy. For orange cloud use DNS-01; check the zone, DNS Edit permission and TXT delegation. Use staging only on an unproxied test name. |
 | Cloudflare 525/526 or redirect loop | Check origin SNI, DNS SAN, certificate validity, proxied setting and [Full (strict)](ingress.md#cloudflare-proxy-orange-cloud). Check hostname-level rules. Do not weaken TLS or flip the entire zone as a diagnostic. |
 | Tunnel connected, app unavailable | Compare the hostname with `ingress.routes`. Preserve Host and use `http://127.0.0.1:8080` in the remotely managed tunnel. Check `ingress logs --tunnel`, then `ingress logs`, backend health and outbound TCP/UDP 7844. |
