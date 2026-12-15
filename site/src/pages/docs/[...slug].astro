@@ -35,7 +35,12 @@ const next = pages[index + 1];
       </details>
     </aside>
     <div class="reading">
-      <article data-pagefind-body><Content /></article>
+      <article data-pagefind-body>
+        {/* Keep SSH destinations and example credentials copyable without Cloudflare's email decoder. */}
+        <Fragment set:html="<!--email_off-->" />
+        <Content />
+        <Fragment set:html="<!--/email_off-->" />
+      </article>
       <a class="source" href={`https://github.com/kush-js/basedef/blob/main/docs/${name}.md`}>View Markdown <Icon name="external" size={14} /></a>
       <nav class="continuation" aria-label="Adjacent guides">
         {previous && <a rel="prev" href={url(previous[0])}><Icon name="back" />{previous[1]}</a>}
