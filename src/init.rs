@@ -21,7 +21,14 @@ const SECRETS: &str = "\
 ";
 const HOOKS: [&str; 3] = ["pre-build", "pre-deploy", "post-deploy"];
 // Public Manifests, hooks and <base>.pins.yml files belong in version control.
-const IGNORED: [&str; 5] = [".env", ".env.*", "basedef/secrets*", "*.token", "*.key"];
+const IGNORED: [&str; 6] = [
+    ".env",
+    ".env.*",
+    "basedef/secrets*",
+    "basedef/logs/",
+    "*.token",
+    "*.key",
+];
 
 pub(crate) fn init(manifest: &Path, starter: &str) -> Result<()> {
     if manifest.try_exists()? || manifest.is_symlink() {

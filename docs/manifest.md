@@ -33,6 +33,8 @@ Here `port` enables TCP readiness, not a Wire address. Add `callsign: api` to re
 | `services` | Application and worker map. Empty by default. |
 | `accessories` | Independently managed workload map. Empty by default. Names cannot overlap Services. |
 | `env` | Defaults inherited by Services only. See [secret sources](secrets.md). |
+| `output` | Operator only. `file.path` names a directory for deployment logs. `otel` sends Deploy output to an OTLP/HTTP receiver. Both default off. [Configuration](telemetry.md). |
+| `logging` | Service default for Docker `driver` and `options`, and agent `otel` forwarding. A workload's own block replaces the whole default. Accessories don't inherit it. |
 | `boot` | Host batching, drain, stop and retention settings. |
 | `registry` | Optional `server` (hostname with optional port, no scheme), `username` and `password` reference. All three required together. [Registry behavior](deployments.md#registry-access). |
 | `control` | `transport` and `policy.controllers` / `policy.github`. [Access reference](control-and-ci.md). |
@@ -41,6 +43,10 @@ Here `port` enables TCP readiness, not a Wire address. Add `callsign: api` to re
 | `ingress` | Optional public routing. No ingress by default. Once enabled, defaults to Caddy. [TLS and tunnel fields](ingress.md). |
 | `secrets` | Optional `env_file`, `provider`, `onepassword`. No default manager. [Reference syntax](secrets.md). |
 | `aliases` | Map of command names to argument lists. See [CLI aliases](commands.md#aliases). |
+
+### Log destinations
+
+`output.otel` and `logging.otel` each take an `endpoint` and optional `headers` map. Use an HTTP(S) base or full `/v1/logs` URL, without credentials, query or fragment. The transport is OTLP/HTTP binary protobuf. Each header value is a reference to the complete value: `env://` or `dotenv://` for CLI output, any [Host secret reference](secrets.md) for application logs. An OTLP-only block leaves the Engine driver unchanged. See [examples and delivery guarantees](telemetry.md).
 
 ## Hosts and placement
 
@@ -74,7 +80,7 @@ Use these fields under `services.<name>` or `accessories.<name>`. No shorthand `
 | `cpus` / `memory` | Optional positive CPU count (fractional allowed) and memory limit in **bytes**. Docker may enforce further minimums. |
 | `volumes` | List of Docker bind specifications, e.g. `shop-data:/data` or `/srv/assets:/assets:ro`. Host paths refer to each target, not the operator. |
 | `labels` | String map. `basedef.*` is reserved. |
-| `logging` | Docker `driver` and optional `options` string map. Example: `{driver: json-file, options: {max-size: "10m", max-file: "3"}}`. Use a driver supporting Docker log reads. |
+| `logging` | Optional Docker `driver`, driver-specific `options` string map and [OTLP](telemetry.md) destination `otel`. An empty `logging: {}` opts out of the Base default. `options` requires a driver. Use a driver supporting Docker log reads. |
 | `health` | Optional HTTP path and readiness timing below. |
 | `env` | `clear` string map, `secret` list or reference map, `files` reference map. Local entries override inherited names in the same map. Do not mix clear and secret definitions for the same variable. |
 | `builder` | Buildx settings below. Accessories use prebuilt images; the `build` commands target Services. |

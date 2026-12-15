@@ -1,9 +1,11 @@
 //! Host-local Release journal, health checks and traffic cutover.
 
 use crate::{
-    Context, build, ingress,
+    Context,
+    agent::logs,
+    build, ingress,
     manifest::{Manifest, Service},
-    save, secrets,
+    otel, save, secrets,
 };
 use anyhow::{Context as _, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
@@ -48,6 +50,7 @@ fn store(ctx: &Context, name: &str, h: &History) -> Result<()> {
 async fn discard(ctx: &Context, release: &Release) -> Result<()> {
     for id in &release.containers {
         ctx.docker.remove(id).await?;
+        logs::stop(ctx, id).await;
     }
     if let Some(volume) = &release.volume {
         ctx.docker.remove_volume(volume).await?;
@@ -168,8 +171,10 @@ async fn create(
     if let Some(memory) = svc.memory {
         config["HostConfig"]["Memory"] = json!(memory);
     }
-    if let Some(log) = &svc.logging {
-        config["HostConfig"]["LogConfig"] = json!({"Type":log.driver,"Config":log.options});
+    if let Some(log) = m.logging_for(name, svc)
+        && let Some(driver) = &log.driver
+    {
+        config["HostConfig"]["LogConfig"] = json!({"Type":driver,"Config":log.options});
     }
     for i in 1..=svc.replicas {
         let spec = if i == svc.replicas {
@@ -179,7 +184,10 @@ async fn create(
         };
         let id = ctx.docker.create(&format!("{instance}-{i}"), spec).await?;
         release.containers.push(id);
-        ctx.docker.start(release.containers.last().unwrap()).await?;
+        let id = release.containers.last().unwrap();
+        ctx.docker.start(id).await?;
+        // A newly created ID has no history from before logging was enabled.
+        logs::start(ctx, name, &release.version, id, 0).await;
     }
     ctx.wire.access.refresh().await
 }
@@ -345,6 +353,7 @@ async fn route(
 async fn stop(ctx: &Context, m: &Manifest, release: &Release) -> Result<()> {
     for id in &release.containers {
         ctx.docker.stop(id, m.boot.stop_timeout).await?;
+        logs::stop(ctx, id).await;
     }
     ctx.wire.access.refresh().await
 }
@@ -434,9 +443,7 @@ pub(crate) async fn roll(
             && !original.stopped
             && let Some(active) = original.releases.first()
         {
-            for id in &active.containers {
-                ctx.docker.start(id).await?;
-            }
+            start_existing(ctx, name, active).await?;
         }
         return Err(err.context(format!("{name} candidate rejected")));
     }
@@ -446,6 +453,15 @@ pub(crate) async fn roll(
         stop(ctx, m, old).await?;
     }
     prune(ctx, name, m.boot.retain).await
+}
+
+async fn start_existing(ctx: &Context, name: &str, release: &Release) -> Result<()> {
+    let since = otel::now();
+    for id in &release.containers {
+        ctx.docker.start(id).await?;
+        logs::start(ctx, name, &release.version, id, since).await;
+    }
+    Ok(())
 }
 
 pub async fn lifecycle(ctx: &Context, m: &Manifest, name: &str, action: &str) -> Result<()> {
@@ -466,9 +482,7 @@ pub async fn lifecycle(ctx: &Context, m: &Manifest, name: &str, action: &str) ->
             if action == "restart" {
                 stop(ctx, m, active).await?;
             }
-            for id in &active.containers {
-                ctx.docker.start(id).await?;
-            }
+            start_existing(ctx, name, active).await?;
             ctx.wire.access.refresh().await?;
             let targets = wait_ready(ctx, svc, active).await?;
             h.stopped = false;

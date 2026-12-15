@@ -90,6 +90,8 @@ The runner executes the regular tests and the opt-in checks below. Do not run al
 | Entry point | What it demonstrates |
 | --- | --- |
 | `tests/cli.rs` | Project scaffolding, remote setup approval, CLI parsing, destinations and aliases, hook failures, secret redaction and denied access. |
+| `cargo test --locked --test output` | CLI output files, failures and OTLP transport with isolated local credentials. |
+| `cargo test --locked --test telemetry -- --ignored` | Application stdout/stderr, Docker log reads and driver options, credential rotation, opt-out, replica replacement and agent restart against a private OTLP receiver. Requires cached `nginx:alpine`. |
 | `tests/installer.sh` | Offline installation using local test archives, checksum and version failures, and preservation of an existing executable. Requires Bash, a C compiler, curl, gzip and sha256sum. |
 | `cargo test --locked --bin basedef -- --ignored --exact ingress::tests::docker_haproxy ingress::docker_tests::docker_proxy_switch` | Real proxy configuration, SNI, ALPN and forwarding, reload, certificate swap, engine handoff, rollback and private connector-origin behavior. Have both proxy images available. |
 | `./tests/acme.sh` | Let's Encrypt's Pebble test CA, not the public service. Exercises the agent challenge responder and Caddy issuance, storage reuse and renewal. |
@@ -107,6 +109,7 @@ On interruption, inspect resources from that run and remove only what it created
 | Agent state and Releases | [agent.rs](../src/agent.rs), [health recovery](../src/agent/recovery.rs), [deploy.rs](../src/deploy.rs), [docker.rs](../src/docker.rs), [build.rs](../src/build.rs) |
 | Wire and Switchboard | [wire.rs](../src/wire.rs), [DNS](../src/wire/dns.rs), [bridge](../src/wire/bridge.rs), [router.rs](../src/wire/router.rs), [sidecars.rs](../src/wire/sidecars.rs), [peer TLS](../src/wire/tls.rs) |
 | Ingress and ACME | [ingress.rs](../src/ingress.rs), [Caddy](../src/ingress/caddy.rs), [tls.rs](../src/tls.rs) |
+| Log export | [Deployment output](../src/output.rs), [OTLP](../src/otel.rs), [application forwarding](../src/agent/logs.rs) |
 | Secret adapters | [secrets.rs](../src/secrets.rs), [dotenv](../src/secrets/dotenv.rs), [Deadbolt](../src/secrets/deadbolt.rs), [1Password](../src/secrets/onepassword.rs) |
 
 For changes to commands or configuration, update the [CLI reference](commands.md), [Manifest reference](manifest.md), affected examples and the [installable skill](../skills/basedef/SKILL.md). Keep credentials, generated pins for test Hosts and builds out of the commit.

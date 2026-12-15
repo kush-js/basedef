@@ -1,6 +1,6 @@
 # basedef documentation
 
-[basedef v0.3.1](https://github.com/kush-js/basedef/releases/tag/v0.3.1) deploys Docker services across Linux hosts and connects them by name on a private Wire. Start with the [private nginx demo](examples.md#run-a-private-web-server) or [upgrade existing Hosts](getting-started.md#change-or-upgrade).
+[basedef v0.4.0](https://github.com/kush-js/basedef/releases/tag/v0.4.0) deploys Docker services across Linux hosts and connects them by name on a private Wire. Start with the [private nginx demo](examples.md#run-a-private-web-server) or [upgrade existing Hosts](getting-started.md#change-or-upgrade).
 
 Use `basedef --version` and `basedef <command> --help` to check your installed CLI. The [original design](../DESIGN.md) also discusses proposals that aren't commands.
 
@@ -27,6 +27,7 @@ Already operating a Base? Jump to the [CLI reference](commands.md), [troubleshoo
 | Publish HTTPS | [Ingress choices](ingress.md) · [Certificates and rotation](certificates.md) · [Cloudflare proxy or Tunnel](cloudflare.md) · [Dedicated load balancers](load-balancers.md) |
 | Authorize operators and CI | [Control paths](control-and-ci.md) · [Controller grants and revocation](access-policy.md) · [GitHub Actions and other CI systems](ci-recipes.md) |
 | Manage credentials | [Secret sources](secrets.md) · [Deadbolt and 1Password Connect](secret-providers.md) |
+| Export logs | [Deploy files and application logs over OpenTelemetry](telemetry.md) · [Docker rotation](logging.md#set-a-rotation-policy) |
 | Maintain running Hosts | [Operations and retirement](operations.md) · [Logs and exec](logging.md) · [Recovery](recovery.md) · [Upgrades](upgrading.md) |
 | Understand or extend basedef | [Architecture](architecture.md) · [Coding-agent skill](agent-skill.md) · [Development and verification](development.md) |
 

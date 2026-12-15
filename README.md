@@ -132,6 +132,21 @@ basedef service releases api
 basedef rollback v41 --service api  # only if v41 is retained
 ```
 
+## Logs
+
+`basedef service logs api -f -t` follows Docker stdout and stderr across the current replicas. To save Deploy output locally and forward application logs without an extra container, add this to the Manifest:
+
+```yaml
+output:
+  file: {path: basedef/logs/}
+logging:
+  otel:
+    endpoint: https://logs.example.org/otlp
+    headers: {Authorization: dotenv://LOGS_AUTH}
+```
+
+Use your own OTLP/HTTP endpoint and store the complete header value in `basedef/secrets`. [Upgrade the agents](docs/upgrading.md) before applying the logging settings. Use `output.otel` to also export Deploy events. See [Datadog, Grafana Cloud, Sentry and self-hosted setup](docs/telemetry.md).
+
 ## Field guide
 
 | Task | Start here |

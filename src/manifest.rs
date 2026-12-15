@@ -31,6 +31,10 @@ pub struct Manifest {
     #[serde(default)]
     pub secrets: secrets::Secrets,
     pub registry: Option<Registry>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub output: Option<crate::output::Output>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub logging: Option<Logging>,
     #[serde(default)]
     pub env: Env,
     #[serde(default)]
@@ -134,9 +138,32 @@ pub struct Env {
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Logging {
-    pub driver: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub driver: Option<String>,
     #[serde(default)]
     pub options: BTreeMap<String, String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub otel: Option<crate::otel::Otel>,
+}
+
+impl Logging {
+    fn validate(&self) -> Result<()> {
+        ensure!(
+            self.driver.is_some() || self.options.is_empty(),
+            "logging.options requires a Docker logging.driver"
+        );
+        if let Some(driver) = &self.driver {
+            ensure!(!driver.trim().is_empty(), "logging.driver cannot be empty");
+            ensure!(
+                driver != "none" || self.otel.is_none(),
+                "logging.otel requires readable Docker logs; driver none disables them"
+            );
+        }
+        if let Some(otel) = &self.otel {
+            otel.validate(false)?;
+        }
+        Ok(())
+    }
 }
 
 #[derive(Clone, Serialize, Deserialize, Default)]
@@ -251,6 +278,15 @@ impl Manifest {
         self.services.iter().chain(&self.accessories)
     }
 
+    // A workload block replaces the default, including an explicit opt-out ({}).
+    pub(crate) fn logging_for<'a>(&'a self, name: &str, svc: &'a Service) -> Option<&'a Logging> {
+        svc.logging.as_ref().or_else(|| {
+            self.logging
+                .as_ref()
+                .filter(|_| self.services.contains_key(name))
+        })
+    }
+
     pub fn workload(&self, name: &str) -> Result<&Service> {
         self.services
             .get(name)
@@ -289,7 +325,18 @@ impl Manifest {
         }
         let mut names = BTreeSet::new();
         self.env.validate()?;
+        if let Some(output) = &self.output {
+            output.validate()?;
+        }
+        if let Some(logging) = &self.logging {
+            logging.validate()?;
+        }
         for (name, svc) in self.workloads() {
+            if let Some(logging) = &svc.logging {
+                logging
+                    .validate()
+                    .with_context(|| format!("{name}: invalid logging"))?;
+            }
             ensure!(
                 label(name) && names.insert(name),
                 "invalid or duplicate Service name {name}"

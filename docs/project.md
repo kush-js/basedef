@@ -35,11 +35,11 @@ basedef/
 .dockerignore
 ```
 
-The secrets template is created with owner-only access. Hook samples are inactive. `init` adds ignore rules for `.env`, `.env.*`, `basedef/secrets*`, `*.token` and `*.key` without deleting existing rules. It won't remove a previously committed secret from Git or protect a different Docker build context. Inspect nested contexts and any custom `secrets.env_file` separately.
+The secrets template is created with owner-only access. Hook samples are inactive. `init` adds ignore rules for `.env`, `.env.*`, `basedef/secrets*`, `basedef/logs/`, `*.token` and `*.key` without deleting existing rules. It won't remove a previously committed secret from Git or protect a different Docker build context. Inspect nested contexts and any custom `secrets.env_file` separately.
 
 To put the Manifest under `config/`, start instead with `basedef -c config/app.yml init`. Missing parents are created. Hooks, secrets and public pins stay under `basedef/`. Run commands from the project root. Keep using `-c config/app.yml` for later commands. An existing Manifest is never replaced; a `File exists` error is a reason to inspect it, not to delete it.
 
-Commit the reviewed YAML, non-secret hooks, ignore rules and public enrollment pins. Do not commit `basedef/secrets*`, an agent state directory or the controller's private key. See [activating a hook](hooks.md) and [configuration overlays](destinations.md).
+Commit the reviewed YAML, non-secret hooks, ignore rules and public enrollment pins. Do not commit [Deploy logs](telemetry.md), `basedef/secrets*`, an agent state directory or the controller's private key. See [activating a hook](hooks.md) and [configuration overlays](destinations.md).
 
 ## Inspect without making a connection
 

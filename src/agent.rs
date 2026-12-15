@@ -1,5 +1,6 @@
 //! A trusted Host agent owns Docker state. Only typed operations cross control RPC.
 
+pub(crate) mod logs;
 mod recovery;
 
 use crate::{control, deploy, docker::Docker, ingress, manifest::Manifest, rpc, secrets, wire};
@@ -67,6 +68,7 @@ pub struct Context {
     pub live: Arc<RwLock<BTreeMap<String, Vec<String>>>>,
     pub switchboard: Arc<Mutex<wire::Switchboard>>,
     pub(crate) wire: wire::Bridge,
+    pub(crate) logs: Arc<Mutex<logs::Forwarders>>,
     pub gate: Arc<Mutex<()>>,
 }
 
@@ -90,6 +92,7 @@ pub(crate) fn test_context(root: &Path) -> Result<Context> {
         live: Default::default(),
         switchboard: Default::default(),
         gate: Default::default(),
+        logs: Default::default(),
     })
 }
 
@@ -163,6 +166,7 @@ impl Context {
         {
             ingress::reconcile(self, m).await?;
         }
+        logs::configure(self, m).await?;
         Ok(report)
     }
     pub async fn apply(&self, m: &Manifest) -> Result<()> {
@@ -349,6 +353,7 @@ pub async fn serve() -> Result<()> {
         live: Default::default(),
         gate: Default::default(),
         switchboard: Default::default(),
+        logs: Default::default(),
     };
     if Path::new(SOCKET).exists() {
         fs::remove_file(SOCKET)?;
@@ -375,7 +380,7 @@ pub async fn serve() -> Result<()> {
             _ = terminate.recv() => {
                 // Docker stops the agent with SIGTERM. Notify both kinds of
                 // QUIC peers instead of leaving them waiting for idle expiry.
-                tokio::join!(endpoint.close(), async {
+                tokio::join!(endpoint.close(), logs::shutdown(&ctx), async {
                     ctx.switchboard.lock().await.close_iroh().await;
                 });
                 return Ok(());

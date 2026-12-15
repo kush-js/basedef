@@ -172,7 +172,14 @@ fn init_scaffolds_private_secrets_inactive_hooks_and_ignore_entries() {
 
     for name in [".gitignore", ".dockerignore"] {
         let text = fs::read_to_string(root.join(name)).unwrap();
-        for pattern in [".env", ".env.*", "basedef/secrets*", "*.token", "*.key"] {
+        for pattern in [
+            ".env",
+            ".env.*",
+            "basedef/secrets*",
+            "basedef/logs/",
+            "*.token",
+            "*.key",
+        ] {
             assert_eq!(
                 text.lines().filter(|line| line.trim() == pattern).count(),
                 1,
@@ -228,11 +235,11 @@ fn init_preserves_existing_local_assets_and_appends_only_missing_ignores() {
     );
     assert_eq!(
         fs::read_to_string(root.join(".gitignore")).unwrap(),
-        "/target/\n.env\n.env.*\nbasedef/secrets*\n*.token\n*.key\n"
+        "/target/\n.env\n.env.*\nbasedef/secrets*\nbasedef/logs/\n*.token\n*.key\n"
     );
     assert_eq!(
         fs::read_to_string(root.join(".dockerignore")).unwrap(),
-        "# build context\nbasedef/secrets*\n.env\n.env.*\n*.token\n*.key\n"
+        "# build context\nbasedef/secrets*\n.env\n.env.*\nbasedef/logs/\n*.token\n*.key\n"
     );
 
     // The other samples are filled in without touching the custom one.

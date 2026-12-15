@@ -18,3 +18,4 @@ cargo test --locked --bin basedef -- --ignored --exact \
 tests/acme.sh
 tests/docker.sh
 tests/health.sh
+cargo test --locked --test telemetry -- --ignored

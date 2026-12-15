@@ -20,9 +20,17 @@ boot:
   stop_timeout: 15
   retain: 3
 
+# Optional CLI output on the operator. Exclude this directory from Git and Docker.
+# output:
+#   file: {path: basedef/logs/}
+
 x-http: &http
   health: {path: /health, timeout: 60, interval: 2}
   logging:
+    # Optional: forward both Services from their Host agents.
+    # otel:
+    #   endpoint: https://logs.example.org/otlp
+    #   headers: {Authorization: dotenv://LOGS_AUTH}
     driver: json-file
     options: {max-size: "10m", max-file: "3"}
 

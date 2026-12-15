@@ -74,7 +74,7 @@ fn read_file(path: &Path, optional: bool, values: &mut Values) -> Result<()> {
     Ok(())
 }
 
-fn load(m: &Manifest, destination: Option<&str>) -> Result<Values> {
+pub(crate) fn load(m: &Manifest, destination: Option<&str>) -> Result<Values> {
     let mut values = Values::new();
     if let Some(path) = &m.secrets.env_file {
         read_file(path, false, &mut values)?;
@@ -89,7 +89,7 @@ fn load(m: &Manifest, destination: Option<&str>) -> Result<Values> {
     Ok(values)
 }
 
-fn required<'a>(values: &'a Values, key: &str) -> Result<&'a str> {
+pub(crate) fn required<'a>(values: &'a Values, key: &str) -> Result<&'a str> {
     let value = values
         .get(key)
         .with_context(|| format!("missing env-file key {key}"))?;
@@ -180,6 +180,45 @@ mod tests {
         assert_eq!(files["api"]["PASSWORD"], "abc$123=# xyz");
         fs::write(&path, "PASSWORD=\n")?;
         assert!(registry_password(&m, None, "PASSWORD").is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn otlp_credentials_follow_effective_placement_not_service_environments() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let path = tmp.path().join("collector.env");
+        fs::write(&path, "DEPLOY=operator\nTEAM=shared\nDB=database\n")?;
+        let m: Manifest = serde_json::from_value(json!({
+            "base":"lab", "hosts":{"api":{}, "jobs":{}, "data":{}, "cache":{}},
+            "secrets":{"env_file":path},
+            "output":{"otel":{"endpoint":"https://deploy.test","headers":{"authorization":"dotenv://DEPLOY"}}},
+            "logging":{"otel":{"endpoint":"https://logs.test","headers":{"dd-api-key":"dotenv://TEAM"}}},
+            "services":{
+                "web":{"artifact":"web","hosts":["api"]},
+                "worker":{"artifact":"worker","hosts":["jobs"],"logging":{}}
+            },
+            "accessories":{
+                "redis":{"artifact":"redis","hosts":["cache"]},
+                "postgres":{"artifact":"postgres","hosts":["data"],"logging":{
+                    "otel":{"endpoint":"https://db.test","headers":{"x-sentry-auth":"dotenv://DB"}}
+                }}
+            }
+        }))?;
+        m.validate()?;
+        let hosts = m.hosts.keys().cloned().collect::<Vec<_>>();
+        let data = prepare(&m, &hosts, None)?;
+        assert_eq!(
+            data["api"],
+            Values::from([("TEAM".into(), "shared".into())])
+        );
+        assert_eq!(
+            data["data"],
+            Values::from([("DB".into(), "database".into())])
+        );
+        assert!(data["jobs"].is_empty() && data["cache"].is_empty());
+        fs::remove_file(path)?;
+        assert!(prepare(&m, &["jobs".into(), "cache".into()], None).is_ok());
+        assert!(prepare(&m, &["api".into()], None).is_err());
         Ok(())
     }
 

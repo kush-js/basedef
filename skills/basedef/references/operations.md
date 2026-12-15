@@ -20,6 +20,7 @@ Use the actual `basedef <command> --help` for installed syntax. No shell or netw
 | Single command | `basedef deploy api` builds, pushes, pulls and rolls out. `--no-cache` controls build cache. |
 | Prebuilt | `basedef deploy api -P --version v42` or `basedef redeploy api --version v42`. `-P` is `--skip-push`: skips build **and** push but still pulls. `--local-image` skips the pull too. Don't combine these flags. |
 | Check | `basedef status api`, `basedef service releases api`, `basedef audit`, `basedef switchboard routes`. `callsign api` is local only. |
+| Automatic collection | `output.file.path` is a local directory per deployment command; `output.otel` sends CLI output. `logging.otel` streams application Docker logs asynchronously after Apply. Check agent logs and a fresh request at the receiver; delivery is best effort, not an archive. |
 | Logs | `basedef logs api -n 50 -t --grep timeout`. `--since` takes epoch seconds; `--grep` is a case-sensitive substring. Limit output. `-f` follows the containers selected at start. Use `host logs` for the agent and `ingress logs [--tunnel]` for proxy or connector. |
 | Targeted command | `basedef --host data accessory exec redis redis-cli ping`. Non-interactive; first current replica per selected Host. Put basedef options before the executable. Never run migrations or commands across all Hosts implicitly. |
 | Manage existing containers | `basedef service start api`, `stop`, `restart` use the current containers. `boot` or `reboot` creates a new prebuilt Release. `accessory` has the same subcommands, but new Releases are stop-first. |
@@ -32,6 +33,7 @@ Use an explicit immutable version in split builds. Without one, a prebuilt opera
 
 Check the operator CLI and the running agent separately. With approved access on the target Engine, `docker exec bd-demo-agent /basedef --version` reports the agent version for the `demo` Base. Substitute the verified Base name.
 
+- From v0.3.x to v0.4.0, update the CLI for `output` and exclude `basedef/logs/` from Git and Docker. Upgrade agents before applying top-level `logging` or workload `logging.otel`. Avoid replacing persistent accessories just to enable export.
 - From v0.2.x to v0.3.0, add `basedef/secrets*` to Git and Docker exclusions **before** moving Manifests, pins, secrets and hooks into `basedef/`. Never move `$HOME/.basedef/controller.key`. Upgrade agents before applying `health.on_failure` or managing accessories. Check existing probes first: the new supervisor monitors installed Releases.
 - From v0.2.0 to v0.2.1, replace agents one Host at a time with `basedef --host NAME host bootstrap --replace`, repeating every required `--env NAME`. Preserve the state volume, compare public pins and verify fresh connections between replacements. Update affected agents before applying `wire.tailscale.login_server`.
 - From v0.1, plan downtime. Add explicit receiving Callsigns, upgrade all agents, apply the approved Manifest and recreate all workloads, including callers. A restart cannot add the Wire bridge or DNS settings.

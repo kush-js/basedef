@@ -171,6 +171,8 @@ Here `--host data` selects the **receiver** for `callsign`; it doesn't test the 
 
 ### Log options
 
+These commands read Docker, not your remote log backend. For automatic forwarding or a local file per deployment, configure [log export](telemetry.md) in the Manifest.
+
 All five `logs` entry points accept the same options:
 
 | Option | Behavior |

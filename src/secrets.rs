@@ -181,8 +181,14 @@ fn refs<'a>(m: &'a Manifest, host: &'a str) -> impl Iterator<Item = (&'a str, &'
     local()
         .flat_map(move |(name, s)| {
             let global = m.services.contains_key(name).then_some(&m.env);
+            let headers = m
+                .logging_for(name, s)
+                .and_then(|log| log.otel.as_ref())
+                .into_iter()
+                .flat_map(|otel| &otel.headers);
             effective(&s.env.secret, global.map(|env| &env.secret))
                 .chain(effective(&s.env.files, global.map(|env| &env.files)))
+                .chain(headers)
                 .map(move |(key, value)| (name.as_str(), key.as_str(), value.as_str()))
         })
         .chain(registry.map(|r| ("registry", "password", r.password.as_str())))
@@ -205,6 +211,18 @@ pub fn validate(m: &Manifest) -> Result<()> {
         for (key, reference) in env.secret.iter().chain(&env.files) {
             Reference::parse(reference, m.secrets.provider)
                 .with_context(|| format!("invalid secret reference for {name} ({key})"))?;
+        }
+    }
+    for logging in m
+        .logging
+        .iter()
+        .chain(m.workloads().filter_map(|(_, s)| s.logging.as_ref()))
+    {
+        if let Some(otel) = &logging.otel {
+            for reference in otel.headers.values() {
+                Reference::parse(reference, m.secrets.provider)
+                    .context("invalid logging.otel header reference")?;
+            }
         }
     }
     if let Some(registry) = &m.registry {
@@ -301,7 +319,7 @@ pub async fn status(ctx: &Context, m: &Manifest) -> Result<String> {
 
 /// Limit chunked responses as well as those with a declared length. Neither
 /// provider response bodies nor request URLs are safe to attach to errors.
-async fn body(mut response: reqwest::Response, limit: usize) -> Result<Vec<u8>> {
+pub(crate) async fn body(mut response: reqwest::Response, limit: usize) -> Result<Vec<u8>> {
     let len = response.content_length().unwrap_or(0);
     ensure!(len <= limit as u64, "provider response exceeds size limit");
     let mut bytes = Vec::with_capacity(len as usize);

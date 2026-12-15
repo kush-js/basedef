@@ -1,7 +1,7 @@
 //! Docker Engine HTTP API on the local Unix socket. No daemon TCP listener.
 
 use anyhow::{Context as _, Result, bail, ensure};
-use bytes::{Buf, BytesMut};
+use bytes::{Buf, Bytes, BytesMut};
 use reqwest::{Client, Method, RequestBuilder, Response, StatusCode};
 use serde_json::{Value, json};
 use std::{path::Path, time::Duration};
@@ -40,6 +40,32 @@ fn frame_size(header: &[u8]) -> Result<usize> {
     let n = u32::from_be_bytes(header[4..8].try_into()?) as usize;
     ensure!(n <= 16 * 1024 * 1024, "oversized Docker stream frame");
     Ok(n)
+}
+
+/// Docker multiplexing frames can straddle HTTP chunks or share a chunk.
+pub(crate) struct LogStream {
+    response: Response,
+    pending: BytesMut,
+}
+
+impl LogStream {
+    pub async fn next(&mut self) -> Result<Option<(u8, Bytes)>> {
+        loop {
+            if self.pending.len() >= 8 {
+                let n = frame_size(&self.pending)?;
+                if self.pending.len() >= 8 + n {
+                    let stream = self.pending[0];
+                    self.pending.advance(8);
+                    return Ok(Some((stream, self.pending.split_to(n).freeze())));
+                }
+            }
+            let Some(chunk) = self.response.chunk().await? else {
+                ensure!(self.pending.is_empty(), "incomplete Docker log frame");
+                return Ok(None);
+            };
+            self.pending.extend_from_slice(&chunk);
+        }
+    }
 }
 
 impl Docker {
@@ -263,46 +289,60 @@ impl Docker {
         );
         Ok(stdout)
     }
+    pub(crate) async fn log_stream(
+        &self,
+        name: &str,
+        follow: bool,
+        timestamps: bool,
+        tail: Option<usize>,
+        since: Option<&str>,
+    ) -> Result<LogStream> {
+        let req = self
+            .request(
+                Method::GET,
+                &format!("/containers/{name}/logs?stdout=1&stderr=1"),
+            )
+            .query(&[("follow", follow), ("timestamps", timestamps)])
+            .query(&[("tail", tail)])
+            .query(&[("since", since)]);
+        Ok(LogStream {
+            response: checked(req).await?,
+            pending: BytesMut::new(),
+        })
+    }
+
     pub async fn logs(
         &self,
         name: &str,
         opts: &crate::rpc::Logs,
         output: &tokio::sync::mpsc::Sender<String>,
     ) -> Result<()> {
-        let mut req = self
-            .request(
-                Method::GET,
-                &format!("/containers/{name}/logs?stdout=1&stderr=1"),
+        let since = opts.since.map(|s| s.to_string());
+        let mut stream = self
+            .log_stream(
+                name,
+                opts.follow,
+                opts.timestamps,
+                Some(opts.lines),
+                since.as_deref(),
             )
-            .query(&[("follow", opts.follow), ("timestamps", opts.timestamps)])
-            .query(&[("tail", opts.lines)]);
-        if let Some(since) = opts.since {
-            req = req.query(&[("since", since)]);
-        }
-        let mut response = checked(req).await?;
-        let mut pending = BytesMut::new();
+            .await?;
         loop {
-            let chunk = tokio::select! { _=output.closed()=>return Ok(()), r=response.chunk()=>r? };
-            let Some(chunk) = chunk else { break };
-            pending.extend_from_slice(&chunk);
-            while pending.len() >= 8 {
-                let n = frame_size(&pending)?;
-                if pending.len() < n + 8 {
-                    break;
-                }
-                pending.advance(8);
-                let bytes = pending.split_to(n);
-                for line in String::from_utf8_lossy(&bytes).lines() {
-                    if opts.grep.as_ref().is_none_or(|q| line.contains(q))
-                        && output.send(format!("[{name}] {line}")).await.is_err()
-                    {
-                        return Ok(());
-                    }
+            let frame = tokio::select! {
+                _ = output.closed() => return Ok(()),
+                frame = stream.next() => frame?,
+            };
+            let Some((_, bytes)) = frame else {
+                return Ok(());
+            };
+            for line in String::from_utf8_lossy(&bytes).lines() {
+                if opts.grep.as_ref().is_none_or(|q| line.contains(q))
+                    && output.send(format!("[{name}] {line}")).await.is_err()
+                {
+                    return Ok(());
                 }
             }
         }
-        ensure!(pending.is_empty(), "incomplete Docker log frame");
-        Ok(())
     }
 }
 

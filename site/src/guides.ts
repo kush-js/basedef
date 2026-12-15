@@ -27,7 +27,8 @@ export const groups = [
     ['secrets', 'Secret sources'], ['secret-providers', 'Deadbolt & 1Password'],
   ] },
   { title: 'Operations', pages: [
-    ['operations', 'Operating a Base'], ['logging', 'Logs & exec'], ['recovery', 'Failure recovery'],
+    ['operations', 'Operating a Base'], ['logging', 'Logs & exec'], ['telemetry', 'Log export & OTel'],
+    ['recovery', 'Failure recovery'],
     ['upgrading', 'Upgrading'], ['troubleshooting', 'Troubleshooting'],
   ] },
   { title: 'Reference', pages: [

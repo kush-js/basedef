@@ -3,7 +3,7 @@
 use crate::{
     Context,
     manifest::{Manifest, Service},
-    secrets,
+    output, secrets,
 };
 use anyhow::{Context as _, Result, bail, ensure};
 use base64::{Engine, engine::general_purpose::URL_SAFE};
@@ -12,7 +12,7 @@ use std::{path::Path, process::Stdio};
 use tokio::{io::AsyncWriteExt, process::Command};
 
 pub async fn run(cmd: &mut Command) -> Result<()> {
-    let status = cmd.status().await?;
+    let status = output::status(cmd).await?;
     ensure!(
         status.success(),
         "{} returned {status}",
@@ -24,6 +24,7 @@ pub async fn run(cmd: &mut Command) -> Result<()> {
 pub async fn hook(name: &str, base: &str, service: &str, version: &str) -> Result<()> {
     let path = Path::new(crate::init::HOOKS_DIR).join(name);
     if path.try_exists()? {
+        output::note(format_args!("{service}: hook {name}"));
         run(Command::new(&path)
             .env("BASEDEF_BASE", base)
             .env("BASEDEF_SERVICE", service)
@@ -182,8 +183,9 @@ pub async fn build(
     for (key, value) in &b.args {
         cmd.arg("--build-arg").arg(format!("{key}={value}"));
     }
+    output::note(format_args!("{name}: building {image}"));
     run(cmd.arg("--").arg(b.context.as_deref().unwrap_or("."))).await?;
-    println!("{name}: built {image}");
+    output::progress(format_args!("{name}: built {image}"));
     Ok(())
 }
 

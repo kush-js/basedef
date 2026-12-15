@@ -31,12 +31,18 @@ Check for a safe maintenance window. Replacing an agent interrupts that Host's D
 To reproduce the current guide's Linux CLI version:
 
 ```sh
-curl -fsSL https://basedef.sh/install.sh | BASEDEF_VERSION=v0.3.1 sh
+curl -fsSL https://basedef.sh/install.sh | BASEDEF_VERSION=v0.4.0 sh
 export PATH="$HOME/.local/bin:$PATH"
 basedef --version
 ```
 
 The installer selects the operator's architecture. Bootstrap packages that running binary by default. For mixed architectures, supply a verified **static Linux** `BASEDEF_AGENT_BINARY` matching each target and run separate bootstrap commands per architecture. Check that an old override in CI won't silently deploy the wrong agent. See [installation and verification](getting-started.md#build-the-cli).
+
+## From v0.3.x to v0.4.0
+
+Both [log exporters](telemetry.md) are off by default. For `output.file` or `output.otel`, update the CLI on every workstation and CI runner that reads the new keys. Add `basedef/logs/` to `.gitignore` and `.dockerignore` before writing files there. The CLI does not send its `output` configuration to agents.
+
+For top-level `logging` or a workload's `logging.otel`, upgrade the enrolled agents first, **before** applying the new configuration. Use the existing Manifest and run `basedef --host edge host bootstrap --replace` one Host at a time, substituting your Host and repeating all required `--env` names. Check private connectivity and public pins between replacements. Older agents reject the new fields. After the upgrade, apply the revised Manifest on all affected Hosts. Existing containers can start forwarding immediately if their Docker logs are readable. Only changing a Docker driver or its options requires replacing the container.
 
 ## From v0.3.0 to v0.3.1
 

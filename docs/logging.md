@@ -4,6 +4,8 @@
 
 The API is timing out. Did a replica fail, did inference stop responding, or did the request never reach the application? Start with the Host and Release, then compare a short window of logs at each hop. These commands assume the [example Manifest](examples/basedef.yml) has been adapted and installed as `basedef/basedef.yml`.
 
+Looking for automatic collection? [Export deployment files or send application and Deploy logs to OpenTelemetry](telemetry.md). The commands below work without an exporter.
+
 ## Find the current Release
 
 ```sh
@@ -78,7 +80,7 @@ logging:
     max-file: "3"
 ```
 
-`logging` configures Docker per new container. Without it the Engine chooses the default. Options are driver-specific **strings**. For [json-file](https://docs.docker.com/engine/logging/drivers/json-file/), rotate at `10m` and keep at most three files per container; `max-file` needs `max-size`. Budget for multiple replicas and retained containers. Apply the Manifest and create a new Release; a restart won't change the driver. [Accessory replacement interrupts service](accessories.md).
+`logging.driver` and `logging.options` configure Docker per new container. Without a driver the Engine chooses the default. Services inherit top-level `logging` unless they have their own block; accessories never inherit it. Include `otel` in the same block if you also need forwarding. Options are driver-specific **strings**. For [json-file](https://docs.docker.com/engine/logging/drivers/json-file/), rotate at `10m` and keep at most three files per container; `max-file` needs `max-size`. Budget for multiple replicas and retained containers. Apply the Manifest and create a new Release; a restart won't change the driver. [Accessory replacement interrupts service](accessories.md).
 
 If reads fail, check driver availability and options on that Engine. A remote driver may rely on Docker's [dual logging cache](https://docs.docker.com/engine/logging/dual-logging/). Without a readable driver or cache, use the configured collector. basedef doesn't retrieve files written inside a container or archive rotated logs.
 

@@ -10,6 +10,8 @@ mod host;
 mod ingress;
 mod init;
 mod manifest;
+mod otel;
+mod output;
 mod rpc;
 mod secrets;
 mod tls;

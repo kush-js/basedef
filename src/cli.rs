@@ -3,6 +3,7 @@
 use crate::{
     agent, build, control, host,
     manifest::{Manifest, Service},
+    output,
     rpc::{Logs, Request},
     secrets, wire,
 };
@@ -107,6 +108,30 @@ enum Command {
     DeadboltJoin,
     #[command(external_subcommand)]
     Alias(Vec<String>),
+}
+
+impl Command {
+    // Match the parsed operation, never an alias name or a raw argument vector.
+    fn deploy_command(&self) -> Option<&'static str> {
+        Some(match self {
+            Self::Setup { .. } => "setup",
+            Self::Deploy(_) => "deploy",
+            Self::Redeploy(_) => "redeploy",
+            Self::Rollback { .. } => "rollback",
+            Self::Build(Build::Dev(_)) => "build dev",
+            Self::Build(Build::Push(_)) => "build push",
+            Self::Build(Build::Pull(_)) => "build pull",
+            Self::Build(Build::Deliver(_)) => "build deliver",
+            Self::Service(Workload::Boot(_)) => "service boot",
+            Self::Service(Workload::Reboot(_)) => "service reboot",
+            Self::Accessory(Workload::Boot(_)) => "accessory boot",
+            Self::Accessory(Workload::Reboot(_)) => "accessory reboot",
+            Self::Manifest {
+                action: Some(ManifestAction::Apply),
+            } => "manifest apply",
+            _ => return None,
+        })
+    }
 }
 #[derive(Subcommand)]
 enum ManifestAction {
@@ -317,8 +342,11 @@ async fn deliver(m: &Manifest, hosts: &[String], opts: &Deploy, flow: Flow) -> R
         }
         matched = true;
         let svc = &services[name];
+        output::service(name);
         let version = build::version(svc, opts.version.as_deref(), skip).await?;
-        println!("{name}: {}", build::artifact(svc, &version)?);
+        let image = build::artifact(svc, &version)?;
+        output::release(&version);
+        output::progress(format_args!("{name}: {image}"));
         if !skip {
             build::build(m, name, &version, opts.no_cache, flow != Flow::Dev).await?;
         }
@@ -510,6 +538,18 @@ pub async fn run() -> Result<()> {
     ensure!(crate::manifest::label(&m.base), "invalid Base name");
     host::hydrate(&mut m)?;
     m.validate()?;
+    // Only the operator uses output. Neither Apply nor setup's subsequent
+    // validation and Apply should have access to this configuration.
+    if let Some(command) = cli.cmd.deploy_command()
+        && let Some(config) = m.output.take()
+        && let Some(session) = config.start(&m, command, cli.destination.as_deref())
+    {
+        return session.run(dispatch(cli, m)).await;
+    }
+    dispatch(cli, m).await
+}
+
+async fn dispatch(cli: Cli, mut m: Manifest) -> Result<()> {
     for h in &cli.host {
         ensure!(m.hosts.contains_key(h), "unknown Host {h}");
     }
@@ -608,9 +648,14 @@ pub async fn run() -> Result<()> {
                     (m.services.len() == 1).then(|| m.services.keys().next().unwrap().clone())
                 })
                 .context("specify --service for rollback")?;
+            let target = selected(&m, &hosts, &name)?;
+            output::service(&name);
+            if let Some(version) = &version {
+                output::release(version);
+            }
             return host::batch(
                 &m,
-                &selected(&m, &hosts, &name)?,
+                &target,
                 Request::Rollback {
                     service: name,
                     version,

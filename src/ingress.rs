@@ -1076,6 +1076,7 @@ frontend service
                 wire: Default::default(),
                 root: dir.clone(), policy: Default::default(), http: reqwest::Client::new(),
                 live: Default::default(), switchboard: Default::default(), gate: Default::default(),
+                logs: Default::default(),
             };
             ctx.live.write().await.insert("api".into(), vec!["127.0.0.1:4000".into()]);
             let ingress = m.ingress.as_ref().unwrap();

@@ -1,11 +1,11 @@
 ---
 name: basedef
-description: Configure, deploy and troubleshoot Linux Docker Services with basedef. Use for basedef/basedef.yml Manifests, Host enrollment and upgrades, Kamal migrations, CI Deploys, Caddy or HAProxy, Cloudflare DNS-01 or Tunnel, Wire networking over iroh, WireGuard, Tailscale or Headscale, Callsigns, secret rotation, readiness failures and rollback. Distinguish review from authorization to change a live Base.
+description: Configure, deploy and troubleshoot Linux Docker Services with basedef. Use for basedef/basedef.yml Manifests, Host enrollment and upgrades, Kamal migrations, CI Deploys, Caddy or HAProxy, Cloudflare DNS-01 or Tunnel, Wire networking over iroh, WireGuard, Tailscale or Headscale, Callsigns, secret rotation, Docker logs, OTLP log export, readiness failures and rollback. Distinguish review from authorization to change a live Base.
 license: MIT
-compatibility: Targets basedef 0.3.1 on Linux. Local review needs project files. Validation needs the CLI. Bootstrap and builds require Docker access. Remote operations need authorized Host access.
+compatibility: Targets basedef 0.4.0 on Linux. Local review needs project files. Validation needs the CLI. Bootstrap and builds require Docker access. Remote operations need authorized Host access.
 metadata:
   author: kush-js
-  version: "1.3.1"
+  version: "1.4.0"
 ---
 
 # Operate basedef
@@ -21,7 +21,7 @@ Read only the references needed for the request. Paths are relative to this skil
 - [Access and secrets](references/access.md): enroll Hosts or controllers, change policy, set up GitHub Actions OIDC, dotenv, Deadbolt or 1Password.
 - [Operations and recovery](references/operations.md): exact command choices, rollout ordering, diagnostics, failed candidates, pruning and data safety.
 
-For longer worked examples, the public manual includes [project layout and migration](https://basedef.sh/docs/project-layout/), [health recovery](https://basedef.sh/docs/health/), a [local rollback exercise](https://basedef.sh/docs/first-deploy/), [three-Host lab](https://basedef.sh/docs/multi-host/), [Kamal migration](https://basedef.sh/docs/kamal/), [CI workflows](https://basedef.sh/docs/ci-recipes/) and [incident recovery](https://basedef.sh/docs/recovery/). These are optional references, not permission to run a lab or change an environment.
+For longer worked examples, the public manual includes [OpenTelemetry log export](https://basedef.sh/docs/telemetry/), [project layout and migration](https://basedef.sh/docs/project-layout/), [health recovery](https://basedef.sh/docs/health/), a [local rollback exercise](https://basedef.sh/docs/first-deploy/), [three-Host lab](https://basedef.sh/docs/multi-host/), [Kamal migration](https://basedef.sh/docs/kamal/), [CI workflows](https://basedef.sh/docs/ci-recipes/) and [incident recovery](https://basedef.sh/docs/recovery/). These are optional references, not permission to run a lab or change an environment.
 
 ## Start with intent and scope
 
@@ -51,6 +51,7 @@ Only the first command is local. Do not contact Hosts if the request is local-on
 | Deploy changed source | `basedef deploy api` from an authorized builder | Rebuilding a previously approved tag |
 | Deploy a pushed image | `basedef deploy api -P --version v42` | `--local-image` unless that image exists on every target and the caller is admin |
 | Change configuration | Review the entire merged Manifest, then `manifest apply` on affected Hosts, then recreate affected containers | Assuming `deploy` uploads YAML or `restart` reloads secrets |
+| Export logs | Use `output.file.path` or `output.otel` for CLI Deploys; `logging.otel` for Host Docker logs. Confirm provider, permissions and data scope first. | Sending production data without approval, putting tokens in URLs or YAML, treating a local log read as proof of ingestion |
 | Refresh ingress with unchanged references | `basedef ingress sync` against the installed Manifest | Replacing the proxy or changing the zone to diagnose a certificate |
 | Revert code | Confirm the image is retained on each Host, then `basedef rollback v41 --service api` | Assuming this restores data, configuration or secrets |
 

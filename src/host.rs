@@ -7,6 +7,7 @@ use crate::{
     agent::{Enrollment, save},
     control, docker,
     manifest::{Host, Manifest, Transport},
+    output,
     rpc::Request,
     secrets::dotenv,
     wire,
@@ -131,6 +132,7 @@ fn validate_env(env: &[String]) -> Result<()> {
                 && std::env::var_os(key).is_some(),
             "--env expects a set variable name, not its value"
         );
+        output::protect_env(key);
     }
     Ok(())
 }
@@ -371,6 +373,7 @@ pub async fn bootstrap(
     let mut pins = load_pins(m)?;
     for name in hosts {
         let host = &m.hosts[name];
+        output::note(format_args!("[{name}] enrolling Host"));
         install(m, name, host, env, replace).with_context(|| format!("bootstrap {name}"))?;
         let mut line = String::new();
         local(m, name, &Request::Identity, |s| line = s.to_owned()).await?;
@@ -393,10 +396,10 @@ pub async fn bootstrap(
             },
         );
         save(&pins_path(m), serde_yaml_ng::to_string(&pins)?.as_bytes())?;
-        println!(
+        output::progress(format_args!(
             "[{name}] enrolled; public keys saved to {}",
             pins_path(m).display()
-        );
+        ));
     }
     hydrate(m)?;
     m.validate()
@@ -404,6 +407,9 @@ pub async fn bootstrap(
 
 async fn local(m: &Manifest, name: &str, req: &Request, mut emit: impl FnMut(&str)) -> Result<()> {
     let mut cmd = tokio::process::Command::from(docker(&m.hosts[name])?);
+    if output::active() {
+        cmd.stderr(Stdio::piped());
+    }
     let mut child = cmd
         .args([
             "exec",
@@ -416,26 +422,40 @@ async fn local(m: &Manifest, name: &str, req: &Request, mut emit: impl FnMut(&st
         .stdout(Stdio::piped())
         .kill_on_drop(true)
         .spawn()?;
-    child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(&serde_json::to_vec(req)?)
-        .await?;
+    let mut stdin = child.stdin.take().unwrap();
+    let request = serde_json::to_vec(req)?;
     let mut reader = BufReader::new(child.stdout.take().unwrap()).lines();
-    while let Some(line) = reader.next_line().await? {
-        emit(&line);
-    }
-    ensure!(
-        child.wait().await?.success(),
-        "{name}: Host operation failed"
-    );
+    let exchange = async {
+        let send = async move { stdin.write_all(&request).await };
+        let receive = async {
+            while let Some(line) = reader.next_line().await? {
+                emit(&line);
+            }
+            Ok(())
+        };
+        tokio::try_join!(send, receive)?;
+        Ok(())
+    };
+    let status = output::wait(&mut child, exchange).await?;
+    ensure!(status.success(), "{name}: Host operation failed");
     Ok(())
 }
 
 pub async fn call(m: &Manifest, name: &str, req: &Request) -> Result<()> {
     let host = &m.hosts[name];
-    let emit = |line: &str| println!("[{name}] {line}");
+    let emit = |line: &str| output::host(name, line);
+    match req {
+        Request::Apply { .. } => output::note(format_args!("[{name}] applying Manifest")),
+        Request::Pull { service, .. } => output::note(format_args!("[{name}] pulling {service}")),
+        Request::Deploy { service, .. } | Request::Accessory { service, .. } => {
+            output::note(format_args!("[{name}] deploying {service}"))
+        }
+        Request::Rollback { service, version } => {
+            let target = version.as_deref().unwrap_or("the previous Release");
+            output::note(format_args!("[{name}] rolling back {service} to {target}"))
+        }
+        _ => {}
+    }
     let mode =
         m.control
             .transport
@@ -469,6 +489,7 @@ pub(crate) async fn apply(
     hosts: &[String],
     mut files: BTreeMap<String, dotenv::Values>,
 ) -> Result<()> {
+    output::protect(files.values().flat_map(|values| values.values()));
     let manifest = std::sync::Arc::new(m.clone());
     batches(m, hosts, true, |name| {
         let req = Request::Apply {
