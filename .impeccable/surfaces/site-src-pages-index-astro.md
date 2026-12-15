@@ -1,6 +1,6 @@
 # basedef.sh
 
-FORM: seed:c6d0a55478d8c493. User-selected topographic field guide with a military blacksite visual direction. Dark contour lines, signal-yellow paths, high-contrast typography and angular controls.
+FORM: seed:c6d0a55478d8c493. User-selected topographic field guide with a military blacksite visual direction. Dark contour lines, phosphor-green paths, stencil wordmark with an integrated Wire, high-contrast typography and angular controls.
 
 PURPOSE: Read. Help developers install basedef, ship a first private Release, then look up precise commands without a server.
 

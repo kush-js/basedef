@@ -4,8 +4,9 @@ import '@fontsource/barlow-condensed/latin-700.css';
 import '@fontsource/ibm-plex-mono/latin-400.css';
 import '../styles/base.css';
 import Icon from '../components/Icon.astro';
+import Wordmark from '../components/Wordmark.astro';
 
-const { title, description = 'Deploy to your own Linux Hosts with plain Docker. One Rust binary, a private network and a YAML Manifest.' } = Astro.props;
+const { title, description = 'Deploy services across Linux hosts with plain Docker. basedef connects them by name over a private network.' } = Astro.props;
 const links = [['Documentation', '/docs/'], ['CLI reference', '/docs/commands/'], ['Examples', '/docs/examples/']];
 const github = 'https://github.com/kush-js/basedef';
 const current = Astro.url.pathname;
@@ -17,7 +18,7 @@ const current = Astro.url.pathname;
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{title} · basedef</title>
     <meta name="description" content={description} />
-    <meta name="theme-color" content="#0e100e" />
+    <meta name="theme-color" content="#0b0f0d" />
     <link rel="icon" type="image/svg+xml" href="/mark.svg" />
     <link rel="canonical" href={new URL(current, Astro.site)} />
   </head>
@@ -25,7 +26,7 @@ const current = Astro.url.pathname;
     <a class="skip" href="#main">Skip to content</a>
     <header class="masthead">
       <div class="wrap top">
-        <a class="brand" href="/"><img width="36" height="36" src="/mark.svg" alt="" />basedef</a>
+        <Wordmark />
         <nav id="links" aria-label="Main">
           {links.map(([name, path]) => <a href={path} aria-current={current === path ? 'page' : undefined}>{name}</a>)}
         </nav>
@@ -38,7 +39,7 @@ const current = Astro.url.pathname;
     </header>
     <slot />
     <footer class="wrap footer">
-      <a class="brand" href="/"><img width="26" height="26" src="/mark.svg" alt="" />basedef</a>
+      <Wordmark />
       <a href="/docs/">Documentation</a>
       <a href={github}>GitHub</a>
       <a href={`${github}/blob/main/LICENSE`}>MIT license</a>

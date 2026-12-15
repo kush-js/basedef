@@ -19,7 +19,7 @@ const chapters = [
       <div class="wrap hero-layout">
         <div class="intro">
           <h1>Deploy on<br />your own<br /><span>servers.</span></h1>
-          <p>Ship Docker containers from your laptop or CI. One Rust binary connects your Linux hosts over a private network.</p>
+          <p>basedef deploys services across Linux hosts with plain Docker. It sets up a private network so services can reach each other by name.</p>
           <div class="installer"><pre><code>curl -fsSL https://basedef.sh/install.sh | sh</code></pre></div>
           <div class="actions">
             <a class="primary" href="/docs/getting-started/">Get started <Icon name="arrow" size={21} /></a>
@@ -96,6 +96,7 @@ const chapters = [
   }
   @media (max-width: 450px) {
     .installer pre { font-size: clamp(10px, 2.65vw, 12px); padding-inline: 10px 0; }
+    .installer code::before { content: none; }
     .installer :global(.clipboard) { right: 4px; top: 11px; }
     .actions { gap: 14px; }
   }

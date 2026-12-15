@@ -19,7 +19,7 @@ export function GET() {
   const trace = geoPath().digits(1);
   const paths = levels.map((level, i) =>
     `<path d="${trace(level) ?? ''}" stroke-opacity="${i % 5 === 0 ? 0.42 : 0.22}"/>`).join('');
-  return new Response(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="1 1 206 154" preserveAspectRatio="none" stroke="#9eac80" stroke-width=".22" fill="#afc28c" fill-opacity=".003">${paths}</svg>`, {
+  return new Response(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="1 1 206 154" preserveAspectRatio="none" stroke="#85ae94" stroke-width=".22" fill="#8dc7a1" fill-opacity=".003">${paths}</svg>`, {
     headers: { 'Content-Type': 'image/svg+xml' },
   });
 }

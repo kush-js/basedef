@@ -20,7 +20,7 @@ function guides() {
     visit(tree, 'code', (block) => {
       if (block.lang !== 'mermaid') return;
       const svg = renderMermaidSVG(block.value, {
-        bg: '#151815', fg: '#e6e9df', accent: '#e3ff52', line: '#9ba48c',
+        bg: '#141b17', fg: '#edf2ed', accent: '#58f588', line: '#a0ada4',
         font: 'sans-serif', transparent: true, padding: 18, nodeSpacing: 38,
       });
       const name = file.stem === 'architecture' ? 'Control and traffic paths' : 'Release rollout and rollback';

@@ -10,8 +10,8 @@ const hosts = [
   <div class="coordinates" aria-hidden="true">
     <svg viewBox="0 0 600 460" fill="none" preserveAspectRatio="none">
       <defs>
-        <pattern id="grid" width="60" height="46" patternUnits="userSpaceOnUse"><path d="M0 46V0H60" stroke="#acb792" stroke-opacity=".23" /></pattern>
-        <pattern id="ticks" width="120" height="92" patternUnits="userSpaceOnUse"><path d="M56 46h8m-4-4v8" stroke="#aeba9c" stroke-opacity=".65" /></pattern>
+        <pattern id="grid" width="60" height="46" patternUnits="userSpaceOnUse"><path d="M0 46V0H60" stroke="var(--muted)" stroke-opacity=".23" /></pattern>
+        <pattern id="ticks" width="120" height="92" patternUnits="userSpaceOnUse"><path d="M56 46h8m-4-4v8" stroke="var(--muted)" stroke-opacity=".65" /></pattern>
       </defs>
       <path fill="url(#grid)" d="M0 0H600V460H0Z"/><path fill="url(#ticks)" d="M0 0H600V460H0Z"/>
       <g stroke="currentColor" stroke-width="1.5">
@@ -19,7 +19,7 @@ const hosts = [
         <path id="data" d="M162 216.2H306L426 335.8"/>
       </g>
       {['gpu', 'data'].map((id, i) => <circle class="packet" r="3" fill="currentColor"><animateMotion dur="4.5s" begin={`${i * -2.25}s`} repeatCount="indefinite"><mpath href={`#${id}`} /></animateMotion></circle>)}
-      <path d="M1 17V1h16m566 0h16v16M1 443v16h16m566 0h16v-16" stroke="#a0a989" stroke-width="1.6" />
+      <path d="M1 17V1h16m566 0h16v16M1 443v16h16m566 0h16v-16" stroke="var(--muted)" stroke-width="1.6" />
     </svg>
     <span class="compass">N<svg width="15" height="22" viewBox="0 0 15 22"><path d="M7.5 1 14 20l-6.5-4L1 20z" fill="none" stroke="currentColor"/><path d="M7.5 1v15L1 20z" fill="currentColor"/></svg></span>
   </div>
@@ -46,9 +46,9 @@ const hosts = [
   .pin { position: absolute; width: 40px; height: 40px; transform: translate(-50%, -50%); display: grid; place-items: center; color: inherit; }
   .marker { width: 23px; height: 23px; display: grid; place-items: center; background: var(--ink); border: 1px solid var(--signal); transform: rotate(45deg); transition: 160ms ease-out; }
   .marker::before { content: ''; width: 11px; height: 11px; background: currentColor; }
-  .pin[aria-pressed=true] .marker { box-shadow: 0 0 0 5px #ddff4926; outline: 1px solid #dfff4966; outline-offset: 5px; }
+  .pin[aria-pressed=true] .marker { outline: 1px solid color-mix(in srgb, var(--signal) 60%, transparent); outline-offset: 5px; }
   .pin:hover .marker, .pin:focus-visible .marker { transform: rotate(45deg) scale(1.18); }
-  .label { position: absolute; display: grid; text-align: left; top: calc(100% + 7px); left: 50%; transform: translateX(-50%); padding: 5px 9px 6px; background: #0d110ef2; border: 1px solid #505546; }
+  .label { position: absolute; display: grid; text-align: left; top: calc(100% + 7px); left: 50%; transform: translateX(-50%); padding: 5px 9px 6px; background: var(--ink); border: 1px solid #4b5a50; }
   .label b { font: bold 13px var(--mono); letter-spacing: .07em; color: var(--fg); text-transform: uppercase; }
   .label small { font: 12px var(--mono); color: var(--sub); }
   [aria-pressed=true] .label { border-color: var(--signal); }
