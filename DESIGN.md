@@ -23,9 +23,9 @@ account must be able to use Docker. Use a private admin network, not public
 SSH. Docker access, including the agent's socket, is root-equivalent.
 
 ```sh
-basedef init                          # create basedef.yml; edit before deploying
+basedef init                          # create basedef/basedef.yml; edit before deploying
 basedef manifest check
-basedef setup                         # enroll, apply, boot accessories, build + deploy
+basedef setup                         # enroll, apply, boot missing accessories, build + deploy
 basedef deploy api                    # buildx build --push, pull, health gate, switch
 basedef build push api --version v42  # alternatively build separately
 basedef deploy api -P --version v42   # no local build or push
@@ -37,8 +37,8 @@ basedef callsign api
 basedef switchboard routes
 ```
 
-The default Manifest path is `basedef.yml`; `-c` overrides it. `-d prod`
-merges `basedef.prod.yml` recursively (lists replace, not append). Give each
+The default Manifest path is `basedef/basedef.yml`; `-c` overrides it. `-d prod`
+merges `basedef/basedef.prod.yml` recursively (lists replace, not append). Give each
 destination its own Base name. Filter operations by `--host`, `--site` or
 `--tag`. Run from the project root. Command aliases are argument lists, not
 shell strings. `--local-image` skips pulling too, using an image already on
@@ -47,7 +47,7 @@ with a random suffix for dirty worktrees. For split jobs, use the same
 explicit tag in both or a pinned prebuilt reference.
 
 For separate enrollment, use `basedef host bootstrap`, then **commit the
-public pins** in `.basedef/<base>.pins.yml` and run `basedef manifest apply`.
+public pins** in `basedef/<base>.pins.yml` and run `basedef manifest apply`.
 Do not commit the operator key or any token. The agent persists its identity,
 approved Manifest and journal in the `bd-<base>-state` Docker volume. Use
 `manifest apply` after editing runtime settings. A Deploy does not authorize a
@@ -183,7 +183,7 @@ access. Push only from protected workflows: a principal able to replace
 application code can access the secrets that application is allowed to read.
 
 **There is no default secret manager.** Omit `secrets` entirely if you don't
-need one. To use a plain dotenv file, create `.basedef/secrets` in the project
+need one. To use a plain dotenv file, create `basedef/secrets` in the project
 root and list only the keys a Service needs:
 
 ```dotenv
@@ -220,8 +220,8 @@ services:
 
 `secrets.env_file` selects exactly that file, relative to the working
 directory or absolute. Without it, named file references read
-`.basedef/secrets-common` first, then `.basedef/secrets`. With `-d prod`,
-`.basedef/secrets.prod` replaces `.basedef/secrets`. Later entries win.
+`basedef/secrets-common` first, then `basedef/secrets`. With `-d prod`,
+`basedef/secrets.prod` replaces `basedef/secrets`. Later entries win.
 The CLI uses dotenv syntax, not shell execution. Single-quote literal `$`
 characters. Keep the files private and exclude them from **both** Git and
 Docker build contexts (`.gitignore` and `.dockerignore`).

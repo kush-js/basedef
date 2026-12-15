@@ -4,6 +4,9 @@
 .basedef/*.key
 .basedef/*.token
 .basedef/secrets*
+/basedef/*.key
+/basedef/*.token
+/basedef/secrets*
 /site/.astro/
 /site/node_modules/
 /site/dist/

@@ -13,7 +13,7 @@ use serde::{Deserialize, Deserializer, de::Error};
 use sha2::{Digest, Sha256};
 
 use super::{MAX_SECRET, refs, valid_name};
-use crate::manifest::Manifest;
+use crate::{init::SECRETS_PATH, manifest::Manifest};
 
 pub(crate) type Values = BTreeMap<String, String>;
 
@@ -79,11 +79,11 @@ fn load(m: &Manifest, destination: Option<&str>) -> Result<Values> {
     if let Some(path) = &m.secrets.env_file {
         read_file(path, false, &mut values)?;
     } else {
-        read_file(Path::new(".basedef/secrets-common"), true, &mut values)?;
-        let path = match destination {
-            Some(d) => PathBuf::from(format!(".basedef/secrets.{d}")),
-            None => PathBuf::from(".basedef/secrets"),
-        };
+        read_file(Path::new("basedef/secrets-common"), true, &mut values)?;
+        let mut path = PathBuf::from(SECRETS_PATH);
+        if let Some(destination) = destination {
+            path.set_extension(destination);
+        }
         read_file(&path, true, &mut values)?;
     }
     Ok(values)

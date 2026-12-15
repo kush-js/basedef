@@ -27,6 +27,8 @@ A `start` without a terminal event is ambiguous: work may still be running, or t
 
 ## Choose the recovery action
 
+Check `basedef --host edge audit` for `health restart` or `health rollback` before issuing another operation. [Automatic recovery](health.md) runs independently per Host; compare the version, image ID and replica count on every placement.
+
 | Last reliable evidence | Likely boundary | Next action |
 | --- | --- | --- |
 | Builder or `pre-build` failed | No new image from that build | Fix the build context, hook or builder credentials. Don't roll back a running Service for a build-only failure. |

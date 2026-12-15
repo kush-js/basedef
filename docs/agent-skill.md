@@ -2,7 +2,7 @@
 
 [Docs](README.md) · [Skill source](../skills/basedef/SKILL.md) · [Agent Skills specification](https://agentskills.io/specification)
 
-The skill teaches a coding agent to work with basedef Manifests, deployments, Wire, ingress, credentials and recovery. It targets [basedef v0.2.1](getting-started.md#install-basedef). It is not the **Host agent**. Installing or updating the skill neither installs the `basedef` binary nor authorizes a Deploy.
+The skill teaches a coding agent to work with basedef Manifests, deployments, Wire, ingress, credentials and recovery. It targets [basedef v0.3.0](getting-started.md#install-basedef). It is not the **Host agent**. Installing or updating the skill neither installs the `basedef` binary nor authorizes a Deploy.
 
 ## Install from GitHub
 
@@ -24,11 +24,11 @@ npx skills update basedef
 basedef --version
 ```
 
-The first two commands check installed skills and refresh just `basedef`. The last checks the operator CLI separately. If your agents predate v0.2.1, review the [Host upgrade steps](getting-started.md#change-or-upgrade) before using Headscale or relying on the newer iroh recovery behavior.
+The first two commands check installed skills and refresh just `basedef`. The last checks the operator CLI separately. For existing Bases, [migrate project files](project-layout.md#migrate-an-existing-project) and [upgrade the agents](upgrading.md) before using automatic health recovery.
 
 ## Prompts to try
 
-- “Review this `basedef.yml` and its production overlay. Show the effective Host list, public listeners and missing secret references. Don't contact any Hosts.”
+- “Review this `basedef/basedef.yml` and its production overlay. Show the effective Host list, public listeners and missing secret references. Don't contact any Hosts.”
 - “We built API image `v42` separately. Give me a canary Deploy and rollback plan for `edge` without rebuilding it.”
 - “The orange-cloud endpoint returns 526. Separate edge and origin checks. Don't change the zone or print secret values.”
 

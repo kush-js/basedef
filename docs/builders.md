@@ -4,7 +4,7 @@
 
 How do you build just `api` from a monorepo, publish it for both amd64 and arm64, then deploy the approved image without rebuilding it?
 
-Start in the application repository with the [example Manifest](examples/basedef.yml) adapted as `basedef.yml`. Substitute your own registry and source paths. The CLI runs `docker buildx build` on the workstation or CI runner. Buildx chooses where the build runs. The `edge` Host in `services.api.hosts` is a deployment target, not a build machine.
+Start in the application repository with the [example Manifest](examples/basedef.yml) adapted as `basedef/basedef.yml`. Substitute your own registry and source paths. The CLI runs `docker buildx build` on the workstation or CI runner. Buildx chooses where the build runs. The `edge` Host in `services.api.hosts` is a deployment target, not a build machine.
 
 ## Try a single-platform build locally
 
@@ -49,7 +49,7 @@ USER node
 CMD ["node", "api/server.mjs"]
 ```
 
-`target` selects the named stage. Each `args` entry becomes a literal `--build-arg KEY=value`; it doesn't read Service environment or resolve secret references. Never put credentials there. Review the [build context](https://docs.docker.com/build/concepts/context/) before sending it to a builder. Exclude `.basedef/secrets*`, private keys, env files and unrelated source. A Dockerfile-specific `api/Dockerfile.dockerignore` takes precedence over the context's `.dockerignore` if present.
+`target` selects the named stage. Each `args` entry becomes a literal `--build-arg KEY=value`; it doesn't read Service environment or resolve secret references. Never put credentials there. Review the [build context](https://docs.docker.com/build/concepts/context/) before sending it to a builder. Exclude `basedef/secrets*`, private keys, env files and unrelated source. A Dockerfile-specific `api/Dockerfile.dockerignore` takes precedence over the context's `.dockerignore` if present.
 
 ## Use a remote builder and registry cache
 

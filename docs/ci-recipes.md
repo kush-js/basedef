@@ -6,7 +6,7 @@ How do you ship a reviewed commit to `edge` without giving the publisher Host ac
 
 ## Prepare the registry and Host
 
-Use the [example Manifest](examples/basedef.yml) as `basedef.yml` in the application repository. This recipe uses the Base `inference-demo` without an overlay, a Linux amd64 `edge` and `./api/Dockerfile`. It gives `api` a **different registry hostname** from `inference` so only `edge` needs this pull credential. Merge the following into the existing top-level keys; keep the other Service settings and any intended controller grants.
+Use the [example Manifest](examples/basedef.yml) as `basedef/basedef.yml` in the application repository. This recipe uses the Base `inference-demo` without an overlay, a Linux amd64 `edge` and `./api/Dockerfile`. It gives `api` a **different registry hostname** from `inference` so only `edge` needs this pull credential. Merge the following into the existing top-level keys; keep the other Service settings and any intended controller grants.
 
 ```yaml
 services:
@@ -40,11 +40,11 @@ basedef --host edge secrets check
 basedef --host edge lock status
 ```
 
-Run these as the administrator, not in CI. Resolve a lock with its owner. `secrets check` verifies references, not registry acceptance. Commit the reviewed Manifest and public `.basedef/inference-demo.pins.yml`. If using [a destination](destinations.md), use its Base, audience, secrets and pins and pass `-d` consistently, including when issuing tokens.
+Run these as the administrator, not in CI. Resolve a lock with its owner. `secrets check` verifies references, not registry acceptance. Commit the reviewed Manifest and public `basedef/inference-demo.pins.yml`. If using [a destination](destinations.md), use its Base, audience, secrets and pins and pass `-d` consistently, including when issuing tokens.
 
 ## Publish and deploy with GitHub Actions
 
-Save as `.github/workflows/ship-api.yml` on the default branch. Dispatch from `main`. The [checkout revision](https://github.com/actions/checkout/releases/tag/v7.0.1) and compressed [v0.2.1 Linux x86-64 binary](https://github.com/kush-js/basedef/releases/tag/v0.2.1) are pinned. The YAML aliases repeat those steps on a **fresh** runner, not the previous runner's Docker login.
+Save as `.github/workflows/ship-api.yml` on the default branch. Set the repository variable `BASEDEF_V030_SHA256` to the independently reviewed 64-digit checksum of the compressed Linux x86-64 asset from that Release. An unset or incorrect checksum fails installation. Dispatch from `main`. The [checkout revision](https://github.com/actions/checkout/releases/tag/v7.0.1) and compressed [v0.3.0 Linux x86-64 binary](https://github.com/kush-js/basedef/releases/tag/v0.3.0) are pinned. The YAML aliases repeat those steps on a **fresh** runner, not the previous runner's Docker login.
 
 ```yaml
 name: Ship API
@@ -55,8 +55,8 @@ concurrency:
   group: inference-demo-api
   cancel-in-progress: false
 env:
-  CLI_URL: https://github.com/kush-js/basedef/releases/download/v0.2.1/basedef-x86_64-unknown-linux-musl.gz
-  CLI_SHA256: e376e9731010961102f0254d7615de97f5d4c724d46679bade7ab8b8dc8be4a9
+  CLI_URL: https://github.com/kush-js/basedef/releases/download/v0.3.0/basedef-x86_64-unknown-linux-musl.gz
+  CLI_SHA256: ${{ vars.BASEDEF_V030_SHA256 }}
 jobs:
   publish:
     if: github.ref == 'refs/heads/main'
@@ -72,6 +72,7 @@ jobs:
         run: |
           cd "$RUNNER_TEMP"
           curl -fsSL --proto '=https' "$CLI_URL" -o basedef.gz
+          [[ $CLI_SHA256 =~ ^[0-9a-f]{64}$ ]]
           echo "$CLI_SHA256  basedef.gz" | sha256sum -c -
           mkdir -m 700 bd-bin
           gzip -dc basedef.gz > bd-bin/basedef

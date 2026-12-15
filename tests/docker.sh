@@ -49,7 +49,8 @@ api_volumes() {
 
 docker run --name "$prefix-registry" -d -p 127.0.0.1::5000 registry:2 >/dev/null
 repo=$(docker port "$prefix-registry" 5000/tcp)/api
-cat > basedef.yml <<EOF
+mkdir -m 700 basedef
+cat > basedef/basedef.yml <<EOF
 base: $base
 hosts:
   dev: {address: local}
@@ -90,14 +91,14 @@ EOF
 printf 'FROM nginx:alpine\nCOPY version /usr/share/nginx/html/health\n' > Dockerfile
 echo v1 >version
 "$bin" host setup --env DEMO_VALUE
-cp ".basedef/$base.pins.yml" enrolled.yml
+cp "basedef/$base.pins.yml" enrolled.yml
 agent_id=$(docker inspect -f '{{.Id}}' "$prefix-agent")
 "$bin" host setup
 test "$agent_id" = "$(docker inspect -f '{{.Id}}' "$prefix-agent")"
-cmp enrolled.yml ".basedef/$base.pins.yml"
-printf 'SHARED=shared\nORIGIN_KEY=common\n' >.basedef/secrets-common
-printf 'ORIGIN_KEY="private value=one"\nUNRELATED=not-for-this-service\n' >.basedef/secrets
-printf '.basedef/secrets*\n' >.dockerignore
+cmp enrolled.yml "basedef/$base.pins.yml"
+printf 'SHARED=shared\nORIGIN_KEY=common\n' >basedef/secrets-common
+printf 'ORIGIN_KEY="private value=one"\nUNRELATED=not-for-this-service\n' >basedef/secrets
+printf 'basedef/secrets*\n' >.dockerignore
 "$bin" setup docs --local-image
 "$bin" service exec docs sh -ec '
     test "$SHARED" = shared
@@ -107,12 +108,12 @@ printf '.basedef/secrets*\n' >.dockerignore
 '
 "$bin" accessory exec cache sh -ec 'test -z "${SHARED+x}${DOCS_KEY+x}"'
 [[ -z $(docker ps -aq --filter "name=^/$prefix-deadbolt$") ]]
-printf 'ORIGIN_KEY=rotated\n' >.basedef/secrets
+printf 'ORIGIN_KEY=rotated\n' >basedef/secrets
 "$bin" manifest apply
-mv .basedef/secrets saved-env
+mv basedef/secrets saved-env
 "$bin" redeploy docs --local-image
 "$bin" service exec docs sh -ec 'test "$DOCS_KEY" = rotated && test "$(cat /run/secrets/CREDENTIAL)" = rotated'
-mv saved-env .basedef/secrets
+mv saved-env basedef/secrets
 "$bin" service stop docs
 "$bin" status docs | grep -F 'docs stopped 0/1'
 "$bin" switchboard routes | grep -F 'docs.wire:80 -> unavailable'
@@ -165,7 +166,7 @@ reject 'Deploy lock is held' deploy -P api --version v1
 before=$(api_containers)
 volumes=$(api_volumes)
 [[ $(wc -l <<<"$before") == 2 && -n $volumes ]]
-cat >basedef.missing.yml <<'EOF'
+cat >basedef/basedef.missing.yml <<'EOF'
 services:
   api:
     env:
@@ -200,7 +201,7 @@ reject 'no matching retained Release' rollback unknown --service api
 "$bin" service exec api wget -qO- http://api.wire/health | grep -F v1
 [[ -z $(docker ps --filter "network=$prefix" --format '{{.Ports}}' | grep -- '->' || :) ]]
 "$bin" audit | grep -F 'failed deploy api'
-printf 'boot: {retain: 1}\n' >basedef.prune.yml
+printf 'boot: {retain: 1}\n' >basedef/basedef.prune.yml
 "$bin" -d prune manifest apply
 "$bin" prune api
 [[ $(api_containers | wc -l) == 2 && $(api_volumes | wc -l) == 1 ]]
@@ -212,10 +213,10 @@ cp "$bin" running-cli
 mkfifo bootstrap.yml
 ./running-cli -c bootstrap.yml host bootstrap --replace --env DEMO_VALUE &
 bootstrap=$!
-{ rm running-cli; cat basedef.yml; } >bootstrap.yml
+{ rm running-cli; cat basedef/basedef.yml; } >bootstrap.yml
 wait "$bootstrap"
 rm bootstrap.yml
-cmp enrolled.yml ".basedef/$base.pins.yml"
+cmp enrolled.yml "basedef/$base.pins.yml"
 "$bin" service exec worker wget -T 3 -qO- http://api.dev.wire/health | grep -F v1
 "$bin" secrets check
 "$bin" redeploy docs --local-image

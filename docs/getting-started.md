@@ -25,7 +25,7 @@ BASEDEF_INSTALL_DIR="$HOME/bin" sh install.sh
 The script downloads the static binary for your architecture from the [latest stable GitHub Release](https://github.com/kush-js/basedef/releases/latest). To pin a particular release, pass the tag to the installer:
 
 ```sh
-curl -fsSL https://basedef.sh/install.sh | BASEDEF_VERSION=v0.2.1 sh
+curl -fsSL https://basedef.sh/install.sh | BASEDEF_VERSION=v0.3.0 sh
 ```
 
 The installer checks the compressed archive's SHA-256 and the binary's reported version before replacing an existing installation. The checksum comes from the same release, so it detects corruption, not a compromised publisher. You can also build from source below.
@@ -66,16 +66,16 @@ By default bootstrap imports the running executable, even if you upgrade the CLI
 
 ## Initialize a project
 
-For the exact order of `init`, enrollment, Apply and Deploy, see [how to update a Base](project.md).
+See [project layout and independent environments](project-layout.md) and [how to update a Base](project.md).
 
 Run `basedef init` from your application repository. It never replaces an existing Manifest. With `basedef -c config/deploy.yml init`, it also creates missing parent directories. Only the Manifest moves; other files are relative to the working directory.
 
 | File | What to do |
 | --- | --- |
-| `basedef.yml` | Edit the example Base, SSH address, Artifact, port and readiness path. Keep your application's own Dockerfile. |
-| `.basedef/secrets` | Optional commented dotenv template, created with mode `0600`. Existing secrets are preserved. |
-| `.basedef/hooks/*.sample` | Examples for `pre-build`, `pre-deploy` and `post-deploy`. Review before removing the `.sample` suffix to activate a [hook](deployments.md#hooks). |
-| `.gitignore`, `.dockerignore` | Append missing exclusions for `.env`, `.env.*`, `.basedef/secrets*`, `*.key` and `*.token`. Public Host pins remain trackable. Review any custom secret files, nested build contexts and already tracked files separately. |
+| `basedef/basedef.yml` | Edit the example Base, SSH address, Artifact, port and readiness path. Keep your application's own Dockerfile. |
+| `basedef/secrets` | Optional commented dotenv template, created with mode `0600`. Existing secrets are preserved. |
+| `basedef/hooks/*.sample` | Examples for `pre-build`, `pre-deploy` and `post-deploy`. Review before removing the `.sample` suffix to activate a [hook](deployments.md#hooks). |
+| `.gitignore`, `.dockerignore` | Append missing exclusions for `.env`, `.env.*`, `basedef/secrets*`, `*.key` and `*.token`. Public Host pins remain trackable. Review any custom secret files, nested build contexts and already tracked files separately. |
 
 ## Prepare a remote Host
 
@@ -104,12 +104,12 @@ For a real deployment without a registry account, follow the [private local demo
 2. Choose a unique `base`. Replace `hosts.dev.address` with `deploy@server.example.org` or a trusted SSH alias. Keep SSH off the public network where possible. Verify the Docker context and SSH identity before granting Docker access.
 3. Set `artifact` to a repository your builder can push to **and** your Hosts can pull from. Have the app bind its container interface, not just loopback. For HTTP readiness, use an unauthenticated path returning 2xx. Omit `ingress` until DNS and access are ready.
 4. Run `basedef manifest check`. Check placement and filenames locally with `basedef manifest`. This does not connect, read the operator's dotenv values, issue certificates or test the image.
-5. On fresh remote Hosts, prepare Docker with `host setup --yes` first. Then run `basedef setup api` for a Dockerfile build or `basedef setup api -P --version v42` for a tag already in the registry. Do not run both. Top-level `setup` assumes Docker is available and also boots selected accessories. Use the staged sequence below for dependency ordering or Deadbolt pairing.
+5. On fresh remote Hosts, prepare Docker with `host setup --yes` first. Then run `basedef setup api` for a Dockerfile build or `basedef setup api -P --version v42` for a tag already in the registry. Do not run both. Top-level `setup` assumes Docker is available and also boots any missing selected accessories. Use the staged sequence below for dependency ordering or Deadbolt pairing.
 6. Verify `basedef status api`, `basedef service releases api` and `basedef switchboard routes`. Check a real request from a client, not just the process state.
 
 ### Staged enrollment for multiple Hosts
 
-Start with the [example Manifest](examples/basedef.yml). Adapt paths and credentials, including the referenced `SESSION_KEY` in `.basedef/secrets`. Run from the project root, with the same `-c` and `-d` options on each command if applicable.
+Start with the [example Manifest](examples/basedef.yml). Adapt paths and credentials, including the referenced `SESSION_KEY` in `basedef/secrets`. Run from the project root, with the same `-c` and `-d` options on each command if applicable.
 
 ```sh
 basedef manifest check
@@ -126,7 +126,7 @@ basedef switchboard routes
 
 `host bootstrap` creates `bd-<base>-agent`, its private state volume, the ordinary `bd-<base>` bridge and the internal `bd-<base>-wire` bridge. The agent gets Docker socket access and `NET_ADMIN` in its own network namespace for [private Wire addresses](networking.md#what-runs-on-each-host). Managed Services and accessories join both bridges when created.
 
-Bootstrap writes the two **public** identities for each Host to `.basedef/<base>.pins.yml`. Review and commit the pins with the Manifest so other operators and CI can authenticate the same machines. Keep `$HOME/.basedef/controller.key` private and backed up. Add `.basedef/secrets*`, `.env` and any custom secret file to both `.gitignore` and `.dockerignore` before building.
+Bootstrap writes the two **public** identities for each Host to `basedef/<base>.pins.yml`. Review and commit the pins with the Manifest so other operators and CI can authenticate the same machines. Keep `$HOME/.basedef/controller.key` private and backed up. Add `basedef/secrets*`, `.env` and any custom secret file to both `.gitignore` and `.dockerignore` before building.
 
 Enroll all Hosts before applying a multi-Host Wire. `manifest apply` installs the complete approved configuration on selected Hosts and reconciles infrastructure. It does not start a new application Release. For explicit vault references, [pair or provision the adapter](secrets.md) before deploying workloads that depend on it.
 
@@ -140,6 +140,10 @@ Enroll all Hosts before applying a multi-Host Wire. `manifest apply` installs th
 | Agent version, control policy, agent environment or Host Tailscale address/port binding | `basedef --host edge host bootstrap --replace`, including **all** required `--env NAME` options again, then apply. |
 
 Replacement interrupts agent-managed traffic. Preserve the state volume and verify the returned pins. A new bootstrap operator becomes an admin; include other intended controllers in the enrollment policy. Never replace the agent just to restart an application. See [access](control-and-ci.md) and [operations](operations.md) before changing a production Host.
+
+### Upgrade from v0.2.x to v0.3.0
+
+[Migrate project files](project-layout.md#migrate-an-existing-project) before using the new CLI. [Upgrade agents one at a time](upgrading.md) and review the default [Service recovery policy](health.md). Keep the operator key, Host identities and data volumes in place.
 
 ### Upgrade from v0.2.0 to v0.2.1
 

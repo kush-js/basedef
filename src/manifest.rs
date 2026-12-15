@@ -152,19 +152,30 @@ pub struct Builder {
     pub cache_to: Option<String>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OnFailure {
+    Restart,
+    Rollback,
+    None,
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Health {
     pub path: Option<String>,
     pub timeout: u64,
     pub interval: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub on_failure: Option<OnFailure>,
 }
 impl Default for Health {
     fn default() -> Self {
         Self {
             path: None,
-            timeout: 30,
+            timeout: 60,
             interval: 1,
+            on_failure: None,
         }
     }
 }
@@ -322,6 +333,11 @@ impl Manifest {
                     health.timeout > 0 && health.interval > 0,
                     "{name}: health timers must be positive"
                 );
+                ensure!(
+                    !self.accessories.contains_key(name)
+                        || matches!(health.on_failure, None | Some(OnFailure::None)),
+                    "{name}: accessories support only health.on_failure: none"
+                );
                 if let Some(path) = &health.path {
                     ensure!(
                         svc.port.is_some()
@@ -397,6 +413,25 @@ mod tests {
             serde_yaml_ng::from_str::<Value>("api: {hosts: [c], port: 1234}").unwrap()
         );
     }
+    #[test]
+    fn accessories_can_be_probed_but_not_automatically_replaced() {
+        for policy in ["none", "restart", "rollback"] {
+            let m: Manifest = serde_yaml_ng::from_str(&format!(
+                "base: app\nhosts: {{edge: {{}}}}\naccessories:\n  db:\n    hosts: [edge]\n    artifact: postgres:16\n    port: 5432\n    health: {{on_failure: {policy}}}"
+            )).unwrap();
+            if policy == "none" {
+                m.validate().unwrap();
+            } else {
+                assert!(
+                    m.validate()
+                        .unwrap_err()
+                        .to_string()
+                        .contains("accessories support only")
+                );
+            }
+        }
+    }
+
     #[test]
     fn rejects_ambiguous_or_unknown_routes() {
         for service in [

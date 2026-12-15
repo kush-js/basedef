@@ -6,7 +6,7 @@
 - Use Linux Hosts with Docker Engine API 1.44+ and `/var/run/docker.sock`. `host bootstrap` uses the operator Docker CLI against its current context (`address: local`) or Docker over SSH (`address: deploy@host`). This grants Docker-level administrative access. Never expose Docker TCP to avoid SSH setup.
 - Bootstrap imports the operator process's running executable by default. When overriding with `BASEDEF_AGENT_BINARY`, use a static Linux binary matching the target architecture and keep its path stable throughout enrollment.
 - `basedef auth id` creates or reads `$HOME/.basedef/controller.key` and prints the public ID. Only the public ID is shareable. Creating or replacing an agent enrolls the current controller as admin **in addition to** configured grants. Installing the CLI grants no access.
-- Review and commit `.basedef/<base>.pins.yml` after trusted bootstrap. It stores control and Wire public keys. Never commit key files, tokens or agent state. If keys change unexpectedly, stop and verify the actual target, Engine and state backup through a trusted channel. Don't delete pins or re-enroll on suspicion alone.
+- Review and commit `basedef/<base>.pins.yml` after trusted bootstrap. It stores control and Wire public keys. Never commit key files, tokens or agent state. If keys change unexpectedly, stop and verify the actual target, Engine and state backup through a trusted channel. Don't delete pins or re-enroll on suspicion alone.
 - `manifest apply` approves runtime settings and installs scoped dotenv keys, not new controller policy. Update policy, agent version or agent environment with a separately approved `host bootstrap --replace`, including all required `--env NAME` flags again. Replacing the agent can interrupt routing. Preserve `bd-<base>-state` and companion volumes.
 
 ## Control path and grants
@@ -44,7 +44,7 @@ No mandatory vault. Keep the Manifest reference-only. Use per-Service `env` rath
 
 | Source | Selection and refresh |
 | --- | --- |
-| Operator dotenv | `env.secret: [TOKEN, APP_KEY:SOURCE_KEY]` or a mapping such as `APP_KEY: dotenv://SOURCE_KEY`. Read `.basedef/secrets-common` then `.basedef/secrets` or `.basedef/secrets.<destination>` **instead** of the unsuffixed file. `secrets.env_file` overrides both with one exact path. Apply before Deploy to refresh the Host snapshot. Exclude files from Git **and** Docker builds. |
+| Operator dotenv | `env.secret: [TOKEN, APP_KEY:SOURCE_KEY]` or a mapping such as `APP_KEY: dotenv://SOURCE_KEY`. Read `basedef/secrets-common` then `basedef/secrets` or `basedef/secrets.<destination>` **instead** of the unsuffixed file. `secrets.env_file` overrides both with one exact path. Apply before Deploy to refresh the Host snapshot. Exclude files from Git **and** Docker builds. |
 | Agent environment | `env://NAME` means the agent's environment, not a variable in CI. Pass names only at bootstrap. Changing values requires an authorized agent replacement. |
 | Agent file | `file:///absolute/path` refers to an existing regular UTF-8 file **inside** the agent. No automatic transfer from the operator. |
 | Deadbolt | `deadbolt://vault/item/field`. A paired Host gets vault membership, not just one field. Scope the vault, not only the reference. |

@@ -2,7 +2,7 @@
 
 [Docs](README.md) · [Example Base](examples/basedef.yml) · [Example overlay](examples/basedef.prod.yml)
 
-Read from `basedef.yml` by default. Run commands from the project root: `-c` changes the Manifest path, not the working directory used for builds, hooks, pins and dotenv files. `basedef manifest check` validates the merged structure. `basedef manifest` prints the normalized local configuration, **not** the live Host snapshot. Clear values, addresses and secret reference names are visible.
+Read from `basedef/basedef.yml` by default. Run commands from the project root: [`--manifest PATH` / `-c`](project-layout.md) changes the Manifest path, not the working directory used for builds, hooks, pins and dotenv files. `basedef manifest check` validates the merged structure. `basedef manifest` prints the normalized local configuration, **not** the live Host snapshot. Clear values, addresses and secret reference names are visible.
 
 For a working project, start with [init and Apply](project.md). For less obvious merge behavior, compare the [two destination files](destinations.md) and their effective values before changing a Host.
 
@@ -51,7 +51,7 @@ See [Hosts, Sites and SSH](hosts.md) for inventory examples, privileges and chec
 | `hosts.<host>.address` | `local` for the operator's Docker context, otherwise an SSH destination such as `deploy@edge.example.org`. Needed for bootstrap and Docker-based control. An enrolled iroh client can use pins alone. |
 | `site` | Existing key in `sites`; filter with `--site`. |
 | `tags` | List of strings; filter with `--tag`. Default `[]`. |
-| `endpoint` | Pinned iroh control public key. Normally filled from `.basedef/<base>.pins.yml`; do not reuse a Wire key. |
+| `endpoint` | Pinned iroh control public key. Normally filled from `basedef/<base>.pins.yml`; do not reuse a Wire key. |
 
 Explicit `endpoint` and `wire.peers` entries win over the corresponding saved pins. Filters intersect: `--host edge,worker --site west --tag gpu` selects only Hosts satisfying all three predicates. A Service is deployed only on the intersection with its `hosts` list. `manifest apply` sends a complete Manifest to that subset, not a stripped-down Manifest.
 
@@ -102,7 +102,7 @@ For a foreign Host use `wires.<wire>.peers.<remote-host>` on a named Wire with i
 | Peer field | Meaning |
 | --- | --- |
 | `base` | Foreign Base name. The peer map key is the foreign Host name. |
-| `key` | That Host's **public** `wire` pin from the foreign `.basedef/<base>.pins.yml`, not its control `endpoint` or a controller identity. |
+| `key` | That Host's **public** `wire` pin from the foreign `basedef/<base>.pins.yml`, not its control `endpoint` or a controller identity. |
 | `imports` | Map of remote Callsign to TCP port, e.g. `{cache: 6379}`. Omit if not calling this peer. |
 | `exports` | List of local receiving Callsigns offered to this specific peer, e.g. `[api]`. Omit if not serving this peer. |
 
@@ -122,8 +122,9 @@ See [Ingress and certificates](ingress.md) for remote backends, Cloudflare sourc
 | Field | Default | Meaning |
 | --- | --- | --- |
 | `health.path` | omitted | Check HTTP GET for 2xx without following redirects. Must start with `/` and requires `port`. Without a path, use TCP if a port is set. |
-| `health.timeout` | `30` | Positive seconds for all candidates on a Host to pass. |
-| `health.interval` | `1` | Positive seconds between readiness attempts. |
+| `health.timeout` | `60` | Positive seconds for all candidates on one Host to pass. Also the continuous failure window for a running Service replica. |
+| `health.interval` | `1` | Positive seconds between candidate readiness attempts, not the live polling schedule. |
+| `health.on_failure` | `restart` for Services, `none` for accessories | [Live recovery](health.md): `restart` the failed replica, `rollback` the Service on this Host, or `none` to monitor only. Accessories allow only `none`. |
 | `boot.limit` | `1` | Maximum parallel Hosts per rolling batch; positive integer. |
 | `boot.wait` | `0` | Seconds between batches. |
 | `boot.drain` | `5` | Seconds after routing away before stopping old Service containers. Not a guarantee that long requests have finished. |

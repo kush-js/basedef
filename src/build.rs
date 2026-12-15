@@ -22,7 +22,7 @@ pub async fn run(cmd: &mut Command) -> Result<()> {
 }
 
 pub async fn hook(name: &str, base: &str, service: &str, version: &str) -> Result<()> {
-    let path = Path::new(".basedef/hooks").join(name);
+    let path = Path::new(crate::init::HOOKS_DIR).join(name);
     if path.try_exists()? {
         run(Command::new(&path)
             .env("BASEDEF_BASE", base)

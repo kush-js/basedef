@@ -39,7 +39,7 @@ A client using enrolled iroh pins can omit `address` if it won't bootstrap. Keep
 
 ## Configure SSH on the operator
 
-For example, put this in your own `~/.ssh/config`, not in `basedef.yml`:
+For example, put this in your own `~/.ssh/config`, not in `basedef/basedef.yml`:
 
 ```text
 Host atlas-a
@@ -69,7 +69,7 @@ Expect the intended account and `Linux`. If you plan to reuse an existing Engine
 
 `host setup` does not upgrade an existing Docker installation or repair a broken daemon. When reusing an active systemd `docker.service` that's disabled at boot, it enables the service. A working `docker.socket` alone can leave containers offline after reboot. Use `host bootstrap` if you must not change startup policy.
 
-**Neither Host command applies the Manifest or deploys Services.** `basedef setup`, without `host`, is different: it assumes Docker works, enrolls selected Hosts, applies the complete configuration, boots selected accessories and deploys Services. Use it for an intentional initial rollout, not for checking access.
+**Neither Host command applies the Manifest or deploys Services.** `basedef setup`, without `host`, is different: it assumes Docker works, enrolls selected Hosts, applies the complete configuration, boots missing selected accessories and deploys Services. Use it for an intentional initial rollout, not for checking access.
 
 ## Verify enrollment before Apply
 
@@ -80,7 +80,7 @@ basedef manifest check
 basedef host bootstrap
 ```
 
-Review `.basedef/atlas.pins.yml`. Each Host has a public control `endpoint` and a separate `wire` key. Protect the bootstrap path: whoever creates or replaces the agent becomes an administrator in addition to configured controllers. Never share `$HOME/.basedef/controller.key`.
+Review `basedef/atlas.pins.yml`. Each Host has a public control `endpoint` and a separate `wire` key. Protect the bootstrap path: whoever creates or replaces the agent becomes an administrator in addition to configured controllers. Never share `$HOME/.basedef/controller.key`.
 
 - Commit the reviewed public pins with the Manifest so other operators and CI can authenticate Hosts. Explicit Manifest pins take precedence over the saved values.
 - Stop on a mismatch. Check that the SSH alias still reaches the right Engine and the private `bd-atlas-state` volume is intact. Repeating `--replace` or deleting the pin isn't proof that an identity is legitimate.

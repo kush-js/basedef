@@ -41,7 +41,7 @@ Replace the example ID before checking the Manifest. `service` and `expires` (Un
 | `exec` | Execute a command inside the workload. Treat as access to all its secrets. |
 | `admin` | Includes the other scopes; unscoped admin is required for Apply, lock changes, `start`, `stop`, `restart`, `remove`, rollback, pruning, pairing, secret checks, ingress sync and `--local-image`. |
 
-Only share the **public** `.basedef/<base>.pins.yml`. Record it for each destination. `endpoint` authenticates the control agent; `wire` authenticates its Wire peer. Never silence a mismatch by blindly deleting the file. Check the target Engine and restore the old state or verify a deliberate replacement out of band.
+Only share the **public** `basedef/<base>.pins.yml`. Record it for each destination. `endpoint` authenticates the control agent; `wire` authenticates its Wire peer. Never silence a mismatch by blindly deleting the file. Check the target Engine and restore the old state or verify a deliberate replacement out of band.
 
 For a [cross-Base Wire](networking.md#connect-two-bases), exchange only the relevant Hosts' public `wire` values. Both operators must approve the peer pins and Callsign grants in their own Manifests. A Wire export permits application traffic, not control RPC. A Deploy grant doesn't authorize changing Wire membership, imports, exports or pins.
 
@@ -62,7 +62,7 @@ The token is reusable until expiry while the issuer remains authorized. The toke
 
 ## GitHub Actions without SSH keys
 
-Use a protected GitHub environment and a trusted branch. The example assumes your application repository is `example/shop`, a previous build has pushed `registry.example.org/team/api:<commit SHA>`, and the application repository contains `basedef.yml` and the public pins. Update the sample names and numeric **repository** ID. The Host already needs registry pull access and an installed Manifest.
+Use a protected GitHub environment and a trusted branch. The example assumes your application repository is `example/shop`, a previous build has pushed `registry.example.org/team/api:<commit SHA>`, and the application repository contains `basedef/basedef.yml` and the public pins. Update the sample names and numeric **repository** ID. The Host already needs registry pull access and an installed Manifest.
 
 **1. Enroll the trust policy** in the application Manifest before running CI:
 
@@ -103,7 +103,7 @@ jobs:
           persist-credentials: false
       - name: Install basedef
         env:
-          BASEDEF_VERSION: v0.2.1
+          BASEDEF_VERSION: v0.3.0
         run: |
           curl -fsSL "https://raw.githubusercontent.com/kush-js/basedef/$BASEDEF_VERSION/install.sh" -o "$RUNNER_TEMP/install.sh"
           sh "$RUNNER_TEMP/install.sh"

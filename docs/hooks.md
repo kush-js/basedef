@@ -6,16 +6,16 @@ How can you stop an unapproved API Release before the first Host pulls it? Put t
 
 ## Activate a hook
 
-The CLI looks in `.basedef/hooks/` under the directory where you run basedef. It doesn't switch directories for `-c` or `-d`. The scripts run on the workstation or CI runner, not in the agent, remote builder or Service container.
+The CLI looks in `basedef/hooks/` under the directory where you run basedef. It doesn't switch directories for `-c` or `-d`. The scripts run on the workstation or CI runner, not in the agent, remote builder or Service container.
 
 `basedef init` creates executable `pre-build.sample`, `pre-deploy.sample` and `post-deploy.sample` files in a new project. Samples are inactive. To try a notification, review the sample, then, if there is no existing `post-deploy`, run:
 
 ```sh
-cp -i .basedef/hooks/post-deploy.sample .basedef/hooks/post-deploy
-chmod +x .basedef/hooks/post-deploy
+cp -i basedef/hooks/post-deploy.sample basedef/hooks/post-deploy
+chmod +x basedef/hooks/post-deploy
 ```
 
-The sample prints the Base, workload and Release. For an existing project without samples, create `.basedef/hooks` and save the scripts below under their exact names. Don't rerun `init` over an existing Manifest.
+The sample prints the Base, workload and Release. For an existing project without samples, create `basedef/hooks` and save the scripts below under their exact names. Don't rerun `init` over an existing Manifest.
 
 A missing hook is skipped. An existing hook that can't run **fails** the command. Use a shebang, Unix line endings and an interpreter available on the runner. Preserve the executable bit in version control. Disable a hook by moving it to an unused name such as `pre-deploy.disabled`, not by clearing its execute permission.
 
@@ -31,7 +31,7 @@ There is no supplied Host list, replica number, destination or Manifest path. Ch
 
 ## Reject the wrong Release before Deploy
 
-Save this as `.basedef/hooks/pre-deploy`. It requires an exact Base and Release match for `api`, including on a prebuilt Deploy. It deliberately leaves other workloads alone. `APPROVED_API_BASE` and `APPROVED_API_RELEASE` are inputs you supply, not built-in variables.
+Save this as `basedef/hooks/pre-deploy`. It requires an exact Base and Release match for `api`, including on a prebuilt Deploy. It deliberately leaves other workloads alone. `APPROVED_API_BASE` and `APPROVED_API_RELEASE` are inputs you supply, not built-in variables.
 
 ```sh
 #!/bin/sh
@@ -49,10 +49,10 @@ fi
 Test the refusal by invoking the script directly. This should exit with status 1 without building or contacting a Host:
 
 ```sh
-chmod +x .basedef/hooks/pre-deploy
+chmod +x basedef/hooks/pre-deploy
 BASEDEF_BASE=inference-demo BASEDEF_SERVICE=api BASEDEF_RELEASE=v42 \
   APPROVED_API_BASE=inference-demo APPROVED_API_RELEASE=v41 \
-  .basedef/hooks/pre-deploy
+  basedef/hooks/pre-deploy
 ```
 
 After approval, with the example installed and `v42` already published, this invocation actually deploys to `edge`:
@@ -66,7 +66,7 @@ In CI, source those inputs from a protected approval step. A developer can chang
 
 ## Check source before publishing
 
-For a repository that requires clean builds, save this as `.basedef/hooks/pre-build` and make it executable. Commit the hook itself before trying the check.
+For a repository that requires clean builds, save this as `basedef/hooks/pre-build` and make it executable. Commit the hook itself before trying the check.
 
 ```sh
 #!/bin/sh

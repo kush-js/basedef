@@ -11,9 +11,9 @@ Use the [example Manifest](examples/basedef.yml) or the [three-Host lab](iroh.md
 Keep the identities separate:
 
 1. **WireGuard:** generate a distinct WireGuard keypair for each Host using a trusted key tool. Derive and verify the public half against each private half before distributing it. The keys are standard base64 encodings of 32 bytes. The `public_key` examples below are deliberately synthetic, valid for a local structure check only. **Replace them before Apply.**
-2. **basedef:** `host bootstrap` saves each Host's public `endpoint` for control and `wire` for mutual TLS between agents. Verify and distribute `.basedef/<base>.pins.yml`. Explicit entries in `hosts.<host>.endpoint` and `wire.peers` take precedence over these saved pins. Don't use either identity as a WireGuard key. A valid tunnel alone cannot authenticate a Wire peer.
+2. **basedef:** `host bootstrap` saves each Host's public `endpoint` for control and `wire` for mutual TLS between agents. Verify and distribute `basedef/<base>.pins.yml`. Explicit entries in `hosts.<host>.endpoint` and `wire.peers` take precedence over these saved pins. Don't use either identity as a WireGuard key. A valid tunnel alone cannot authenticate a Wire peer.
 
-These examples use unique [dotenv names](secrets.md#start-with-an-env-file) in the operator's protected `.basedef/secrets` file. Store the private values under `WG_EDGE`, `WG_GPU` and `WG_DATA`. Keep the file out of Git and Docker build contexts. Apply sends each Host only its own WireGuard value; the agent stores a private plaintext snapshot. Don't reuse these names in workload secrets.
+These examples use unique [dotenv names](secrets.md#start-with-an-env-file) in the operator's protected `basedef/secrets` file. Store the private values under `WG_EDGE`, `WG_GPU` and `WG_DATA`. Keep the file out of Git and Docker build contexts. Apply sends each Host only its own WireGuard value; the agent stores a private plaintext snapshot. Don't reuse these names in workload secrets.
 
 ## Direct mesh: publish UDP deliberately
 

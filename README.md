@@ -32,7 +32,7 @@ basedef --version
 
 The [installer](install.sh) fetches the latest stable [GitHub Release](https://github.com/kush-js/basedef/releases/latest), verifies the archive's SHA-256 and checks the binary's version. It needs no sudo and starts no daemon. [Pin a version](docs/getting-started.md#install-basedef) or [build from source](docs/getting-started.md#build-the-cli).
 
-**Upgrading?** Installing the CLI leaves existing Host agents untouched. Follow the [upgrade guide](docs/getting-started.md#change-or-upgrade) to update agents without losing their identities.
+**Upgrading from v0.2.x?** [Move your project files](docs/project-layout.md#migrate-an-existing-project) before using the new CLI. Installing it leaves existing Host agents untouched. Follow the [upgrade guide](docs/getting-started.md#change-or-upgrade) to update agents without losing their identities.
 
 ### 2. Run a private web server
 
@@ -40,7 +40,7 @@ Use an empty directory and a disposable Linux Docker Engine with API 1.44 or new
 
 > **Check `docker context show` first.** `address: local` selects your Docker CLI's current Engine. The agent mounts its Docker socket, which grants administrative access. This demo creates persistent resources but publishes no ports.
 
-Save this as `basedef.yml`:
+Run `basedef init` and replace the generated `basedef/basedef.yml` with:
 
 ```yaml
 base: demo
@@ -97,7 +97,11 @@ flowchart LR
 
 ## Deploy your own application
 
-Run `basedef init` in your application repository. It creates `basedef.yml`, a private secrets template, inactive hook samples and Git and Docker ignore rules. Set a unique Base name, change `hosts.dev.address` to your SSH destination, and edit the `api` image repository, port and readiness path.
+For a full production file, run `basedef --manifest basedef/basedef.prod.yml deploy api`. For a fragment merged over the default file, use `basedef -d prod deploy api` instead. [Choose one layout](docs/project-layout.md) and use the same selector for validation, Apply and Deploy.
+
+Every new Service replica must pass readiness before cutover. By default a running replica that stays unhealthy for 60 seconds gets one restart. Set `health: {path: /health, timeout: 90, on_failure: rollback}` for [automatic Host-local rollback](docs/health.md). Put long-lived databases and caches under `accessories`: Deploys leave them alone and `setup` boots only missing ones.
+
+Run `basedef init` in your application repository. It creates `basedef/basedef.yml`, a private secrets template, inactive hook samples and Git and Docker ignore rules. Set a unique Base name, change `hosts.dev.address` to your SSH destination, and edit the `api` image repository, port and readiness path.
 
 Verify the SSH host key first. `host setup --yes` authorizes Docker installation on Debian or Ubuntu, enabling Docker at boot and **root-equivalent Docker access** for the SSH account. To enroll an existing Engine without changing startup settings, use `basedef --host dev host bootstrap` instead.
 
@@ -107,7 +111,7 @@ basedef --host dev host setup --yes
 basedef manifest apply
 ```
 
-Review and commit the public pins in `.basedef/<base>.pins.yml`. Keep your controller key and secrets private. Docker Engine and containerd run on the Host; basedef installs no system service of its own.
+Review and commit the public pins in `basedef/<base>.pins.yml`. Keep your controller key and secrets private. Docker Engine and containerd run on the Host; basedef installs no system service of its own.
 
 Choose a deployment path:
 
@@ -152,7 +156,7 @@ npx skills add kush-js/basedef --skill basedef
 
 Already installed? Run `npx skills update basedef` in the application project. The skill supplies instructions, not the binary or credentials. [Skill installation and validation](docs/agent-skill.md).
 
-Try: “Review `basedef.yml` for accidental public ports and show me how to deploy the existing API image. Don't contact any Hosts.”
+Try: “Review `basedef/basedef.yml` for accidental public ports and show me how to deploy the existing API image. Don't contact any Hosts.”
 
 ## License
 

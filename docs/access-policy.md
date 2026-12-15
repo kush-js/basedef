@@ -2,7 +2,7 @@
 
 [Docs](README.md) · [Access and CI](control-and-ci.md) · [CI recipes](ci-recipes.md) · [Host recovery](recovery.md)
 
-How do you let someone inspect `api` for an hour without giving them SSH, access to `inference` or the ability to deploy? Enroll their **public controller ID** with `read`, `service: api` and an absolute expiry. Test both a request that should work and one that should fail. The example below uses [the three-Host Manifest](examples/basedef.yml) as `basedef.yml`, with `api` on `edge`.
+How do you let someone inspect `api` for an hour without giving them SSH, access to `inference` or the ability to deploy? Enroll their **public controller ID** with `read`, `service: api` and an absolute expiry. Test both a request that should work and one that should fail. The example below uses [the three-Host Manifest](examples/basedef.yml) as `basedef/basedef.yml`, with `api` on `edge`.
 
 ## Check which access path you're granting
 
@@ -58,7 +58,7 @@ The `--host` selector limits this installation, not the grant. Policy has no Hos
 
 ## Prove the boundary
 
-Give the reader the reviewed Manifest and public `.basedef/inference-demo.pins.yml` in the project working directory. Protect the file's integrity: `endpoint` authenticates control, `wire` authenticates peer traffic. Explicit `hosts.edge.endpoint` and `wire.peers.edge` take precedence over values in that file. Neither pin is a controller grant.
+Give the reader the reviewed Manifest and public `basedef/inference-demo.pins.yml` in the project working directory. Protect the file's integrity: `endpoint` authenticates control, `wire` authenticates peer traffic. Explicit `hosts.edge.endpoint` and `wire.peers.edge` take precedence over values in that file. Neither pin is a controller grant.
 
 From the reader's workstation with no CI credentials, these should work once the Host has an installed Manifest:
 

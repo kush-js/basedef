@@ -17,7 +17,7 @@ The lab and the application example are **different Bases**. Don't merge their f
 
 Use an empty directory and a disposable Linux Docker Engine. Run `docker context show` first. The agent gets administrative access to that Engine via the Docker socket. This example runs one agent and one web container and publishes **no ports**.
 
-Save this as `basedef.yml`:
+Run `basedef init` and replace the generated `basedef/basedef.yml` with:
 
 ```yaml
 base: demo
@@ -48,15 +48,15 @@ The API runs on `edge`, inference on `gpu` and Redis on `data`. All three join t
 
 See [Wire addressing](networking.md#addressing-and-traffic) to restrict callers to a named Wire, or [connect two Bases](networking.md#connect-two-bases) without granting deployment access.
 
-[Download basedef.yml](examples/basedef.yml)
+[Download basedef.yml](examples/basedef.yml) and save it as `basedef/basedef.yml` in a separate project.
 
 ## Add a production destination
 
 Save the overlay beside the Base Manifest. It changes the Host addresses, Base name and Redis volume, starts two API replicas, and adds Cloudflare Tunnel ingress. See [Ingress and certificates](ingress.md) before publishing a route.
 
-[Download basedef.prod.yml](examples/basedef.prod.yml)
+[Download basedef.prod.yml](examples/basedef.prod.yml) and save it as `basedef/basedef.prod.yml`. This file is an overlay, **not** a [standalone Manifest](project-layout.md).
 
-Validate both files locally in the download directory:
+Validate both files from the project root, one level above `basedef/`:
 
 ```sh
 basedef manifest check
@@ -65,7 +65,7 @@ basedef -d prod manifest check
 
 These commands don't contact Hosts. Replace the sample addresses, registry paths, Dockerfiles and public domain before deploying. The Redis example demonstrates routing, not database hardening. Add authentication and a backup policy before storing real data.
 
-Provide `SESSION_KEY` in `.basedef/secrets` for the Base Manifest. For `-d prod`, put both `SESSION_KEY` and the Tunnel connector's `TUNNEL_TOKEN` in `.basedef/secrets.prod`. Configure the [public Tunnel hostname](ingress.md#cloudflare-tunnel) to forward to `http://127.0.0.1:8080` and preserve Host. Follow [staged enrollment](getting-started.md#staged-enrollment-for-multiple-hosts) with `-d prod` on **every** command. After the API Deploy:
+Provide `SESSION_KEY` in `basedef/secrets` for the Base Manifest. For `-d prod`, put both `SESSION_KEY` and the Tunnel connector's `TUNNEL_TOKEN` in `basedef/secrets.prod`. Configure the [public Tunnel hostname](ingress.md#cloudflare-tunnel) to forward to `http://127.0.0.1:8080` and preserve Host. Follow [staged enrollment](getting-started.md#staged-enrollment-for-multiple-hosts) with `-d prod` on **every** command. After the API Deploy:
 
 ```sh
 basedef -d prod status api

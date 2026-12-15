@@ -88,10 +88,10 @@ An empty mapping doesn't erase existing keys. An empty list replaces a list, but
 
 | Input | Default invocation | With `-c config/app.yml -d prod` |
 | --- | --- | --- |
-| YAML | `basedef.yml` | `config/app.yml` then `config/app.prod.yml` |
-| Public pins | `.basedef/<base>.pins.yml` | `.basedef/shop-prod.pins.yml` for this example |
-| Dotenv | `.basedef/secrets-common` then `.basedef/secrets` | `.basedef/secrets-common` then `.basedef/secrets.prod` |
-| Hooks | `.basedef/hooks/` | Same directory |
+| YAML | `basedef/basedef.yml` | `config/app.yml` then `config/app.prod.yml` |
+| Public pins | `basedef/<base>.pins.yml` | `basedef/shop-prod.pins.yml` for this example |
+| Dotenv | `basedef/secrets-common` then `basedef/secrets` | `basedef/secrets-common` then `basedef/secrets.prod` |
+| Hooks | `basedef/hooks/` | Same directory |
 | Relative build paths | Current working directory | Same working directory, not `config/` |
 
 A `.yaml` Manifest selects a `.prod.yaml` overlay. A missing requested overlay is an error. Anchors are local to one file, so `*runtime` cannot be used in `app.prod.yml`. `secrets.env_file` overrides the normal dotenv lookup with a single explicit file. A distinct Base name doesn't change named Docker volumes, bind paths, image repositories, external databases or domains. Review each of those separately.
@@ -109,7 +109,7 @@ basedef -c config/app.yml -d prod canary
 
 The first runs `logs api --lines 100 --grep timeout` on `b`. The second expands to `status api --tag canary`, which also selects `b`. `canary` doesn't exist in the staging Manifest. A conflicting `--site` or `--host` still intersects with the expansion. Avoid specifying the same single-valued option twice.
 
-In v0.2.1, `basedef where-api -c config/app.yml -d prod --host b` also selects the production definition. For an `exec` alias, put selectors **before the alias**: flags after the executable belong to the program, including `psql -c` and `psql -d`. Review alias definitions and [hooks](hooks.md) in an unfamiliar checkout before running them.
+Since v0.2.1, `basedef where-api -c config/app.yml -d prod --host b` also selects the production definition. For an `exec` alias, put selectors **before the alias**: flags after the executable belong to the program, including `psql -c` and `psql -d`. Review alias definitions and [hooks](hooks.md) in an unfamiliar checkout before running them.
 
 ## Promote the same image
 

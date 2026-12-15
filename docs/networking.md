@@ -104,7 +104,7 @@ Membership controls Wire DNS and TCP routes. It is **not** layer-2 isolation or 
 
 ## Enroll first
 
-`host bootstrap` records a control `endpoint` and separate `wire` identity for each Host in `.basedef/<base>.pins.yml`. `wire.peers` maps **this Base's** Host names to Wire public keys. Usually let the CLI fill it from the pins. Multi-Host routes need a complete set before they activate. A single Host can use local Callsigns without a transport sidecar.
+`host bootstrap` records a control `endpoint` and separate `wire` identity for each Host in `basedef/<base>.pins.yml`. `wire.peers` maps **this Base's** Host names to Wire public keys. Usually let the CLI fill it from the pins. Multi-Host routes need a complete set before they activate. A single Host can use local Callsigns without a transport sidecar.
 
 To add a Host, define it, bootstrap it with `--host`, verify the new public identities, distribute the updated pins, and apply to **all** affected Hosts. Check both ends of new routes. Never copy a private Host identity to another machine. See [placement changes](operations.md#move-or-retire-a-workload).
 
@@ -117,10 +117,10 @@ A named Wire is private to its Base until both operators explicitly connect thei
 Here `shop` on `edge` calls Redis in `storage` on `db1`. In the reverse direction `db1` can reach the `shop` API. Both join `africa` only. This example uses a disposable nginx server and Redis instance; add application credentials, storage and backups before using real data.
 
 1. Prepare one project directory per Base. Use the Manifests below with your SSH destinations and initially replace the entire `africa` mapping in each with `africa: {}`. Run `basedef host bootstrap` in each project once Docker is ready.
-2. Exchange and verify **only the public Wire pins** through a trusted channel. In `.basedef/storage.pins.yml` read `wire` under `db1`; in `.basedef/shop.pins.yml` read `wire` under `edge`. Never use `endpoint`, `basedef auth id`, a controller key or a private agent key.
+2. Exchange and verify **only the public Wire pins** through a trusted channel. In `basedef/storage.pins.yml` read `wire` under `db1`; in `basedef/shop.pins.yml` read `wire` under `edge`. Never use `endpoint`, `basedef auth id`, a controller key or a private agent key.
 3. Add the `peers` mappings below. **Replace both illustrative `key` values** with the verified foreign pins. The key under `peers` is the remote **Host name**, and `base` is the remote **Base name**.
 
-**`shop/basedef.yml`** — use the public `wire` value for `db1` from the storage pins file:
+**`shop/basedef/basedef.yml`** — use the public `wire` value for `db1` from the storage pins file:
 
 ```yaml
 base: shop
@@ -144,7 +144,7 @@ services:
     wires: [africa]
 ```
 
-**`storage/basedef.yml`** — use the public `wire` value for `edge` from the shop pins file:
+**`storage/basedef/basedef.yml`** — use the public `wire` value for `edge` from the shop pins file:
 
 ```yaml
 base: storage
@@ -226,7 +226,7 @@ wire:
 
 `userspace` is the default Tailscale mode. Bootstrap each relevant Host with `--env TS_AUTHKEY` or use another [secret adapter](secrets.md). Use keys suitable for the intended nodes and tightly scoped ACLs. The sidecar has persistent state, a private SOCKS listener and TCP forwarding. It does not require `/dev/net/tun` or `NET_ADMIN`. Peer names normally use `bd-<base>-<host>` through MagicDNS. Set `addresses` to override names with known tailnet IPv4 addresses. The agent still needs to resolve the auth-key reference on reconciliation.
 
-For **Headscale** in v0.2.1, use a key from your Headscale server. The following fragment replaces the userspace example above:
+For **Headscale** in v0.2.1 and later, use a key from your Headscale server. The following fragment replaces the userspace example above:
 
 ```yaml
 wire:

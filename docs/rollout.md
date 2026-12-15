@@ -44,9 +44,9 @@ Each pass checks replicas in sequence. **All candidates must pass in one pass.**
 3. With a port but no `health.path`, the agent attempts a TCP connection with a two-second timeout. This proves a listener accepted a connection, not that the application is usable.
 4. With a path, the agent instead sends a plain HTTP GET to the container's bridge IP and port. The HTTP client timeout is three seconds. Only 2xx passes; redirects aren't followed. Listen on the container interface, not just loopback. Don't require public TLS, a particular external hostname or authentication on this readiness path.
 
-The first pass starts immediately. An unsuccessful pass is followed by `health.interval` seconds of sleep. Two slow HTTP checks can consume about six seconds **before** the two-second sleep. `health.timeout` bounds the entire loop for that Host, including probes and sleeps, not each replica. Both timers must be positive; defaults are 30 seconds and a one-second interval.
+The first pass starts immediately. An unsuccessful pass is followed by `health.interval` seconds of sleep. Two slow HTTP checks can consume about six seconds **before** the two-second sleep. `health.timeout` bounds the entire loop for that Host, including probes and sleeps, not each replica. Both timers must be positive; defaults are 60 seconds and a one-second interval.
 
-After cutover, the agent periodically probes current containers and updates live targets. A failing replica can drop out of routing without a rollback. The startup `interval` isn't the ongoing refresh schedule. Changing the applied health path or port can affect **existing** replicas during reconciliation; support the new check on the old Release before switching it.
+After cutover, the agent periodically probes current containers and updates live targets. An unhealthy replica drops out of routing before the [recovery deadline](health.md). By default the agent restarts that replica if it keeps failing for `health.timeout` seconds. The startup `interval` isn't the ongoing refresh schedule. Changing the applied health path or port can affect **existing** replicas during reconciliation; support the new check on the old Release before switching it.
 
 ## Canary one Host
 

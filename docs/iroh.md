@@ -23,7 +23,7 @@ control: {transport: iroh}
 wire: {transport: iroh}
 ```
 
-Review `.basedef/wirelab.pins.yml` after enrolling all three Hosts. Each Host has a control `endpoint` and a different `wire` key for agent traffic. The CLI fills missing `hosts.<host>.endpoint` and `wire.peers.<host>` from this file. Explicit Manifest values win. Check `basedef manifest` locally if a new pin seems ignored. Never distribute private agent state.
+Review `basedef/wirelab.pins.yml` after enrolling all three Hosts. Each Host has a control `endpoint` and a different `wire` key for agent traffic. The CLI fills missing `hosts.<host>.endpoint` and `wire.peers.<host>` from this file. Explicit Manifest values win. Check `basedef manifest` locally if a new pin seems ignored. Never distribute private agent state.
 
 A local check can pass before enrollment. Activating routes requires every same-Base Wire pin, including the applying Host's own matching key. Apply to all affected agents so each side knows the other.
 

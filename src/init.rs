@@ -8,14 +8,20 @@ use std::{
     path::Path,
 };
 
+// Project files stay together even when --manifest points elsewhere.
+pub(crate) const PROJECT_DIR: &str = "basedef";
+pub(crate) const DEFAULT_MANIFEST: &str = "basedef/basedef.yml";
+pub(crate) const HOOKS_DIR: &str = "basedef/hooks";
+pub(crate) const SECRETS_PATH: &str = "basedef/secrets";
+
 const SECRETS: &str = "\
 # Keep this file private. Only keys requested in the Manifest are sent to Hosts.
 # DATABASE_URL=postgres://user:password@db.internal/app
 # API_KEY=replace-with-a-real-api-key
 ";
 const HOOKS: [&str; 3] = ["pre-build", "pre-deploy", "post-deploy"];
-// Public .basedef/<base>.pins.yml files belong in version control.
-const IGNORED: [&str; 5] = [".env", ".env.*", ".basedef/secrets*", "*.token", "*.key"];
+// Public Manifests, hooks and <base>.pins.yml files belong in version control.
+const IGNORED: [&str; 5] = [".env", ".env.*", "basedef/secrets*", "*.token", "*.key"];
 
 pub(crate) fn init(manifest: &Path, starter: &str) -> Result<()> {
     if manifest.try_exists()? || manifest.is_symlink() {
@@ -24,13 +30,13 @@ pub(crate) fn init(manifest: &Path, starter: &str) -> Result<()> {
 
     // -c changes only the Manifest location. Check each project path (parents
     // first) before writing so symlinks cannot redirect the scaffold.
-    let directories = [".basedef", ".basedef/hooks"];
+    let directories = [PROJECT_DIR, HOOKS_DIR];
     let ignores = [".gitignore", ".dockerignore"];
-    let samples = HOOKS.map(|name| format!(".basedef/hooks/{name}.sample"));
+    let samples = HOOKS.map(|name| format!("{HOOKS_DIR}/{name}.sample"));
     for path in directories
         .into_iter()
         .chain(ignores)
-        .chain([".basedef/secrets"])
+        .chain([SECRETS_PATH])
         .chain(samples.iter().map(String::as_str))
     {
         match fs::symlink_metadata(path) {
@@ -47,18 +53,17 @@ pub(crate) fn init(manifest: &Path, starter: &str) -> Result<()> {
         }
     }
 
-    if let Some(parent) = manifest.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    // In a project rooted at $HOME, .basedef also holds the controller key.
     fs::DirBuilder::new()
         .recursive(true)
         .mode(0o700)
-        .create(".basedef/hooks")?;
+        .create(HOOKS_DIR)?;
+    if let Some(parent) = manifest.parent() {
+        fs::create_dir_all(parent)?;
+    }
     for path in ignores {
         add_exclusions(path).with_context(|| format!("updating {path}"))?;
     }
-    create_sample(".basedef/secrets", SECRETS, 0o600)?;
+    create_sample(SECRETS_PATH, SECRETS, 0o600)?;
     for (name, path) in HOOKS.into_iter().zip(samples) {
         let script = format!(
             "#!/bin/sh\nset -eu\n\n# Rename this file to {name} (without .sample) to activate it.\n\

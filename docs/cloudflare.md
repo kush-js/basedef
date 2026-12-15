@@ -8,12 +8,12 @@ Choose **one** runbook. Each starts from a separate copy of the [example project
 
 ## Orange cloud: prepare the zone and origin
 
-Start with the [Base Manifest](examples/basedef.yml) as `basedef.yml`, no destination overlay, and [a working private Deploy](getting-started.md#staged-enrollment-for-multiple-hosts). Keep `SESSION_KEY` in `.basedef/secrets`.
+Start with the [Base Manifest](examples/basedef.yml) as `basedef/basedef.yml`, no destination overlay, and [a working private Deploy](getting-started.md#staged-enrollment-for-multiple-hosts). Keep `SESSION_KEY` in `basedef/secrets`.
 
-1. Use one authoritative Cloudflare zone for all route names and their `_acme-challenge` records. Copy the **Zone ID**, not the Account ID. Create an API token restricted to that zone with **Zone → DNS → Edit** and **Zone → Zone Settings → Read**. Save its value as `CF_API_TOKEN` in `.basedef/secrets`. Keep it available for renewals. A workstation login doesn't authorize the agent.
+1. Use one authoritative Cloudflare zone for all route names and their `_acme-challenge` records. Copy the **Zone ID**, not the Account ID. Create an API token restricted to that zone with **Zone → DNS → Edit** and **Zone → Zone Settings → Read**. Save its value as `CF_API_TOKEN` in `basedef/secrets`. Keep it available for renewals. A workstation login doesn't authorize the agent.
 2. Allow Cloudflare edge addresses to reach `edge` on TCP 443. The proxy must see a Cloudflare source IP, not a connection re-originated by a local load balancer. Allow outbound HTTPS from the agent to Let's Encrypt, `api.cloudflare.com` and `cloudflare-dns.com`.
 3. Review **every origin in the zone** before selecting [Full (strict)](https://developers.cloudflare.com/ssl/origin-configuration/ssl-modes/full-strict/) under SSL/TLS Overview. Check hostname-specific rules too. Configure an HTTP-to-HTTPS redirect at Cloudflare: Full (strict) can still use HTTP for HTTP visitors, and basedef doesn't publish port 80.
-4. Add this top-level block to `basedef.yml`. Replace the quoted 32-digit hexadecimal ID. This requests a **production** certificate.
+4. Add this top-level block to `basedef/basedef.yml`. Replace the quoted 32-digit hexadecimal ID. This requests a **production** certificate.
 
 ```yaml
 ingress:
@@ -51,7 +51,7 @@ For a new name, now create a **proxied** A record pointing to `edge` and a proxi
 
 ## Tunnel: connect without an inbound application port
 
-Use the unmodified ingress structure from [basedef.prod.yml](examples/basedef.prod.yml) beside a separate [basedef.yml](examples/basedef.yml) with **no** `ingress`. Maps merge; the orange-cloud `tls` block must not be inherited. The production overlay selects a different Base, Hosts and Redis volume. Its top-level block is:
+Use the unmodified ingress structure from [basedef/basedef.prod.yml](examples/basedef.prod.yml) beside a separate [basedef/basedef.yml](examples/basedef.yml) with **no** `ingress`. Maps merge; the orange-cloud `tls` block must not be inherited. The production overlay selects a different Base, Hosts and Redis volume. Its top-level block is:
 
 ```yaml
 ingress:
@@ -61,7 +61,7 @@ ingress:
 ```
 
 1. In Cloudflare [Networking → Tunnels](https://developers.cloudflare.com/tunnel/get-started/), create a remotely managed tunnel. Take **only the connector token** from the setup instructions. Don't run the installation command: basedef runs `cloudflared`. This isn't a DNS API token, tunnel ID or certificate.
-2. Store `TUNNEL_TOKEN` and `SESSION_KEY` in `.basedef/secrets.prod`, not `.basedef/secrets`. Allow DNS and [outbound UDP and TCP 7844](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/configure-tunnels/tunnel-with-firewall/) from `edge`. Don't publish 8080 or 443 for this route.
+2. Store `TUNNEL_TOKEN` and `SESSION_KEY` in `basedef/secrets.prod`, not `basedef/secrets`. Allow DNS and [outbound UDP and TCP 7844](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/configure-tunnels/tunnel-with-firewall/) from `edge`. Don't publish 8080 or 443 for this route.
 3. On fresh Hosts with Docker prepared, enroll, review pins, apply and deploy in dependency order. For an already deployed private production Base, just check and apply the changed Manifest and verify Status.
 
 ```sh

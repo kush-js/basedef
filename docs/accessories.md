@@ -6,7 +6,7 @@ How do you ship new API code without restarting the database? Put the database u
 
 ## Choose one Host for the data
 
-Use the [example Manifest](examples/basedef.yml) adapted as `basedef.yml`, with enrolled Hosts and verified pins. `redis` is the command target, `data` is its Host, and `cache` is the receiving Callsign. `api` on `edge` connects to `cache.wire:6379`. No database port is published on the Host.
+Use the [example Manifest](examples/basedef.yml) adapted as `basedef/basedef.yml`, with enrolled Hosts and verified pins. `redis` is the command target, `data` is its Host, and `cache` is the receiving Callsign. `api` on `edge` connects to `cache.wire:6379`. No database port is published on the Host.
 
 An accessory must have **one replica per listed Host**. Listing another Host starts another instance; it does not copy data, configure replication or elect a writer. Even identical local Docker volume names on two Hosts refer to different storage. Use an exact address such as `cache.data.wire:6379` when only that placement is correct. A nearest name is appropriate only for interchangeable targets.
 
@@ -57,7 +57,7 @@ postgres:
   health: {timeout: 120, interval: 2}
 ```
 
-Set `PG_BOOTSTRAP_PASSWORD` privately in the operator's `.basedef/secrets`, alongside the existing `SESSION_KEY`. Accessories don't inherit top-level `env`. This binding passes the bootstrap password as Docker environment data to PostgreSQL, **not** to the API. Protect Docker and `exec` access.
+Set `PG_BOOTSTRAP_PASSWORD` privately in the operator's `basedef/secrets`, alongside the existing `SESSION_KEY`. Accessories don't inherit top-level `env`. This binding passes the bootstrap password as Docker environment data to PostgreSQL, **not** to the API. Protect Docker and `exec` access.
 
 ```sh
 basedef manifest check
@@ -90,7 +90,7 @@ basedef --host data status redis
 basedef --host data accessory logs redis -n 40
 ```
 
-`boot` and `reboot` do the same work, even if a Release exists. `setup api` also boots **all accessories on the selected Hosts** before deploying the API. The agent resolves the image before stopping the old container. Creation, secret injection and readiness happen after the stop. On candidate rejection it tries to discard the candidate and restart the previous container if it wasn't deliberately stopped. Check Status, data and client access; that restart isn't a restore.
+`boot` and `reboot` do the same work, even if a Release exists. `setup api` only boots accessories without any Release on the selected Hosts. It does not replace, restart or resume an existing accessory, even if stopped or degraded. [Health monitoring](health.md) never automatically restarts or rolls back an accessory. The agent resolves the image before stopping the old container. Creation, secret injection and readiness happen after the stop. On candidate rejection it tries to discard the candidate and restart the previous container if it wasn't deliberately stopped. Check Status, data and client access; that restart isn't a restore.
 
 `accessory restart redis` interrupts the existing container without refreshing settings. Use `accessory stop redis` and `accessory start redis` for a longer pause. An admin can use `basedef --host data rollback --service redis` only if a previous Release is retained and compatible with today's data. It uses the retained image with **current** settings and secrets.
 

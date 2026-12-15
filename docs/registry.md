@@ -6,7 +6,7 @@ Why can CI push `api:v42` while `edge` can't pull it? There are three separate p
 
 ## Configure private pulls
 
-Start with the [example Manifest](examples/basedef.yml) as `basedef.yml`, substituting your repositories and enrolled Hosts. Add this block at the top level, alongside `services`:
+Start with the [example Manifest](examples/basedef.yml) as `basedef/basedef.yml`, substituting your repositories and enrolled Hosts. Add this block at the top level, alongside `services`:
 
 ```yaml
 registry:
@@ -21,7 +21,7 @@ The Manifest has one registry credential. `server` is a hostname with an optiona
 - The `redis:7-alpine` accessory on `data` doesn't match. Its pull receives no credentials from this block. Neither would `team/api` or `mirror.example.org/team/api`.
 - For a registry on port 5443, use `server: registry.example.org:5443` **and** `artifact: registry.example.org:5443/team/api` for the API. The `:5443` is part of the server, not a Release tag. Change every intended repository and builder login to match.
 
-For the original hostname, store `REGISTRY_PULL_PASSWORD` alongside `SESSION_KEY` in the operator's private `.basedef/secrets`. Keep that file out of Git and Docker builds. An administrator can now review and install the configuration:
+For the original hostname, store `REGISTRY_PULL_PASSWORD` alongside `SESSION_KEY` in the operator's private `basedef/secrets`. Keep that file out of Git and Docker builds. An administrator can now review and install the configuration:
 
 ```sh
 basedef manifest check
@@ -46,7 +46,7 @@ Use the same Docker client configuration for login and Buildx. The writer may al
 
 `basedef registry login` is an explicit **local** login as `registry.username`. It passes the password over stdin to Docker. With the example it would install the **pull** account on the workstation, potentially replacing the writer. Only run it when you want that identity there. `--host edge` doesn't make it a remote login.
 
-- `dotenv://NAME` reads the operator's file, respecting `-d` and `secrets.env_file`. For example, `basedef -d prod registry login` uses the production overlay and, by default, `.basedef/secrets-common` then `.basedef/secrets.prod`.
+- `dotenv://NAME` reads the operator's file, respecting `-d` and `secrets.env_file`. For example, `basedef -d prod registry login` uses the production overlay and, by default, `basedef/secrets-common` then `basedef/secrets.prod`.
 - `env://NAME` reads an exported **operator** variable for login. For a Host pull the same reference reads the **agent's** environment, which is provisioned separately.
 - Other [Host secret sources](secrets.md) can supply a pull password but aren't supported by `registry login`. Authenticate Docker independently.
 

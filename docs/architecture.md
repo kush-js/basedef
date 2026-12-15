@@ -90,8 +90,8 @@ docker inspect -f '{{.Config.Cmd}} {{.HostConfig.RestartPolicy.Name}}' bd-demo-a
 
 | Resource | Owner and recovery implications |
 | --- | --- |
-| `basedef.yml`, destination overlays | Application repository. These are desired state, not the live Release history. |
-| `.basedef/<base>.pins.yml` | Public Host control and Wire keys. Review identity changes like SSH host-key changes. |
+| `basedef/basedef.yml`, destination overlays | Application repository. These are desired state, not the live Release history. |
+| `basedef/<base>.pins.yml` | Public Host control and Wire keys. Review identity changes like SSH host-key changes. |
 | `$HOME/.basedef/controller.key` | Private operator identity. Never share or commit it. |
 | `bd-<base>-state` | Private agent volume mounted at `/state`. Includes enrollment policy, Host keys, approved Manifest, optional plaintext dotenv snapshot, Release journals, locks, audit, agent ACME state and optional Deadbolt unlock key. |
 | Service and accessory containers | Labeled by Base, Host, component, workload, Callsign and Release. Stopped retained containers keep image IDs available for rollback. |
@@ -101,6 +101,7 @@ docker inspect -f '{{.Config.Cmd}} {{.HostConfig.RestartPolicy.Name}}' bd-demo-a
 
 ## Restarts and outages
 
+- **Unhealthy running container.** The agent removes unhealthy targets, times each failing Service replica independently and applies the [installed recovery policy](health.md). No separate watchdog container or central coordinator is required. Accessories are monitored only.
 - **Local restart.** Docker's `unless-stopped` policy restarts the agent and running workloads **once the Engine starts**. Socket activation alone can leave everything offline after a reboot. Check [Docker startup at boot](getting-started.md#prepare-a-remote-host). The agent restores routes from local state before accepting control requests. Back up agent state separately from application data. Never run two copies of the same Host identity.
 - **Interrupted Wire.** A new iroh route can reconnect before forwarding application data. A broken TCP stream cannot resume on another connection. Discard stale pooled connections and [check transaction outcomes](networking.md#postgresql-over-tcp) before retrying writes.
 - **Lost Host.** Surviving agents keep routing independently. A nearest-name call can use another healthy placement if one already exists. In the example, losing `data` leaves `api` without its cache. No agent provisions a replacement Host, migrates workloads or copies volumes. Plan [placement and data recovery](operations.md#move-or-retire-a-workload) and external ingress failover separately.

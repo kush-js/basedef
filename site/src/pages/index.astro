@@ -33,12 +33,12 @@ const chapters = [
     <div class="wrap demo">
       <div>
         <h2 class="display">One Host.<br />No public ports.</h2>
-        <p>Try a private web server on a disposable Docker Engine. Save the Manifest as <code>basedef.yml</code>, then pull and start nginx.</p>
+        <p>Try a private web server on a disposable Docker Engine. Run <code>basedef init</code>, replace <code>basedef/basedef.yml</code> with this Manifest, then start nginx.</p>
         <pre><code>basedef setup web -P</code></pre>
         <a class="secondary" href="/docs/examples/#run-a-private-web-server">Run the local demo <Icon name="arrow" /></a>
       </div>
       <div class="sample">
-        <div class="filename">basedef.yml <span>YAML</span></div>
+        <div class="filename">basedef/basedef.yml <span>YAML</span></div>
         <Code code={demo} lang="yaml" theme="github-dark-default" />
       </div>
     </div>

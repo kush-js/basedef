@@ -7,7 +7,7 @@
 | What changed? | Command for Service `api` |
 | --- | --- |
 | New Host without Docker | [Prepare the Host](getting-started.md#prepare-a-remote-host) with `basedef --host edge host setup --yes`. No application Deploy. |
-| New project and Docker-ready Hosts | `basedef setup api` — enroll, apply, boot accessories and deploy |
+| New project and Docker-ready Hosts | `basedef setup api` — enroll, apply, boot missing accessories and deploy |
 | Dockerfile or app source | `basedef deploy api` — build, push, pull, roll out |
 | CI has already pushed `v42` | `basedef deploy api -P --version v42` — pull, roll out |
 | Image is already on each target Engine | `basedef deploy api --local-image --version v42` — no registry traffic for this Artifact |
@@ -76,13 +76,13 @@ Workloads run in name order, not dependency order. For a multi-Host Service, the
 
 ### Accessories
 
-`setup` boots selected accessories before Services. Ordinary `deploy` never updates them. `basedef accessory boot redis` and `basedef accessory reboot redis` both create a fresh Release from a prebuilt image. They stop the active accessory **before** creating the replacement and try to restart it if the candidate fails. Plan for downtime and back up the data. `accessory restart redis` instead restarts the existing container.
+`setup` boots missing selected accessories before Services. Ordinary `deploy` never updates them. `basedef accessory boot redis` and `basedef accessory reboot redis` both create a fresh Release from a prebuilt image. They stop the active accessory **before** creating the replacement and try to restart it if the candidate fails. Plan for downtime and back up the data. `accessory restart redis` instead restarts the existing container.
 
 ## Hooks
 
 See [hook scripts and failure behavior](hooks.md) for a working approval guard, clean-build check and migration guidance.
 
-Place executable files under `.basedef/hooks/` in the operator's working directory. The CLI invokes them directly, not inside a Service. Use a shebang. Each receives `BASEDEF_BASE`, `BASEDEF_SERVICE`, `BASEDEF_RELEASE` and inherits the operator environment.
+Place executable files under `basedef/hooks/` in the operator's working directory. The CLI invokes them directly, not inside a Service. Use a shebang. Each receives `BASEDEF_BASE`, `BASEDEF_SERVICE`, `BASEDEF_RELEASE` and inherits the operator environment.
 
 | Hook | When it runs |
 | --- | --- |

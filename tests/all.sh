@@ -17,3 +17,4 @@ cargo test --locked --bin basedef -- --ignored --exact \
     ingress::tests::docker_haproxy ingress::docker_tests::docker_proxy_switch
 tests/acme.sh
 tests/docker.sh
+tests/health.sh

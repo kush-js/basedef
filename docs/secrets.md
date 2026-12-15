@@ -8,7 +8,7 @@ For a worked example, follow a value [from operator file to running replica](env
 
 ## Start with an env file
 
-`basedef init` creates an optional `.basedef/secrets` template with owner-only permissions on the operator. Keep it out of source control **and** every applicable Docker build context. Example contents, with non-sensitive sample values:
+`basedef init` creates an optional `basedef/secrets` template with owner-only permissions on the operator. Keep it out of source control **and** every applicable Docker build context. Example contents, with non-sensitive sample values:
 
 ```dotenv
 DATABASE_URL=postgres://db.internal/shop
@@ -31,8 +31,8 @@ services:
 
 | Invocation | Operator file lookup, in increasing precedence |
 | --- | --- |
-| No destination | `.basedef/secrets-common`, then `.basedef/secrets` |
-| `-d prod` | `.basedef/secrets-common`, then `.basedef/secrets.prod` **instead of** `.basedef/secrets` |
+| No destination | `basedef/secrets-common`, then `basedef/secrets` |
+| `-d prod` | `basedef/secrets-common`, then `basedef/secrets.prod` **instead of** `basedef/secrets` |
 | `secrets: {env_file: .env}` | That exact file only, even with `-d`. Paths are relative to the working directory unless absolute. |
 
 `setup` and `manifest apply` collect the effective keys per selected Host and send them over the administrative channel. The agent stores a private **plaintext** snapshot (mode `0600`) separate from the approved Manifest. Protect the state volume and backups. A later Deploy doesn't upload new values or require the file on the CI runner.

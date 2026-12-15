@@ -28,8 +28,8 @@ basedef [GLOBAL OPTIONS] COMMAND [SUBCOMMAND] [ARGUMENTS] [OPTIONS]
 
 | Option | Meaning |
 | --- | --- |
-| `-c, --manifest PATH` | YAML file, default `basedef.yml`. Doesn't change the working directory. |
-| `-d, --destination NAME` | Merge the sibling overlay, e.g. `basedef.prod.yml`. The overlay must exist. |
+| `-c, --manifest PATH` | Select a complete YAML file. Default: `basedef/basedef.yml`. No implicit overlay or directory change. See [independent environments](project-layout.md). |
+| `-d, --destination NAME` | Merge the sibling overlay, e.g. `basedef/basedef.prod.yml`. The overlay must exist. |
 | `--host NAME[,NAME…]` | Restrict to named Hosts. May be repeated. Unknown names fail. |
 | `--site NAME` | Select Hosts assigned to this Site. |
 | `--tag NAME` | Select Hosts carrying this tag. **Not** an image tag. |
@@ -42,11 +42,11 @@ Host, Site and tag filters intersect. They select where a command runs; they don
 
 | Command | Effect |
 | --- | --- |
-| `basedef init` | Create the Manifest and parents, `.basedef/secrets` (0600), inactive hook samples and Git/Docker ignore rules. Preserve existing files; fail if the Manifest exists. See [project layout](getting-started.md#initialize-a-project). |
+| `basedef init` | Create the Manifest and parents, `basedef/secrets` (0600), inactive hook samples and Git/Docker ignore rules. Preserve existing files; fail if the Manifest exists. See [project layout](getting-started.md#initialize-a-project). |
 | `basedef manifest` | Print the normalized, merged local Manifest including public pins. Does not fetch a live Host's copy. |
 | `basedef manifest check` | Validate YAML, overlays, references and configuration constraints locally. Does not verify secret values, provision resources, check DNS or pull images. |
 | `basedef manifest apply` | Admin: send the entire approved Manifest and Host-specific dotenv values to selected enrolled agents. Reconcile Wire, adapters and applicable ingress. Does not create new application Releases. |
-| `basedef setup [service]` | Admin: bootstrap selected Hosts, apply, boot their accessories and deploy the selected Service or all Services. Accepts Deploy flags plus repeated `--env NAME`. Not an ordinary redeploy. |
+| `basedef setup [service]` | Admin: bootstrap selected Hosts, apply, boot missing accessories only and deploy the selected Service or all Services. Accepts Deploy flags plus repeated `--env NAME`. Not an ordinary redeploy. |
 
 `setup api` assumes Docker already works and limits the **Service** step, not enrollment, Apply or the accessory step. For precise ordering use `host setup --yes` or `host bootstrap`, `manifest apply`, `accessory boot` and individual Deploys.
 

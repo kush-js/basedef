@@ -130,6 +130,15 @@ impl Docker {
             .with_context(|| format!("start {name}"))?;
         Ok(())
     }
+    pub async fn restart(&self, id: &str, seconds: u64) -> Result<()> {
+        checked(self.request(
+            Method::POST,
+            &format!("/containers/{id}/restart?t={seconds}"),
+        ))
+        .await
+        .with_context(|| format!("restart container {id}"))?;
+        Ok(())
+    }
     pub async fn stop(&self, name: &str, seconds: u64) -> Result<()> {
         let r = self
             .request(

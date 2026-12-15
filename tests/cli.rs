@@ -13,6 +13,12 @@ fn basedef(root: &Path) -> Command {
     cmd
 }
 
+fn manifest_path(root: &Path) -> std::path::PathBuf {
+    let folder = root.join("basedef");
+    fs::create_dir_all(&folder).unwrap();
+    folder.join("basedef.yml")
+}
+
 fn ok(cmd: &mut Command) -> String {
     let output = cmd.output().unwrap();
     assert!(
@@ -48,20 +54,74 @@ fn init_creates_a_usable_manifest_and_never_overwrites_local_edits() {
 }
 
 #[test]
-fn init_in_home_keeps_the_operator_key_directory_private() {
+fn init_keeps_project_files_separate_from_the_operator_identity() {
     let dir = tempdir().unwrap();
     let root = dir.path();
-    ok(basedef(root).arg("init"));
+    let message = ok(basedef(root).arg("init"));
+    assert!(message.contains("basedef/basedef.yml"));
+    assert!(root.join("basedef/basedef.yml").is_file());
+    assert!(!root.join("basedef.yml").exists());
+    assert!(!root.join(".basedef").exists());
     assert_eq!(
-        fs::metadata(root.join(".basedef"))
-            .unwrap()
-            .permissions()
-            .mode()
-            & 0o777,
-        0o700
+        ok(basedef(root).args(["manifest", "check"])).trim(),
+        "demo: valid Manifest"
     );
+
     let identity = ok(basedef(root).args(["auth", "id"]));
     assert_eq!(ok(basedef(root).args(["auth", "id"])), identity);
+    assert!(root.join(".basedef/controller.key").is_file());
+    assert!(!root.join("basedef/controller.key").exists());
+    for folder in ["basedef", ".basedef"] {
+        assert_eq!(
+            fs::metadata(root.join(folder))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o700
+        );
+    }
+}
+
+#[test]
+fn standalone_manifests_do_not_merge_or_infer_a_destination_from_the_filename() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let cli = || basedef(root);
+    let prod = "basedef/basedef.prod.yml";
+    ok(cli().args(["--manifest", prod, "init"]));
+    assert!(!root.join("basedef/basedef.yml").exists());
+    fs::write(
+        root.join(prod),
+        "base: production\nhosts: {live: {}}\naliases: {where: [manifest, check]}\n",
+    )
+    .unwrap();
+    assert_eq!(
+        ok(cli().args(["--manifest", prod, "manifest", "check"])).trim(),
+        "production: valid Manifest"
+    );
+    fs::write(
+        manifest_path(root),
+        "base: dev\nhosts: {local: {}}\naliases: {where: [callsign, absent]}\n",
+    )
+    .unwrap();
+    assert_eq!(
+        ok(cli().args(["manifest", "check"])).trim(),
+        "dev: valid Manifest"
+    );
+    assert_eq!(
+        ok(cli().args(["where", "--manifest", prod])).trim(),
+        "production: valid Manifest"
+    );
+    let read = |args: &[&str]| {
+        serde_yaml_ng::from_str::<serde_json::Value>(&ok(cli().args(args))).unwrap()
+    };
+    let standalone = read(&["manifest", "-c", prod]);
+    assert!(standalone["hosts"].get("local").is_none());
+    assert!(standalone["hosts"].get("live").is_some());
+    let merged = read(&["-d", "prod", "manifest"]);
+    assert!(merged["hosts"].get("local").is_some());
+    assert!(merged["hosts"].get("live").is_some());
 }
 
 #[test]
@@ -70,7 +130,7 @@ fn init_scaffolds_private_secrets_inactive_hooks_and_ignore_entries() {
     let root = dir.path();
     ok(basedef(root).arg("init"));
 
-    let secrets = fs::read_to_string(root.join(".basedef/secrets")).unwrap();
+    let secrets = fs::read_to_string(root.join("basedef/secrets")).unwrap();
     assert!(
         secrets
             .lines()
@@ -90,7 +150,7 @@ fn init_scaffolds_private_secrets_inactive_hooks_and_ignore_entries() {
     );
     assert!(!root.join(".env").exists());
     assert_eq!(
-        fs::metadata(root.join(".basedef/secrets"))
+        fs::metadata(root.join("basedef/secrets"))
             .unwrap()
             .permissions()
             .mode()
@@ -99,8 +159,8 @@ fn init_scaffolds_private_secrets_inactive_hooks_and_ignore_entries() {
     );
 
     for name in ["pre-build", "pre-deploy", "post-deploy"] {
-        let sample = root.join(format!(".basedef/hooks/{name}.sample"));
-        assert!(!root.join(format!(".basedef/hooks/{name}")).exists());
+        let sample = root.join(format!("basedef/hooks/{name}.sample"));
+        assert!(!root.join(format!("basedef/hooks/{name}")).exists());
         let output = ok(Command::new(sample)
             .env_clear()
             .current_dir(root)
@@ -112,20 +172,19 @@ fn init_scaffolds_private_secrets_inactive_hooks_and_ignore_entries() {
 
     for name in [".gitignore", ".dockerignore"] {
         let text = fs::read_to_string(root.join(name)).unwrap();
-        for pattern in [".env", ".env.*", ".basedef/secrets*", "*.token", "*.key"] {
+        for pattern in [".env", ".env.*", "basedef/secrets*", "*.token", "*.key"] {
             assert_eq!(
                 text.lines().filter(|line| line.trim() == pattern).count(),
                 1,
                 "{name}: {text}"
             );
         }
-        // A public pin must remain committable: `.basedef` is not ignored as
-        // a whole, only the secret and key names above.
+        // The Manifest, hooks and public pins must remain committable.
         assert!(!text.contains(".pins"));
         assert!(!text.lines().any(|line| {
             matches!(
                 line.trim(),
-                ".basedef" | ".basedef/" | ".basedef/*" | ".basedef/**"
+                "basedef" | "basedef/" | "basedef/*" | "basedef/**"
             )
         }));
     }
@@ -135,24 +194,20 @@ fn init_scaffolds_private_secrets_inactive_hooks_and_ignore_entries() {
 fn init_preserves_existing_local_assets_and_appends_only_missing_ignores() {
     let dir = tempdir().unwrap();
     let root = dir.path();
-    fs::create_dir_all(root.join(".basedef/hooks")).unwrap();
-    let secrets = root.join(".basedef/secrets");
+    fs::create_dir_all(root.join("basedef/hooks")).unwrap();
+    let secrets = root.join("basedef/secrets");
     fs::write(&secrets, "EXISTING=kept\n").unwrap();
     fs::set_permissions(&secrets, fs::Permissions::from_mode(0o640)).unwrap();
     fs::write(
-        root.join(".basedef/hooks/pre-build.sample"),
+        root.join("basedef/hooks/pre-build.sample"),
         "custom sample\n",
     )
     .unwrap();
-    fs::write(
-        root.join(".basedef/hooks/pre-deploy"),
-        "#!/bin/sh\nexit 0\n",
-    )
-    .unwrap();
+    fs::write(root.join("basedef/hooks/pre-deploy"), "#!/bin/sh\nexit 0\n").unwrap();
     fs::write(root.join(".gitignore"), "/target/\n.env\n").unwrap();
     fs::write(
         root.join(".dockerignore"),
-        "# build context\n.basedef/secrets*",
+        "# build context\nbasedef/secrets*",
     )
     .unwrap();
 
@@ -164,24 +219,24 @@ fn init_preserves_existing_local_assets_and_appends_only_missing_ignores() {
         0o640
     );
     assert_eq!(
-        fs::read_to_string(root.join(".basedef/hooks/pre-build.sample")).unwrap(),
+        fs::read_to_string(root.join("basedef/hooks/pre-build.sample")).unwrap(),
         "custom sample\n"
     );
     assert_eq!(
-        fs::read_to_string(root.join(".basedef/hooks/pre-deploy")).unwrap(),
+        fs::read_to_string(root.join("basedef/hooks/pre-deploy")).unwrap(),
         "#!/bin/sh\nexit 0\n"
     );
     assert_eq!(
         fs::read_to_string(root.join(".gitignore")).unwrap(),
-        "/target/\n.env\n.env.*\n.basedef/secrets*\n*.token\n*.key\n"
+        "/target/\n.env\n.env.*\nbasedef/secrets*\n*.token\n*.key\n"
     );
     assert_eq!(
         fs::read_to_string(root.join(".dockerignore")).unwrap(),
-        "# build context\n.basedef/secrets*\n.env\n.env.*\n*.token\n*.key\n"
+        "# build context\nbasedef/secrets*\n.env\n.env.*\n*.token\n*.key\n"
     );
 
     // The other samples are filled in without touching the custom one.
-    assert!(root.join(".basedef/hooks/post-deploy.sample").is_file());
+    assert!(root.join("basedef/hooks/post-deploy.sample").is_file());
 }
 
 #[test]
@@ -191,12 +246,12 @@ fn init_keeps_auxiliary_assets_at_the_project_root_for_nested_manifests() {
     ok(basedef(root).args(["init", "-c", "config/deploy/project.yml"]));
 
     assert!(root.join("config/deploy/project.yml").is_file());
-    assert!(root.join(".basedef/secrets").is_file());
-    assert!(root.join(".basedef/hooks/pre-build.sample").is_file());
+    assert!(root.join("basedef/secrets").is_file());
+    assert!(root.join("basedef/hooks/pre-build.sample").is_file());
     assert!(root.join(".gitignore").is_file());
     assert!(root.join(".dockerignore").is_file());
-    assert!(!root.join("config/.basedef").exists());
-    assert!(!root.join("config/deploy/.basedef").exists());
+    assert!(!root.join("config/basedef").exists());
+    assert!(!root.join("config/deploy/basedef").exists());
     assert!(!root.join("config/.gitignore").exists());
     ok(basedef(root).args(["-c", "config/deploy/project.yml", "manifest", "check"]));
 }
@@ -205,20 +260,21 @@ fn init_keeps_auxiliary_assets_at_the_project_root_for_nested_manifests() {
 fn init_refuses_an_existing_manifest_before_creating_any_assets() {
     let dir = tempdir().unwrap();
     let root = dir.path();
-    fs::write(root.join("basedef.yml"), "base: kept\n").unwrap();
+    fs::write(manifest_path(root), "base: kept\n").unwrap();
     fs::write(root.join(".gitignore"), "already\n").unwrap();
 
     rejected(basedef(root).arg("init"), "File exists");
 
     assert_eq!(
-        fs::read_to_string(root.join("basedef.yml")).unwrap(),
+        fs::read_to_string(root.join("basedef/basedef.yml")).unwrap(),
         "base: kept\n"
     );
     assert_eq!(
         fs::read_to_string(root.join(".gitignore")).unwrap(),
         "already\n"
     );
-    assert!(!root.join(".basedef").exists());
+    assert!(!root.join("basedef/secrets").exists());
+    assert!(!root.join("basedef/hooks").exists());
     assert!(!root.join(".dockerignore").exists());
 }
 
@@ -226,11 +282,11 @@ fn init_refuses_an_existing_manifest_before_creating_any_assets() {
 fn init_rejects_auxiliary_symlinks_before_writing_anywhere() {
     let project = tempdir().unwrap();
     let outside = tempdir().unwrap();
-    std::os::unix::fs::symlink(outside.path(), project.path().join(".basedef")).unwrap();
+    std::os::unix::fs::symlink(outside.path(), project.path().join("basedef")).unwrap();
     rejected(basedef(project.path()).arg("init"), "symlink");
     assert!(!outside.path().join("secrets").exists());
     assert!(!outside.path().join("hooks").exists());
-    assert!(!project.path().join("basedef.yml").exists());
+    assert!(!project.path().join("basedef/basedef.yml").exists());
 
     let project = tempdir().unwrap();
     let outside = tempdir().unwrap();
@@ -239,7 +295,7 @@ fn init_rejects_auxiliary_symlinks_before_writing_anywhere() {
     std::os::unix::fs::symlink(&target, project.path().join(".gitignore")).unwrap();
     rejected(basedef(project.path()).arg("init"), "symlink");
     assert_eq!(fs::read_to_string(&target).unwrap(), "keep\n");
-    assert!(!project.path().join("basedef.yml").exists());
+    assert!(!project.path().join("basedef/basedef.yml").exists());
 }
 
 #[test]
@@ -344,7 +400,7 @@ fn alias_lookup_uses_the_selected_manifest_even_when_selectors_follow_the_name()
 fn an_exec_alias_preserves_program_flags_that_look_like_selectors() {
     let dir = tempdir().unwrap();
     fs::write(
-        dir.path().join("basedef.yml"),
+        manifest_path(dir.path()),
         "base: lab\nhosts: {edge: {}}\naliases: {sql: [accessory, exec, absent, psql]}\n",
     )
     .unwrap();
@@ -358,7 +414,7 @@ fn an_exec_alias_preserves_program_flags_that_look_like_selectors() {
 fn no_implicit_vault_or_env_file_and_no_plaintext_in_manifest_output() {
     let dir = tempdir().unwrap();
     let cli = || basedef(dir.path());
-    let path = dir.path().join("basedef.yml");
+    let path = manifest_path(dir.path());
     let base = "base: demo\nhosts: {edge: {address: local}}\n";
     fs::write(&path, base).unwrap();
     fs::write(dir.path().join(".env"), "TOKEN=never-print-this\n").unwrap();
@@ -404,22 +460,18 @@ fn no_implicit_vault_or_env_file_and_no_plaintext_in_manifest_output() {
 fn destination_secrets_are_isolated_and_bad_bindings_fail_before_bootstrap() {
     let dir = tempdir().unwrap();
     let cli = || basedef(dir.path());
-    fs::create_dir(dir.path().join(".basedef")).unwrap();
-    fs::write(
-        dir.path().join(".basedef/secrets"),
-        "PASSWORD=development\n",
-    )
-    .unwrap();
-    fs::write(dir.path().join(".basedef/secrets-common"), "TOKEN=shared\n").unwrap();
-    fs::write(dir.path().join("basedef.prod.yml"), "base: prod\n").unwrap();
-    let path = dir.path().join("basedef.yml");
+    fs::create_dir(dir.path().join("basedef")).unwrap();
+    fs::write(dir.path().join("basedef/secrets"), "PASSWORD=development\n").unwrap();
+    fs::write(dir.path().join("basedef/secrets-common"), "TOKEN=shared\n").unwrap();
+    fs::write(dir.path().join("basedef/basedef.prod.yml"), "base: prod\n").unwrap();
+    let path = manifest_path(dir.path());
     let base = "base: demo\nhosts: {edge: {address: local}}\nservices:\n  api:\n    hosts: [edge]\n    artifact: api\n    env:\n";
     fs::write(&path, format!("{base}      secret: [TOKEN, PASSWORD]\n")).unwrap();
     rejected(
         cli().env("PASSWORD", "shell").args(["setup", "-d", "prod"]),
         "missing env-file key PASSWORD",
     );
-    fs::write(dir.path().join(".basedef/secrets.prod"), "PASSWORD=\n").unwrap();
+    fs::write(dir.path().join("basedef/secrets.prod"), "PASSWORD=\n").unwrap();
     rejected(
         cli().args(["manifest", "apply", "-d", "prod"]),
         "empty env-file key PASSWORD",
@@ -438,7 +490,7 @@ fn a_prebuilt_release_runs_only_the_deploy_hook_and_aborts_before_contacting_hos
     let dir = tempdir().unwrap();
     let cli = || basedef(dir.path());
     fs::write(
-        dir.path().join("basedef.yml"),
+        manifest_path(dir.path()),
         r#"
 base: prod
 sites: {home: {}, cloud: {}}
@@ -453,7 +505,7 @@ aliases:
 "#,
     )
     .unwrap();
-    let hooks = dir.path().join(".basedef/hooks");
+    let hooks = dir.path().join("basedef/hooks");
     fs::create_dir_all(&hooks).unwrap();
     for name in ["pre-build", "pre-deploy", "post-deploy"] {
         let path = hooks.join(name);
@@ -492,7 +544,7 @@ aliases:
 fn host_setup_requires_approval_for_the_selected_remote_hosts() {
     let dir = tempdir().unwrap();
     fs::write(
-        dir.path().join("basedef.yml"),
+        manifest_path(dir.path()),
         "base: prod\nhosts:\n  edge: {address: deploy@edge.example.org}\n  db: {address: deploy@db.example.org}\n",
     )
     .unwrap();
@@ -506,7 +558,7 @@ fn host_setup_requires_approval_for_the_selected_remote_hosts() {
 fn ci_credentials_do_not_fall_back_to_local_docker_or_ssh() {
     let dir = tempdir().unwrap();
     for (mode, address) in [("local", "local"), ("ssh", "user@example.test")] {
-        fs::write(dir.path().join("basedef.yml"),format!("base: prod\ncontrol: {{transport: {mode}}}\nhosts: {{node: {{address: {address}}}}}\n")).unwrap();
+        fs::write(manifest_path(dir.path()),format!("base: prod\ncontrol: {{transport: {mode}}}\nhosts: {{node: {{address: {address}}}}}\n")).unwrap();
         for variable in ["BASEDEF_DEPLOY_TOKEN", "BASEDEF_GITHUB_AUDIENCE"] {
             let mut cli = basedef(dir.path());
             rejected(
@@ -528,7 +580,7 @@ fn only_explicit_callsigns_generate_nearest_and_exact_wire_names() {
     let dir = tempdir().unwrap();
     let cli = || basedef(dir.path());
     fs::write(
-        dir.path().join("basedef.yml"),
+        manifest_path(dir.path()),
         r#"
 base: lab
 hosts: {hostxyz: {}, edge: {}}
@@ -571,7 +623,7 @@ fn collisions_stop_all_mutations_before_build_or_host_access() {
     let dir = tempdir().unwrap();
     let cli = || basedef(dir.path());
     fs::write(
-        dir.path().join("basedef.yml"),
+        manifest_path(dir.path()),
         r#"
 base: prod
 hosts: {asia: {address: local}, edge: {address: local}}
@@ -597,7 +649,7 @@ accessories:
         );
     }
     fs::write(
-        dir.path().join("basedef.test.yml"),
+        dir.path().join("basedef/basedef.test.yml"),
         "accessories: {redis: {wires: [asia]}}\n",
     )
     .unwrap();
@@ -607,7 +659,7 @@ accessories:
     );
     for reserved in ["dns", "switchboard", "localhost", "bd-prod-agent"] {
         fs::write(
-            dir.path().join("basedef.test.yml"),
+            dir.path().join("basedef/basedef.test.yml"),
             format!("services: {{api: {{callsign: {reserved}}}}}\n"),
         )
         .unwrap();
@@ -620,7 +672,7 @@ fn destructive_or_ambiguous_operations_fail_before_host_access() {
     let dir = tempdir().unwrap();
     let cli = || basedef(dir.path());
     fs::write(
-        dir.path().join("basedef.yml"),
+        manifest_path(dir.path()),
         r#"
 base: prod
 hosts: {a: {address: local}, b: {address: local}}

@@ -31,12 +31,19 @@ Check for a safe maintenance window. Replacing an agent interrupts that Host's D
 To reproduce the current guide's Linux CLI version:
 
 ```sh
-curl -fsSL https://basedef.sh/install.sh | BASEDEF_VERSION=v0.2.1 sh
+curl -fsSL https://basedef.sh/install.sh | BASEDEF_VERSION=v0.3.0 sh
 export PATH="$HOME/.local/bin:$PATH"
 basedef --version
 ```
 
 The installer selects the operator's architecture. Bootstrap packages that running binary by default. For mixed architectures, supply a verified **static Linux** `BASEDEF_AGENT_BINARY` matching each target and run separate bootstrap commands per architecture. Check that an old override in CI won't silently deploy the wrong agent. See [installation and verification](getting-started.md#build-the-cli).
+
+## From v0.2.x to v0.3.0
+
+1. Pause automatic Deploys. Update ignore rules, then [move the project files](project-layout.md#migrate-an-existing-project). The new CLI reads `basedef/basedef.yml` and no longer checks the old paths. Preserve your controller key and public pins. Update CI working directories, file provisioning and version pins together.
+2. Before replacing an agent, check every current Service's readiness endpoint. **The new agent monitors existing Releases**, including Services with no `health` block. A failing running Service now defaults to one targeted restart per continuous failure. Older Manifests with an explicit `timeout: 30` keep that value. Acquire a maintenance lock before the upgrade if the endpoint is already failing.
+3. Use `basedef --host edge host bootstrap --replace` one Host at a time, substituting your Host and repeating required `--env` names. Verify pins, Status and real traffic between replacements. Don't recreate databases for this upgrade. Release any maintenance lock you acquired before applying a Manifest.
+4. Upgrade all relevant agents before sending `health.on_failure` or using the new accessory operations. Older agents don't understand these changes. Set [recovery](health.md) to `none` for monitor-only Services, validate, then apply. Repeating `setup` no longer replaces existing accessories. Explicit `accessory boot` and `reboot` still replace them.
 
 ## From v0.2.0 to v0.2.1
 

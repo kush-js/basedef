@@ -14,7 +14,7 @@ cargo build --locked
 ./target/debug/basedef -c docs/examples/three-host.yml manifest check
 ```
 
-For custom test Manifests, work in a separate directory so `.basedef/` files, hooks and build paths cannot accidentally point at a real application. Do not use a production Docker Engine as a test fixture.
+For custom test Manifests, work in a separate directory so `basedef/` files, hooks and build paths cannot accidentally point at a real application. Do not use a production Docker Engine as a test fixture.
 
 ## Build the static docs
 
@@ -93,6 +93,7 @@ The runner executes the regular tests and the opt-in checks below. Do not run al
 | `tests/installer.sh` | Offline installation using local test archives, checksum and version failures, and preservation of an existing executable. Requires Bash, a C compiler, curl, gzip and sha256sum. |
 | `cargo test --locked --bin basedef -- --ignored --exact ingress::tests::docker_haproxy ingress::docker_tests::docker_proxy_switch` | Real proxy configuration, SNI, ALPN and forwarding, reload, certificate swap, engine handoff, rollback and private connector-origin behavior. Have both proxy images available. |
 | `./tests/acme.sh` | Let's Encrypt's Pebble test CA, not the public service. Exercises the agent challenge responder and Caddy issuance, storage reuse and renewal. |
+| `./tests/health.sh` | Live replica restart, automatic rollback, repeated setup, accessory isolation and maintenance locks on a disposable local Engine. |
 | `./tests/docker.sh` | Registry push and prebuilt pull, private DNS, secrets, health gating, lock refusal, rollback, pruning, Host replacement and accessory lifecycle. Requires the built debug CLI and the nginx and Redis images. `BASEDEF_BIN` can select another Linux build when running this script directly. |
 
 On interruption, inspect resources from that run and remove only what it created. Do not use `docker system prune`. Local tests do not establish public DNS reachability, a working Cloudflare account, live GitHub OIDC issuance, a real vault sync or connectivity between physical sites. Verify those in an isolated environment before a production rollout.
@@ -103,7 +104,7 @@ On interruption, inspect resources from that run and remove only what it created
 | --- | --- |
 | CLI and Manifest | [cli.rs](../src/cli.rs), [manifest.rs](../src/manifest.rs) |
 | Bootstrap, control and permissions | [host.rs](../src/host.rs), [control.rs](../src/control.rs), [auth.rs](../src/control/auth.rs), [github.rs](../src/control/github.rs), [rpc.rs](../src/rpc.rs) |
-| Agent state and Releases | [agent.rs](../src/agent.rs), [deploy.rs](../src/deploy.rs), [docker.rs](../src/docker.rs), [build.rs](../src/build.rs) |
+| Agent state and Releases | [agent.rs](../src/agent.rs), [health recovery](../src/agent/recovery.rs), [deploy.rs](../src/deploy.rs), [docker.rs](../src/docker.rs), [build.rs](../src/build.rs) |
 | Wire and Switchboard | [wire.rs](../src/wire.rs), [DNS](../src/wire/dns.rs), [bridge](../src/wire/bridge.rs), [router.rs](../src/wire/router.rs), [sidecars.rs](../src/wire/sidecars.rs), [peer TLS](../src/wire/tls.rs) |
 | Ingress and ACME | [ingress.rs](../src/ingress.rs), [Caddy](../src/ingress/caddy.rs), [tls.rs](../src/tls.rs) |
 | Secret adapters | [secrets.rs](../src/secrets.rs), [dotenv](../src/secrets/dotenv.rs), [Deadbolt](../src/secrets/deadbolt.rs), [1Password](../src/secrets/onepassword.rs) |

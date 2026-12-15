@@ -1,6 +1,6 @@
 # basedef documentation
 
-[basedef v0.2.1](https://github.com/kush-js/basedef/releases/tag/v0.2.1) deploys Docker services across Linux hosts and connects them by name on a private Wire. Start with the [private nginx demo](examples.md#run-a-private-web-server) or [upgrade existing Hosts](getting-started.md#change-or-upgrade).
+[basedef v0.3.0](https://github.com/kush-js/basedef/releases/tag/v0.3.0) deploys Docker services across Linux hosts and connects them by name on a private Wire. Start with the [private nginx demo](examples.md#run-a-private-web-server) or [upgrade existing Hosts](getting-started.md#change-or-upgrade).
 
 Use `basedef --version` and `basedef <command> --help` to check your installed CLI. The [original design](../DESIGN.md) also discusses proposals that aren't commands.
 
@@ -10,6 +10,8 @@ Use `basedef --version` and `basedef <command> --help` to check your installed C
 2. [Make your first Deploy](first-deploy.md). Build two versions locally, reject an unhealthy candidate and roll back. No domain or registry account required.
 3. [Connect three Hosts](multi-host.md). Use public images to pass an HTTP request through two agents and authenticate to Redis. Then prove that a caller on the wrong Wire is denied.
 4. [Deploy your own application](project.md) or [move from Kamal](kamal.md). Separate the initial setup from the commands you'll run on a normal release day.
+
+Choose [independent dev and production Manifests](project-layout.md), or tune [health checks and automatic rollback](health.md).
 
 Already operating a Base? Jump to the [CLI reference](commands.md), [troubleshooting](troubleshooting.md) or [recovery procedures](recovery.md).
 

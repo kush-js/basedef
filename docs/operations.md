@@ -2,7 +2,7 @@
 
 [Docs](README.md) · [Commands](commands.md) · [Troubleshooting](troubleshooting.md)
 
-Start from a trusted checkout. Confirm `-c`, `-d`, `--site`, `--host` and `--tag` before touching a Host. The examples assume the [multi-Host Manifest](examples/basedef.yml) has been adapted and installed as `basedef.yml` in an application repository.
+Start from a trusted checkout. Confirm `-c`, `-d`, `--site`, `--host` and `--tag` before touching a Host. The examples assume the [multi-Host Manifest](examples/basedef.yml) has been adapted and installed as `basedef/basedef.yml` in an application repository.
 
 For a live incident, [trace a request with logs and exec](logging.md) or [determine what actually happened after a failed change](recovery.md). For a new basedef version, follow the [agent upgrade guide](upgrading.md).
 
@@ -44,7 +44,7 @@ basedef --host edge lock acquire
 basedef --host edge lock status
 ```
 
-This is a persistent, per-Host administrative lock. It blocks new Deploys, Apply, rollback, lifecycle changes, pruning, pairing and ingress sync on that Host. It does **not** freeze traffic, stop periodic reconciliation or prevent authorized `exec`. It is not a lock to acquire around your own Deploy. Concurrent work on other Hosts may proceed.
+This is a persistent, per-Host administrative lock. It blocks new Deploys, Apply, rollback, lifecycle changes, pruning, pairing, ingress sync and [automatic health recovery](health.md) on that Host. It does **not** freeze traffic, stop periodic reconciliation or prevent authorized `exec`. It is not a lock to acquire around your own Deploy. Concurrent work on other Hosts may proceed.
 
 Use `basedef --host edge lock release` only once you know why the lock was acquired and have approval to resume. If a multi-Host change fails, inspect lock status on each target: earlier changes are not undone automatically.
 

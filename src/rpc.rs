@@ -40,6 +40,12 @@ pub enum Request {
         version: String,
         local: bool,
     },
+    Accessory {
+        service: String,
+        version: String,
+        local: bool,
+        replace: bool,
+    },
     Pull {
         service: String,
         version: String,
@@ -77,6 +83,11 @@ impl Request {
                 local: false,
                 ..
             }
+            | Self::Accessory {
+                service,
+                local: false,
+                ..
+            }
             | Self::Pull { service, .. } => ("deploy", Some(service)),
             Self::Logs { service, .. } | Self::History(service) => ("read", Some(service)),
             Self::Status(name) => ("read", name.as_deref()),
@@ -100,7 +111,7 @@ fn timestamp() -> u64 {
         .unwrap_or_default()
         .as_secs()
 }
-fn audit(ctx: &Context, event: &str) -> Result<()> {
+pub(crate) fn audit(ctx: &Context, event: &str) -> Result<()> {
     let mut f = fs::OpenOptions::new()
         .append(true)
         .create(true)
@@ -166,7 +177,7 @@ async fn status(
             send(out, format!("{name} not deployed")).await?;
             continue;
         };
-        let (ready, _) = deploy::probe(ctx, svc, active).await?;
+        let ready = deploy::probe(ctx, svc, active).await?.ready;
         let state = if h.stopped {
             "stopped"
         } else if ready == svc.replicas as usize {
@@ -327,12 +338,16 @@ pub async fn run(ctx: &Context, req: Request, out: Sender<String>) -> Result<()>
         return send(&out, "Manifest applied".into()).await;
     }
     let m = ctx.manifest()?;
-    if matches!(req, Request::Deploy { .. } | Request::Rollback { .. }) {
+    if matches!(
+        req,
+        Request::Deploy { .. } | Request::Accessory { .. } | Request::Rollback { .. }
+    ) {
         // A persisted Manifest may predate the current Wire namespace.
         wire::entries(&m)?;
     }
     let event = match &req {
         Request::Deploy { service, .. }
+        | Request::Accessory { service, .. }
         | Request::Rollback { service, .. }
         | Request::Pull { service, .. }
         | Request::Lifecycle { service, .. }
@@ -345,7 +360,24 @@ pub async fn run(ctx: &Context, req: Request, out: Sender<String>) -> Result<()>
             format!(
                 "{} {service}",
                 match req {
-                    Request::Deploy { .. } => "deploy",
+                    Request::Deploy { .. } => {
+                        ensure!(
+                            m.services.contains_key(service),
+                            "{service} is not a Service"
+                        );
+                        "deploy"
+                    }
+                    Request::Accessory { replace, .. } => {
+                        ensure!(
+                            m.accessories.contains_key(service),
+                            "{service} is not an accessory"
+                        );
+                        if !replace && !deploy::history(ctx, service)?.releases.is_empty() {
+                            return send(&out, format!("{service}: keeping existing accessory"))
+                                .await;
+                        }
+                        "deploy"
+                    }
                     Request::Rollback { .. } => "rollback",
                     Request::Pull { .. } => "pull",
                     Request::Lifecycle { .. } => "lifecycle",
@@ -368,9 +400,34 @@ pub async fn run(ctx: &Context, req: Request, out: Sender<String>) -> Result<()>
             service,
             version,
             local,
-        } => deploy::roll(ctx, &m, &service, Some(&version), false, local, &out).await,
+        }
+        | Request::Accessory {
+            service,
+            version,
+            local,
+            ..
+        } => {
+            deploy::roll(
+                ctx,
+                &m,
+                &service,
+                deploy::Rollout::Deploy {
+                    version: &version,
+                    local,
+                },
+                Some(&out),
+            )
+            .await
+        }
         Request::Rollback { service, version } => {
-            deploy::roll(ctx, &m, &service, version.as_deref(), true, false, &out).await
+            deploy::roll(
+                ctx,
+                &m,
+                &service,
+                deploy::Rollout::Rollback(version.as_deref()),
+                Some(&out),
+            )
+            .await
         }
         Request::Pull { service, version } => {
             build::pull(ctx, &m, m.workload(&service)?, &version, false)

@@ -2,7 +2,7 @@
 
 [Docs](README.md) · [Manifest fields](manifest.md) · [Host enrollment](hosts.md) · [Deployments](deployments.md)
 
-Editing `basedef.yml` doesn't change a running application. Three different things can disagree: the files on your workstation, the configuration approved by each agent, and the settings baked into each **running container**. Choose the command that changes the right one.
+Editing `basedef/basedef.yml` doesn't change a running application. Three different things can disagree: the files on your workstation, the configuration approved by each agent, and the settings baked into each **running container**. Choose the command that changes the right one.
 
 | Command | Reads | Writes |
 | --- | --- | --- |
@@ -24,8 +24,8 @@ basedef init
 The default starter defines a `demo` Base, one `dev` Host with `address: local` and an `api` Service on container port 3000. Its repository is an example, not an image you can pull. The health path is `/health`. Change it to a reachable endpoint for your application. Receiving private traffic and public ingress are separate opt-ins.
 
 ```text
-basedef.yml
-.basedef/
+basedef/
+  basedef.yml
   secrets
   hooks/
     pre-build.sample
@@ -35,11 +35,11 @@ basedef.yml
 .dockerignore
 ```
 
-The secrets template is created with owner-only access. Hook samples are inactive. `init` adds ignore rules for `.env`, `.env.*`, `.basedef/secrets*`, `*.token` and `*.key` without deleting existing rules. It won't remove a previously committed secret from Git or protect a different Docker build context. Inspect nested contexts and any custom `secrets.env_file` separately.
+The secrets template is created with owner-only access. Hook samples are inactive. `init` adds ignore rules for `.env`, `.env.*`, `basedef/secrets*`, `*.token` and `*.key` without deleting existing rules. It won't remove a previously committed secret from Git or protect a different Docker build context. Inspect nested contexts and any custom `secrets.env_file` separately.
 
-To put the Manifest under `config/`, start instead with `basedef -c config/app.yml init`. Missing parents are created. The other files stay in the current project root. Keep using `-c config/app.yml` for later commands. An existing Manifest is never replaced; a `File exists` error is a reason to inspect it, not to delete it.
+To put the Manifest under `config/`, start instead with `basedef -c config/app.yml init`. Missing parents are created. Hooks, secrets and public pins stay under `basedef/`. Run commands from the project root. Keep using `-c config/app.yml` for later commands. An existing Manifest is never replaced; a `File exists` error is a reason to inspect it, not to delete it.
 
-Commit the reviewed YAML, non-secret hooks, ignore rules and public enrollment pins. Do not commit `.basedef/secrets*`, an agent state directory or the controller's private key. See [activating a hook](hooks.md) and [configuration overlays](destinations.md).
+Commit the reviewed YAML, non-secret hooks, ignore rules and public enrollment pins. Do not commit `basedef/secrets*`, an agent state directory or the controller's private key. See [activating a hook](hooks.md) and [configuration overlays](destinations.md).
 
 ## Inspect without making a connection
 
@@ -62,7 +62,7 @@ Use `basedef setup api` only when you've already prepared Docker, reviewed all p
 1. Resolves the destination, targets and required operator dotenv values. Missing required dotenv keys fail before enrollment.
 2. Creates or starts the selected agents through Docker and records public pins. Pass initial agent environment names as repeated `--env NAME`, never values. Existing agents require an explicitly authorized replacement to change that environment.
 3. Applies the Manifest to the selected Hosts. A filter selects recipients; each recipient receives the **whole** Manifest and its own dotenv snapshot.
-4. Boots matching accessories from their prebuilt references, even when `api` alone was named. The Service's `--version` isn't an accessory version. Accessories can go offline during replacement.
+4. Boots matching accessories **without a Release** from their prebuilt references, even when `api` alone was named. The Service's `--version` isn't an accessory version. An existing accessory is left alone, even when stopped or degraded.
 5. Builds, pushes and rolls out `api` unless a prebuilt path was selected. `-P` skips building and pushing; `--local-image` also skips pulling and applies to the accessory step too.
 
 If you omit `api`, Services run in name order. This is not dependency resolution. A failure in step 5 doesn't undo steps 2–4. For an API that depends on inference, a first-time vault pairing or different keys per Host, use [staged enrollment](getting-started.md#staged-enrollment-for-multiple-hosts) instead.
@@ -75,7 +75,7 @@ Suppose you're changing only the API's `LOG_LEVEL`. Add this under `services.api
 LOG_LEVEL: info
 ```
 
-For the adapted project, run from the directory with its own `basedef.yml`. First record the current Release and decide whether its image is still available under an immutable tag.
+For the adapted project, run from the project root. First record the current Release and decide whether its image is still available under an immutable tag.
 
 ```sh
 basedef --host edge service releases api

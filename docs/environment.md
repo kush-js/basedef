@@ -81,7 +81,7 @@ secret: [METRICS_KEY:API_METRICS_KEY, SESSION_KEY]
 
 ## Apply and check in stages
 
-1. Prepare only the required keys in the operator's private `.basedef/secrets` and protect them from Git, Docker builds and terminal logs. Have the agent-local signing file ready after enrollment. For a destination, supply the destination-specific files instead.
+1. Prepare only the required keys in the operator's private `basedef/secrets` and protect them from Git, Docker builds and terminal logs. Have the agent-local signing file ready after enrollment. For a destination, supply the destination-specific files instead.
 2. On enrolled Hosts with their verified pins, review and apply the Manifest. Check one Host's references at a time if you need to isolate a failure.
 
 ```sh

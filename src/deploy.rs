@@ -27,6 +27,9 @@ pub struct Release {
 pub struct History {
     pub releases: Vec<Release>, // current first; stopped containers pin the rollback images
     pub stopped: bool,
+    // Never automatically undo a rollback by returning to the failed image.
+    #[serde(default)]
+    pub rolled_back: bool,
 }
 fn path(ctx: &Context, name: &str) -> PathBuf {
     ctx.root.join("releases").join(format!("{name}.json"))
@@ -186,23 +189,35 @@ fn address(v: &Value, network: &str, port: u16) -> Option<String> {
     (!ip.is_empty()).then(|| format!("{ip}:{port}"))
 }
 
-async fn healthy(ctx: &Context, svc: &Service, id: &str) -> Result<(bool, Option<String>)> {
+enum Readiness {
+    Ready(Option<String>),
+    Unhealthy,
+    Starting,
+    Inactive,
+}
+
+async fn healthy(ctx: &Context, svc: &Service, id: &str) -> Result<Readiness> {
     let Some(v) = ctx.docker.inspect(id).await? else {
-        return Ok((false, None));
+        return Ok(Readiness::Inactive);
     };
-    if v["State"]["Running"] != true
-        || v["State"]["Restarting"] == true
-        || v["State"]["Health"]["Status"]
-            .as_str()
-            .is_some_and(|s| s != "healthy")
-    {
-        return Ok((false, None));
+    let state = &v["State"];
+    if state["Restarting"] == true {
+        return Ok(Readiness::Starting);
+    }
+    if state["Running"] != true || state["Paused"] == true {
+        return Ok(Readiness::Inactive);
+    }
+    match state["Health"]["Status"].as_str() {
+        Some("starting") => return Ok(Readiness::Starting),
+        Some("unhealthy") => return Ok(Readiness::Unhealthy),
+        Some("healthy") | None => {}
+        _ => return Ok(Readiness::Inactive),
     }
     let Some(port) = svc.port else {
-        return Ok((true, None));
+        return Ok(Readiness::Ready(None));
     };
     let Some(addr) = address(&v, &ctx.network, port) else {
-        return Ok((false, None));
+        return Ok(Readiness::Unhealthy);
     };
     let ok = if let Some(path) = svc.health.as_ref().and_then(|h| h.path.as_ref()) {
         ctx.http
@@ -216,33 +231,44 @@ async fn healthy(ctx: &Context, svc: &Service, id: &str) -> Result<(bool, Option
             Ok(Ok(_))
         )
     };
-    Ok((ok, Some(addr)))
+    Ok(if ok {
+        Readiness::Ready(Some(addr))
+    } else {
+        Readiness::Unhealthy
+    })
 }
 
-pub(crate) async fn probe(
-    ctx: &Context,
-    svc: &Service,
-    release: &Release,
-) -> Result<(usize, Vec<String>)> {
-    let mut targets = Vec::new();
-    let mut ready = 0;
+#[derive(Default)]
+pub(crate) struct Probe {
+    pub ready: usize,
+    targets: Vec<String>,
+    unhealthy: Vec<String>,
+    starting: Vec<String>,
+}
+
+pub(crate) async fn probe(ctx: &Context, svc: &Service, release: &Release) -> Result<Probe> {
+    let mut result = Probe::default();
     for id in &release.containers {
-        let (ok, addr) = healthy(ctx, svc, id).await?;
-        if ok {
-            ready += 1;
-            targets.extend(addr);
+        match healthy(ctx, svc, id).await? {
+            Readiness::Ready(addr) => {
+                result.ready += 1;
+                result.targets.extend(addr);
+            }
+            Readiness::Unhealthy => result.unhealthy.push(id.clone()),
+            Readiness::Starting => result.starting.push(id.clone()),
+            Readiness::Inactive => {}
         }
     }
-    Ok((ready, targets))
+    Ok(result)
 }
 
 async fn wait_ready(ctx: &Context, svc: &Service, release: &Release) -> Result<Vec<String>> {
     let health = svc.health.clone().unwrap_or_default();
     timeout(Duration::from_secs(health.timeout), async {
         loop {
-            let (ready, targets) = probe(ctx, svc, release).await?;
-            if ready == release.containers.len() {
-                return Ok(targets);
+            let result = probe(ctx, svc, release).await?;
+            if result.ready == release.containers.len() {
+                return Ok(result.targets);
             }
             sleep(Duration::from_secs(health.interval)).await;
         }
@@ -256,23 +282,38 @@ async fn wait_ready(ctx: &Context, svc: &Service, release: &Release) -> Result<V
     })?
 }
 
-pub async fn refresh(ctx: &Context, m: &Manifest) -> Result<bool> {
+#[derive(Default)]
+pub(crate) struct Refresh {
+    pub changed: bool,
+    pub unhealthy: BTreeMap<String, Vec<String>>,
+    pub starting: Vec<String>,
+}
+
+pub(crate) async fn refresh(ctx: &Context, m: &Manifest) -> Result<Refresh> {
     ctx.wire.access.refresh().await?;
     let mut current = BTreeMap::new();
+    let mut report = Refresh::default();
     for (name, svc) in m.workloads().filter(|(_, s)| s.hosts.contains(&ctx.host)) {
         let h = history(ctx, name)?;
         if !h.stopped
             && let Some(active) = h.releases.first()
         {
-            current.insert(name.clone(), probe(ctx, svc, active).await?.1);
+            let result = probe(ctx, svc, active).await?;
+            if m.services.contains_key(name) {
+                if !result.unhealthy.is_empty() {
+                    report.unhealthy.insert(name.clone(), result.unhealthy);
+                }
+                report.starting.extend(result.starting);
+            }
+            current.insert(name.clone(), result.targets);
         }
     }
     let mut live = ctx.live.write().await;
-    let changed = *live != current;
-    if changed {
+    report.changed = *live != current;
+    if report.changed {
         *live = current;
     }
-    Ok(changed)
+    Ok(report)
 }
 
 async fn route(
@@ -308,14 +349,25 @@ async fn stop(ctx: &Context, m: &Manifest, release: &Release) -> Result<()> {
     ctx.wire.access.refresh().await
 }
 
-pub async fn roll(
+pub(crate) enum Rollout<'a> {
+    Deploy { version: &'a str, local: bool },
+    Rollback(Option<&'a str>),
+}
+
+async fn progress(out: Option<&Sender<String>>, message: String) {
+    if let Some(out) = out {
+        let _ = out.send(message).await;
+    } else {
+        eprintln!("health recovery: {message}");
+    }
+}
+
+pub(crate) async fn roll(
     ctx: &Context,
     m: &Manifest,
     name: &str,
-    version: Option<&str>,
-    rollback: bool,
-    local: bool,
-    out: &Sender<String>,
+    action: Rollout<'_>,
+    out: Option<&Sender<String>>,
 ) -> Result<()> {
     let svc = m.workload(name)?;
     ensure!(
@@ -325,27 +377,32 @@ pub async fn roll(
     );
     let mut h = history(ctx, name)?;
     let accessory = m.accessories.contains_key(name);
-    let (version, image) = if rollback {
-        let old = h
-            .releases
-            .iter()
-            .skip(1)
-            .find(|r| version.is_none_or(|v| r.version == v))
-            .context("no matching retained Release")?;
-        (old.version.clone(), old.image.clone())
-    } else {
-        let version = version.context("expected a Release")?;
-        let _ = out
-            .send(format!(
-                "{name}: {} {}",
-                if local { "using" } else { "pulling" },
-                build::artifact(svc, version)?
-            ))
+    h.rolled_back = matches!(action, Rollout::Rollback(_));
+    let (version, image) = match action {
+        Rollout::Rollback(version) => {
+            let old = h
+                .releases
+                .iter()
+                .skip(1)
+                .find(|r| version.is_none_or(|v| r.version == v))
+                .context("no matching retained Release")?;
+            (old.version.clone(), old.image.clone())
+        }
+        Rollout::Deploy { version, local } => {
+            progress(
+                out,
+                format!(
+                    "{name}: {} {}",
+                    if local { "using" } else { "pulling" },
+                    build::artifact(svc, version)?
+                ),
+            )
             .await;
-        (
-            version.into(),
-            build::pull(ctx, m, svc, version, local).await?,
-        )
+            (
+                version.into(),
+                build::pull(ctx, m, svc, version, local).await?,
+            )
+        }
     };
     if accessory
         && !h.stopped
@@ -361,9 +418,7 @@ pub async fn roll(
     };
     let result = async {
         create(ctx, m, name, svc, &mut next).await?;
-        let _ = out
-            .send(format!("{name}: checking {} replica(s)", svc.replicas))
-            .await;
+        progress(out, format!("{name}: checking {} replica(s)", svc.replicas)).await;
         let targets = wait_ready(ctx, svc, &next).await?;
         h.releases.insert(0, next.clone());
         h.stopped = false;
@@ -385,9 +440,7 @@ pub async fn roll(
         }
         return Err(err.context(format!("{name} candidate rejected")));
     }
-    let _ = out
-        .send(format!("{name}: serving Release {}", next.version))
-        .await;
+    progress(out, format!("{name}: serving Release {}", next.version)).await;
     if !accessory && let Some(old) = h.releases.get(1) {
         sleep(Duration::from_secs(m.boot.drain)).await;
         stop(ctx, m, old).await?;
@@ -474,12 +527,12 @@ mod tests {
             "api",
             &History {
                 releases: vec![release],
-                stopped: false,
+                ..History::default()
             },
         )?;
         let (tx, _rx) = tokio::sync::mpsc::channel(1);
         for tag in [None, Some("current"), Some("pruned")] {
-            let err = roll(&ctx, &m, "api", tag, true, false, &tx)
+            let err = roll(&ctx, &m, "api", Rollout::Rollback(tag), Some(&tx))
                 .await
                 .unwrap_err();
             assert!(err.to_string().contains("no matching retained Release"));

@@ -20,7 +20,7 @@ docker ps -a --filter label=basedef.base=fieldbook
 
 ## Create the project
 
-Start in a new directory. Keep the build context in `web/` so the operator's `.basedef/` directory is never sent to the builder.
+Start in a new directory. Keep the build context in `web/` so the operator's `basedef/` directory is never sent to the builder.
 
 ```sh
 mkdir fieldbook
@@ -38,7 +38,7 @@ FROM nginx:alpine
 COPY public/ /usr/share/nginx/html/
 ```
 
-Replace the **newly generated** `basedef.yml` with this Manifest. The starter's hook samples stay inactive. There are no secrets to set.
+Replace the **newly generated** `basedef/basedef.yml` with this Manifest. The starter's hook samples stay inactive. There are no secrets to set.
 
 ```yaml
 base: fieldbook
@@ -145,6 +145,6 @@ docker volume rm bd-fieldbook-state
 docker image rm basedef-agent:fieldbook fieldbook/web:one fieldbook/web:two fieldbook/web:broken
 ```
 
-Remove only tags you actually created. Retire the lab's `.basedef/fieldbook.pins.yml` with its project directory; keep your operator's private controller key. Never use a global prune for this.
+Remove only tags you actually created. Retire the lab's `basedef/fieldbook.pins.yml` with its project directory; keep your operator's private controller key. Never use a global prune for this.
 
 Next: [connect three machines](multi-host.md) or [build once and deploy through a registry](builders.md).

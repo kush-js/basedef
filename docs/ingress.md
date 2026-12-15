@@ -88,7 +88,7 @@ ingress:
 
 Create a remotely managed tunnel in Cloudflare and set the public hostname's origin to **`http://127.0.0.1:8080`**, preserving the original Host. Put the connector token in the chosen secret source. Do not include `tls`. The connector joins the selected proxy's network namespace, so this loopback address is between containers, not the Host's loopback. The proxy still balances and checks the upstreams.
 
-Use the **Tunnel connector token**, not a DNS API token. For the [production overlay](examples.md#add-a-production-destination), put `TUNNEL_TOKEN` in `.basedef/secrets.prod` and use `-d prod` throughout. Allow [outbound TCP and UDP 7844](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/configure-tunnels/tunnel-with-firewall/). Redirect HTTP visitors to HTTPS at the edge. Requests forwarded as HTTP are rejected with 403.
+Use the **Tunnel connector token**, not a DNS API token. For the [production overlay](examples.md#add-a-production-destination), put `TUNNEL_TOKEN` in `basedef/secrets.prod` and use `-d prod` throughout. Allow [outbound TCP and UDP 7844](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/configure-tunnels/tunnel-with-firewall/). Redirect HTTP visitors to HTTPS at the edge. Requests forwarded as HTTP are rejected with 403.
 
 Don't point `cloudflared` at a `proxied: true` origin on port 443. The connection comes from the connector, not from a Cloudflare edge address, so the origin rejects it. A healthy connector alone doesn't prove the application route works.
 

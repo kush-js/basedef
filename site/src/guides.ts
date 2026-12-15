@@ -5,13 +5,14 @@ export const groups = [
     ['multi-host', 'Three-Host lab'], ['examples', 'Examples'], ['kamal', 'Moving from Kamal'],
   ] },
   { title: 'Configuration', pages: [
-    ['project', 'Init, setup & apply'], ['manifest', 'Manifest reference'], ['hosts', 'Hosts, Sites & SSH'],
+    ['project-layout', 'Project layout'], ['project', 'Init, setup & apply'],
+    ['manifest', 'Manifest reference'], ['hosts', 'Hosts, Sites & SSH'],
     ['destinations', 'Destinations & aliases'], ['services', 'Services & workers'],
     ['accessories', 'Accessories'], ['environment', 'Environment & files'],
   ] },
   { title: 'Deploy', pages: [
     ['deployments', 'Deploys & rollback'], ['builders', 'Builders'], ['registry', 'Registry access'],
-    ['hooks', 'Hooks'], ['rollout', 'Health & rollouts'],
+    ['hooks', 'Hooks'], ['rollout', 'Rolling Deploys'], ['health', 'Health & recovery'],
   ] },
   { title: 'Private network', pages: [
     ['networking', 'Wire & Callsigns'], ['iroh', 'iroh'], ['wireguard', 'WireGuard'],

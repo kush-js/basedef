@@ -2,7 +2,7 @@
 
 [Docs](README.md) · [CLI](commands.md) · [Operations](operations.md) · [Access and CI](control-and-ci.md) · [Troubleshooting](troubleshooting.md)
 
-The API is timing out. Did a replica fail, did inference stop responding, or did the request never reach the application? Start with the Host and Release, then compare a short window of logs at each hop. These commands assume the [example Manifest](examples/basedef.yml) has been adapted and installed as `basedef.yml`.
+The API is timing out. Did a replica fail, did inference stop responding, or did the request never reach the application? Start with the Host and Release, then compare a short window of logs at each hop. These commands assume the [example Manifest](examples/basedef.yml) has been adapted and installed as `basedef/basedef.yml`.
 
 ## Find the current Release
 

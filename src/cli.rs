@@ -18,8 +18,10 @@ use tokio::process::Command as Process;
     about = "Deploy Services to Linux Hosts using plain Docker"
 )]
 struct Cli {
-    #[arg(short = 'c', long, global = true, default_value = "basedef.yml")]
+    /// Read this Manifest directly, relative to the project root unless absolute.
+    #[arg(short = 'c', long, global = true, default_value = crate::init::DEFAULT_MANIFEST)]
     manifest: PathBuf,
+    /// Merge a sibling destination overlay and select its dotenv file.
     #[arg(short = 'd', long, global = true)]
     destination: Option<String>,
     #[arg(long, global = true, value_delimiter = ',')]
@@ -251,8 +253,8 @@ services:
     hosts: [dev]
     port: 3000
     # callsign: api  # Opt into receiving private TCP traffic at api.wire:3000
-    health: {path: /health, timeout: 30}
-    # Optional: read only these names from .basedef/secrets (or secrets.env_file).
+    health: {path: /health, timeout: 60, on_failure: restart}
+    # Optional: read only these names from basedef/secrets (or secrets.env_file).
     # env:
     #   secret: [DATABASE_URL, API_KEY]
 # Add ingress when this name points to your Host:
@@ -283,10 +285,12 @@ enum Flow {
     Pull,
     Dev,
     Accessory,
+    SetupAccessory,
 }
 
 async fn deliver(m: &Manifest, hosts: &[String], opts: &Deploy, flow: Flow) -> Result<()> {
-    let services = if flow == Flow::Accessory {
+    let accessory = matches!(flow, Flow::Accessory | Flow::SetupAccessory);
+    let services = if accessory {
         &m.accessories
     } else {
         &m.services
@@ -297,7 +301,7 @@ async fn deliver(m: &Manifest, hosts: &[String], opts: &Deploy, flow: Flow) -> R
             "unknown Service or accessory {name}"
         );
     }
-    let skip = opts.skip_push || opts.local_image || matches!(flow, Flow::Pull | Flow::Accessory);
+    let skip = opts.skip_push || opts.local_image || accessory || flow == Flow::Pull;
     ensure!(
         !skip || !matches!(flow, Flow::Push | Flow::Dev | Flow::Deliver),
         "build requires a buildable Artifact"
@@ -331,18 +335,23 @@ async fn deliver(m: &Manifest, hosts: &[String], opts: &Deploy, flow: Flow) -> R
                 )
                 .await?
             }
-            Flow::Deploy | Flow::Accessory => {
+            Flow::Deploy | Flow::Accessory | Flow::SetupAccessory => {
                 build::hook("pre-deploy", &m.base, name, &version).await?;
-                host::batch(
-                    m,
-                    &target,
+                let request = if accessory {
+                    Request::Accessory {
+                        service: name.clone(),
+                        version: version.clone(),
+                        local: opts.local_image,
+                        replace: flow == Flow::Accessory,
+                    }
+                } else {
                     Request::Deploy {
                         service: name.clone(),
                         version: version.clone(),
                         local: opts.local_image,
-                    },
-                )
-                .await?;
+                    }
+                };
+                host::batch(m, &target, request).await?;
                 build::hook("post-deploy", &m.base, name, &version).await?;
             }
         }
@@ -486,7 +495,7 @@ pub async fn run() -> Result<()> {
         Command::Init => {
             crate::init::init(&cli.manifest, STARTER)?;
             println!(
-                "Created {}. Review .basedef/secrets, .basedef/hooks and the ignore rules.",
+                "Created {}. Review basedef/secrets, basedef/hooks and the ignore rules.",
                 cli.manifest.display()
             );
             return Ok(());
@@ -565,7 +574,7 @@ pub async fn run() -> Result<()> {
                     local_image: deploy.local_image,
                     no_cache: false,
                 };
-                deliver(&m, &hosts, &opt, Flow::Accessory).await?;
+                deliver(&m, &hosts, &opt, Flow::SetupAccessory).await?;
             }
             if m.services.is_empty() {
                 return Ok(());

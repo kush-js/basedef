@@ -4,7 +4,7 @@
 
 How do you prove `api.example.org` reaches the right Host, serves the right certificate **and** returns the API's response? Check these separately. A ready Release can sit behind an expired certificate, and a proxy with a valid certificate can have no healthy backends.
 
-Start with an adapted [example Manifest](examples/basedef.yml) saved as `basedef.yml`, without the production overlay. [Deploy privately](getting-started.md#staged-enrollment-for-multiple-hosts) first. The examples assume `api` on `edge` serves HTTP on container port `3000` and returns `200` at `/health`. Substitute your own names, addresses and email.
+Start with an adapted [example Manifest](examples/basedef.yml) saved as `basedef/basedef.yml`, without the production overlay. [Deploy privately](getting-started.md#staged-enrollment-for-multiple-hosts) first. The examples assume `api` on `edge` serves HTTP on container port `3000` and returns `200` at `/health`. Substitute your own names, addresses and email.
 
 ## Get a certificate on one public Host
 

@@ -24,7 +24,7 @@ cd wirelab
 basedef init
 ```
 
-Replace only the generated `basedef.yml` with this file. Change all three `address` values to your trusted SSH destinations. Confirm the Base name `wirelab` isn't already in use.
+Replace only the generated `basedef/basedef.yml` with this file. Change all three `address` values to your trusted SSH destinations. Confirm the Base name `wirelab` isn't already in use.
 
 [Download three-host.yml](examples/three-host.yml)
 
@@ -33,13 +33,13 @@ The lab uses public images at pinned **tags**, not immutable digests. `cmd` is a
 Generate a **new** password for this exercise only, once. The command appends to the private template without printing the value. Use hexadecimal characters because the value goes into a Redis configuration line.
 
 ```sh
-(umask 077; printf 'LAB_REDIS_PASSWORD=' >> .basedef/secrets && openssl rand -hex 32 >> .basedef/secrets)
+(umask 077; printf 'LAB_REDIS_PASSWORD=' >> basedef/secrets && openssl rand -hex 32 >> basedef/secrets)
 basedef manifest check
 basedef callsign inference --wire compute
 basedef --host data callsign redis --wire state
 ```
 
-The addresses should be `model.compute.wire:80` and `cache.data.state.wire:6379`. The commands so far haven't contacted any Hosts. Check that `.basedef/secrets` is ignored by Git and Docker. Only `api` and `redis` request this value.
+The addresses should be `model.compute.wire:80` and `cache.data.state.wire:6379`. The commands so far haven't contacted any Hosts. Check that `basedef/secrets` is ignored by Git and Docker. Only `api` and `redis` request this value.
 
 ## Enroll and apply
 
@@ -49,7 +49,7 @@ For already working Engines:
 basedef host bootstrap
 ```
 
-If the Hosts need Docker installed, use `basedef host setup --yes` **instead**, after reviewing the [privilege requirements](hosts.md). Verify the public `endpoint` and `wire` keys for each Host in `.basedef/wirelab.pins.yml`. Enroll all three before continuing. A local `manifest check` alone cannot establish peer trust.
+If the Hosts need Docker installed, use `basedef host setup --yes` **instead**, after reviewing the [privilege requirements](hosts.md). Verify the public `endpoint` and `wire` keys for each Host in `basedef/wirelab.pins.yml`. Enroll all three before continuing. A local `manifest check` alone cannot establish peer trust.
 
 ```sh
 basedef manifest apply

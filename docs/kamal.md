@@ -16,14 +16,14 @@ Start on isolated Hosts or a separate staging environment. Keeping the same Dock
 
 | Kamal input | basedef equivalent or decision |
 | --- | --- |
-| `config/deploy.yml` | `basedef.yml` at the project root, or use `-c`. No ERB evaluation. |
+| `config/deploy.yml` | `basedef/basedef.yml`, or use `--manifest PATH`. No ERB evaluation. |
 | `service`, `image` | Name the environment with `base`. Define one or more `services` with an `artifact` each. Include the registry host in the repository path. |
 | `servers` and roles | Give each machine a key under `hosts`. Each workload lists those keys in `hosts: [...]`. There is no implicit primary or web role. |
 | Role `cmd` and options | Use a separate Service and an argument list. `cmd` overrides image `Cmd`, not `Entrypoint`. Set supported fields such as `cpus`, `memory` in bytes, `volumes` and `logging` explicitly. |
 | Role tags | Tags filter Hosts with `--tag`; they don't supply environment overrides. Split a Service if containers need different runtime settings. |
 | `registry` and `builder` | [Registry](registry.md) credentials and a per-Service [Buildx configuration](builders.md). Check push and pull access independently. |
 | `accessories` | Separately managed [accessories](accessories.md) using prebuilt images. Supply explicit placements and mounts. No data migration is implied. |
-| `.kamal/secrets` | [Reference-based secrets](secrets.md). `.basedef/secrets` is a dotenv file, not a shell script. Remove command substitutions and provision their results securely. |
+| `.kamal/secrets` | [Reference-based secrets](secrets.md). `basedef/secrets` is a dotenv file, not a shell script. Remove command substitutions and provision their results securely. |
 | `proxy`, SSL and public hosts | Optional `ingress` maps hostnames to **Service keys**. Choose Caddy or HAProxy. An application `port` alone never publishes a Host port. |
 | App-to-accessory hostname | Assign a Callsign, port and shared Wire. Change clients to use the resulting `.wire` name. |
 | `retain_containers` and boot timing | `boot.retain` includes the current Release. Compare [readiness, drain and stop timing](rollout.md) rather than copying numbers blindly. |
@@ -71,7 +71,7 @@ services:
     cmd: [bin/jobs]
 ```
 
-The worker may call `shop.wire:3000` but has no inbound Wire name. Both Services point to the same repository; build once, then release the **same tag** twice. Provision staging-only credentials in `.basedef/secrets`, not the production database URL. For a private repository add a scoped [pull identity](registry.md) first.
+The worker may call `shop.wire:3000` but has no inbound Wire name. Both Services point to the same repository; build once, then release the **same tag** twice. Provision staging-only credentials in `basedef/secrets`, not the production database URL. For a private repository add a scoped [pull identity](registry.md) first.
 
 ## First deployment without switching public traffic
 
@@ -103,7 +103,7 @@ A worker can be running without consuming jobs. Verify queue progress with an ap
 
 | Familiar action | basedef command and difference |
 | --- | --- |
-| `kamal setup` | Separate `basedef host setup --yes` for Docker provisioning from `basedef setup web`. The latter bootstraps, applies and boots **all matching accessories** before the selected Service. |
+| `kamal setup` | Separate `basedef host setup --yes` for Docker provisioning from `basedef setup web`. The latter bootstraps, applies and boots **only missing accessories on matching Hosts** before the selected Service. |
 | `kamal deploy` | `basedef deploy web` builds, pushes, pulls and deploys. It **does not apply** changed runtime configuration. |
 | `kamal deploy -P` | `basedef deploy web -P --version v42` still pulls. `--local-image` skips that too and requires admin. |
 | `kamal app logs` | `basedef logs web -f -n 50`. `app` is also an alias for `service`. |

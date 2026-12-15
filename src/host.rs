@@ -31,7 +31,7 @@ struct Pins {
     wire: String,
 }
 fn pins_path(m: &Manifest) -> PathBuf {
-    Path::new(".basedef").join(format!("{}.pins.yml", m.base))
+    Path::new(crate::init::PROJECT_DIR).join(format!("{}.pins.yml", m.base))
 }
 fn load_pins(m: &Manifest) -> Result<BTreeMap<String, Pins>> {
     let path = pins_path(m);
@@ -483,7 +483,10 @@ pub(crate) async fn apply(
 pub async fn batch(m: &Manifest, hosts: &[String], req: Request) -> Result<()> {
     let rolling = matches!(
         req,
-        Request::Deploy { .. } | Request::Rollback { .. } | Request::Lifecycle { .. }
+        Request::Deploy { .. }
+            | Request::Accessory { .. }
+            | Request::Rollback { .. }
+            | Request::Lifecycle { .. }
     );
     batches(m, hosts, rolling, |name| call(m, name, &req)).await
 }

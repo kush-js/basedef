@@ -4,7 +4,7 @@
 
 How can `api` get its session key without putting it on the build or Deploy runner? Give the **agent on `edge`** access to a dedicated vault. Deadbolt keeps a synchronized copy there. With 1Password Connect the agent makes HTTPS requests to a server you operate. Neither adapter needs a vault login in the Service.
 
-Choose one of the following setups. Both use the [example Manifest](examples/basedef.yml) adapted as `basedef.yml`, with Docker ready on all three Hosts. Keep `services.api.env.clear` and replace `services.api.env.secret` rather than adding a second `secret` key. Leave `inference` and `redis` alone. Run enrollment and Apply from a trusted administrator's workstation.
+Choose one of the following setups. Both use the [example Manifest](examples/basedef.yml) adapted as `basedef/basedef.yml`, with Docker ready on all three Hosts. Keep `services.api.env.clear` and replace `services.api.env.secret` rather than adding a second `secret` key. Leave `inference` and `redis` alone. Run enrollment and Apply from a trusted administrator's workstation.
 
 ## Create a Deadbolt item
 

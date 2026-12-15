@@ -6,7 +6,7 @@ How do you add a queue consumer without opening another port or restarting the A
 
 ## Add a worker to the API project
 
-Start with the [three-Host example](examples/basedef.yml) adapted to your project as `basedef.yml`. Keep `api` on `edge`, `inference` on `gpu` and `redis` on `data`. Add **this entry under `services`**, alongside `api`. This assumes your API image also contains a long-running `/app/bin/worker` that consumes the `reports` queue, accepts `REDIS_URL` and can run as UID 1000.
+Start with the [three-Host example](examples/basedef.yml) adapted to your project as `basedef/basedef.yml`. Keep `api` on `edge`, `inference` on `gpu` and `redis` on `data`. Add **this entry under `services`**, alongside `api`. This assumes your API image also contains a long-running `/app/bin/worker` that consumes the `reports` queue, accepts `REDIS_URL` and can run as UID 1000.
 
 ```yaml
 worker:
@@ -54,7 +54,7 @@ The agent checks each container is running, not restarting and, if Docker report
 
 With a port, the agent also connects to the container's Base-network IP. Without `health.path` it tries TCP with a two-second connect timeout. With a path it sends a plain HTTP GET, allows three seconds and requires 2xx without following redirects. Serve the path without a public hostname, login or HTTPS redirect.
 
-Every candidate replica on that Host must pass in one round. The default budget is 30 seconds with a one-second interval between attempts; the example's API uses 60 and 2. These timers govern readiness, not how often a new Release is created. The agent keeps probing current replicas and updates live targets when health changes.
+Every candidate replica on that Host must pass in one round. The default budget is 60 seconds with a one-second interval between attempts; the example's API uses 60 and 2. After cutover, [health recovery](health.md) uses the same timeout for sustained failures. The default action restarts only the affected Service replica.
 
 ## Size replicas and storage for overlap
 

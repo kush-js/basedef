@@ -1,5 +1,7 @@
 //! A trusted Host agent owns Docker state. Only typed operations cross control RPC.
 
+mod recovery;
+
 use crate::{control, deploy, docker::Docker, ingress, manifest::Manifest, rpc, secrets, wire};
 use anyhow::{Context as _, Result, ensure};
 use serde::{Deserialize, Serialize};
@@ -137,9 +139,9 @@ impl Context {
         Ok(())
     }
 
-    async fn configure(&self, m: &Manifest) -> Result<()> {
+    async fn configure(&self, m: &Manifest) -> Result<deploy::Refresh> {
         secrets::reconcile(self, m).await?;
-        deploy::refresh(self, m).await?;
+        let report = deploy::refresh(self, m).await?;
         wire::reconcile(self, m).await?;
         self.wire
             .access
@@ -161,7 +163,7 @@ impl Context {
         {
             ingress::reconcile(self, m).await?;
         }
-        Ok(())
+        Ok(report)
     }
     pub async fn apply(&self, m: &Manifest) -> Result<()> {
         m.validate()?;
@@ -184,10 +186,13 @@ impl Context {
         };
         if let Some(old) = &prior {
             for (name, _) in old.workloads() {
-                if m.workload(name).is_err() || !m.workload(name)?.hosts.contains(&self.host) {
+                if m.workload(name).is_err()
+                    || !m.workload(name)?.hosts.contains(&self.host)
+                    || old.accessories.contains_key(name) != m.accessories.contains_key(name)
+                {
                     ensure!(
                         deploy::history(self, name)?.releases.is_empty(),
-                        "remove {name} from this Host before changing its placement"
+                        "remove {name} from this Host before changing its placement or workload kind"
                     );
                 }
             }
@@ -223,33 +228,55 @@ impl Context {
     }
 }
 
-async fn reconcile(ctx: &Context, refresh_at: Instant) -> Instant {
-    let _lock = ctx.gate.lock().await;
-    if !ctx.root.join("manifest.json").exists() {
-        return refresh_at;
-    }
-    let result = async {
-        let m = ctx.manifest()?;
-        if Instant::now() >= refresh_at {
-            ctx.configure(&m).await?;
-            return Ok::<_, anyhow::Error>(Instant::now() + Duration::from_secs(3600));
-        }
-        if deploy::refresh(ctx, &m).await? {
-            ingress::reconcile(ctx, &m).await?;
-        }
-        Ok(refresh_at)
-    }
-    .await;
-    result.unwrap_or_else(|err| {
-        eprintln!("Host reconciliation failed: {err:#}");
-        Instant::now() + Duration::from_secs(300)
-    })
+struct Supervisor {
+    monitor: recovery::Monitor,
+    refresh_at: Instant,
+    interval: Duration,
 }
 
-async fn supervise(ctx: Context, mut refresh_at: Instant) {
-    loop {
-        sleep(Duration::from_secs(10)).await;
-        refresh_at = reconcile(&ctx, refresh_at).await;
+impl Supervisor {
+    async fn reconcile(&mut self, ctx: &Context) -> Result<()> {
+        let _lock = ctx.gate.lock().await;
+        if !ctx.root.join("manifest.json").try_exists()? {
+            return Ok(());
+        }
+        let m = ctx.manifest()?;
+        // Short readiness budgets also need timely live probes. Keep the normal
+        // ten-second cadence for longer budgets, independent of rollout polling.
+        let seconds = m
+            .services
+            .values()
+            .filter(|s| s.hosts.contains(&ctx.host))
+            .filter_map(|s| s.health.as_ref())
+            .map(|h| h.timeout)
+            .fold(10, u64::min);
+        self.interval = Duration::from_secs(seconds);
+        let report = if Instant::now() >= self.refresh_at {
+            let report = ctx.configure(&m).await?;
+            self.refresh_at = Instant::now() + Duration::from_secs(3600);
+            report
+        } else {
+            let report = deploy::refresh(ctx, &m).await?;
+            if report.changed {
+                ingress::reconcile(ctx, &m).await?;
+            }
+            report
+        };
+        self.monitor.recover(ctx, &m, report).await
+    }
+
+    async fn tick(&mut self, ctx: &Context) {
+        if let Err(err) = self.reconcile(ctx).await {
+            eprintln!("Host reconciliation failed: {err:#}");
+            self.refresh_at = Instant::now() + Duration::from_secs(300);
+        }
+    }
+
+    async fn run(mut self, ctx: Context) {
+        loop {
+            sleep(self.interval).await;
+            self.tick(&ctx).await;
+        }
     }
 }
 
@@ -332,8 +359,13 @@ pub async fn serve() -> Result<()> {
     fs::set_permissions(SOCKET, fs::Permissions::from_mode(0o600))?;
     // Queue local clients until previously deployed Callsigns have listeners again.
     // A configuration failure must still allow an operator to repair the Host.
-    let refresh_at = reconcile(&ctx, Instant::now()).await;
-    tokio::spawn(supervise(ctx.clone(), refresh_at));
+    let mut supervisor = Supervisor {
+        monitor: recovery::Monitor::default(),
+        refresh_at: Instant::now(),
+        interval: Duration::from_secs(1),
+    };
+    supervisor.tick(&ctx).await;
+    tokio::spawn(supervisor.run(ctx.clone()));
     let mut terminate = signal(SignalKind::terminate())?;
     let endpoint = control::bind(&ctx).await?;
     let remote = control::serve(ctx.clone(), &endpoint);

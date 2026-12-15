@@ -10,7 +10,7 @@ In the [example Manifest](examples/basedef.yml), `api` runs on `edge`. Put ingre
 
 For a dedicated proxy, keep `api` on `edge`, add a second placement on `api-2`, and run only ingress on `front-a`. This is a variation of the example, not the production overlay. `inference` stays on `gpu` and the `redis` accessory stays on `data` as `cache`.
 
-Start from an already enrolled, privately deployed example saved as `basedef.yml`. **Merge** these entries into the existing top-level maps. Replace only `services.api.hosts`, add `replicas`, and keep the Artifact, `callsign: api`, `port: 3000`, environment, builder and inherited `/health` check. Add the whole `ingress` block. Replace the sample addresses and public name.
+Start from an already enrolled, privately deployed example saved as `basedef/basedef.yml`. **Merge** these entries into the existing top-level maps. Replace only `services.api.hosts`, add `replicas`, and keep the Artifact, `callsign: api`, `port: 3000`, environment, builder and inherited `/health` check. Add the whole `ingress` block. Replace the sample addresses and public name.
 
 ```yaml
 hosts:
@@ -67,7 +67,7 @@ If you instead colocate the proxy on `edge` with the same API placements, it see
 
 Have `/health` return a quick unauthenticated `200` without redirecting, both by container address and for the public hostname. Bind the app to its container interface, not just loopback.
 
-- **Agent:** gates Deploy on every candidate replica. With a path it performs an HTTP GET to the container address and requires 2xx without following redirects. Without a path it probes TCP. Docker's own health check must also pass if present. `health.timeout` and `health.interval` control rollout readiness, not the proxy timers.
+- **Agent:** gates Deploy on every candidate replica. With a path it performs an HTTP GET to the container address and requires 2xx without following redirects. Without a path it probes TCP. Docker's own health check must also pass if present. `health.timeout` controls rollout readiness and [live recovery](health.md). `health.interval` controls rollout polling. Neither sets the proxy timers.
 - **Proxy:** with a path, both engines send HTTP checks with the public `Host` and `X-Forwarded-Proto: https`, including across each remote Wire path. Checks run every two seconds with a five-second timeout, two failures to mark down and one pass to recover. Caddy expects 2xx; HAProxy accepts 200–399, but a redirect still fails agent readiness. Without a path, HAProxy checks `/` and accepts 200–499; Caddy uses passive failure tracking (two failures in five seconds). A successful TCP connection to a local Wire listener alone cannot verify the far end.
 
 Test the **direct** listener with the real `front-a` IP before publishing DNS. The example query distinguishes your requests from periodic probes if the application logs the query string.

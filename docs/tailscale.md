@@ -30,11 +30,11 @@ basedef --host edge host bootstrap --env TS_AUTHKEY
 
 Pass only the variable **name**. For an existing agent, adding or changing an environment variable needs `--replace` and all other required `--env NAME` options again. If you use `dotenv://` instead, a single reference sends the **same** value to each selected Host that needs it. A single-use key cannot enroll three nodes that way.
 
-Review the saved public `endpoint` and `wire` pins for all Hosts. The first is for control; the second authenticates the peer with mutual TLS inside the tailnet. A tailnet IP, an ACL or a valid auth key cannot substitute for the Wire pin. Explicit pins in the merged Manifest override `.basedef/<base>.pins.yml`.
+Review the saved public `endpoint` and `wire` pins for all Hosts. The first is for control; the second authenticates the peer with mutual TLS inside the tailnet. A tailnet IP, an ACL or a valid auth key cannot substitute for the Wire pin. Explicit pins in the merged Manifest override `basedef/<base>.pins.yml`.
 
 ## Point userspace nodes at Headscale
 
-Use v0.2.1 agents and keys issued by your Headscale server. Use this **instead** of the preceding block; the variable name can stay the same, but its source must change.
+Use v0.2.1 or newer agents and keys issued by your Headscale server. Use this **instead** of the preceding block; the variable name can stay the same, but its source must change.
 
 ```yaml
 wire:
