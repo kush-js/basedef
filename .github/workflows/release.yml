@@ -3,6 +3,15 @@ name: Release basedef
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing unpublished release tag
+        type: string
+        required: true
+
+env:
+  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
 
 permissions:
   contents: read
@@ -22,12 +31,13 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
           persist-credentials: false
       - name: Check tag against Cargo.toml
         run: |
           version=$(cargo metadata --locked --no-deps --format-version 1 | jq -r '.packages[0].version')
-          if [[ "$GITHUB_REF_NAME" != "v$version" ]]; then
-            echo "Expected tag v$version, got $GITHUB_REF_NAME" >&2
+          if [[ "$RELEASE_TAG" != "v$version" ]]; then
+            echo "Expected tag v$version, got $RELEASE_TAG" >&2
             exit 1
           fi
       - name: Build a static Linux binary
@@ -40,18 +50,18 @@ jobs:
         run: |
           binary="target/$TARGET/release/basedef"
           file "$binary" | grep -E 'ELF 64-bit.*(statically linked|static-pie linked)'
-          out="$RUNNER_TEMP/releases/download/$GITHUB_REF_NAME"
+          out="$RUNNER_TEMP/releases/download/$RELEASE_TAG"
           mkdir -p "$out"
           asset="basedef-$TARGET.gz"
           gzip -n -9 -c "$binary" > "$out/$asset"
           (cd "$out" && sha256sum "$asset" > "$asset.sha256")
-          BASEDEF_VERSION="$GITHUB_REF_NAME" BASEDEF_INSTALL_DIR="$RUNNER_TEMP/bin" \
+          BASEDEF_VERSION="$RELEASE_TAG" BASEDEF_INSTALL_DIR="$RUNNER_TEMP/bin" \
             BASEDEF_DOWNLOAD_BASE="file://$RUNNER_TEMP/releases" sh install.sh
           cmp "$binary" "$RUNNER_TEMP/bin/basedef"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: basedef-${{ matrix.target }}
-          path: ${{ runner.temp }}/releases/download/${{ github.ref_name }}/
+          path: ${{ runner.temp }}/releases/download/${{ env.RELEASE_TAG }}/
           if-no-files-found: error
           compression-level: 0
           retention-days: 2
@@ -73,9 +83,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           sha256sum -c basedef-{x86_64,aarch64}-unknown-linux-musl.gz.sha256
-          printf '%s\n' "$GITHUB_REF_NAME" > VERSION
+          printf '%s\n' "$RELEASE_TAG" > VERSION
           flags=()
-          if [[ "$GITHUB_REF_NAME" == *-* ]]; then flags+=(--prerelease); fi
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
-            --verify-tag --generate-notes --title "basedef $GITHUB_REF_NAME" \
+          if [[ "$RELEASE_TAG" == *-* ]]; then flags+=(--prerelease); fi
+          gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --generate-notes --title "basedef $RELEASE_TAG" \
             "${flags[@]}" VERSION basedef-*.gz basedef-*.gz.sha256

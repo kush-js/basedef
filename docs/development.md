@@ -39,6 +39,8 @@ git push origin v0.2.0
 
 The [release workflow](../.github/workflows/release.yml) runs on `v*` tags. It rejects a tag that doesn't match Cargo, builds static Linux binaries on native x86-64 and ARM64 runners, and tests each archive with the installer. Only when both succeed does the publish job create a [GitHub Release](https://github.com/kush-js/basedef/releases) with the two `.gz` files, their `.sha256` checksums and a `VERSION` file. It uses the built-in GitHub token. Tags with a prerelease suffix such as `-rc.1` are marked as prereleases.
 
+If an existing tag has no workflow run and no release, use `gh workflow run release.yml --ref main -f tag=v0.2.0` with the actual tag. This still builds the tagged source, not the current branch. Don't move a published tag.
+
 Never commit built executables or publish them to Pages. The installer resolves GitHub's latest stable release once, then fetches both the checksum and archive from that tag. New CLI releases don't require a website deployment.
 
 ## Publish the website
