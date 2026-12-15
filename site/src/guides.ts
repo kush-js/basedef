@@ -1,19 +1,37 @@
 // Labels are navigation copy. The page contents and headings come from docs/*.md.
 export const groups = [
   { title: 'Start here', pages: [
-    ['README', 'Overview'], ['getting-started', 'Getting started'], ['examples', 'Examples'],
+    ['README', 'Overview'], ['getting-started', 'Getting started'], ['first-deploy', 'First Deploy'],
+    ['multi-host', 'Three-Host lab'], ['examples', 'Examples'], ['kamal', 'Moving from Kamal'],
+  ] },
+  { title: 'Configuration', pages: [
+    ['project', 'Init, setup & apply'], ['manifest', 'Manifest reference'], ['hosts', 'Hosts, Sites & SSH'],
+    ['destinations', 'Destinations & aliases'], ['services', 'Services & workers'],
+    ['accessories', 'Accessories'], ['environment', 'Environment & files'],
   ] },
   { title: 'Deploy', pages: [
-    ['manifest', 'Manifest'], ['deployments', 'Deploys & rollback'], ['secrets', 'Secrets'], ['control-and-ci', 'Access & CI'],
+    ['deployments', 'Deploys & rollback'], ['builders', 'Builders'], ['registry', 'Registry access'],
+    ['hooks', 'Hooks'], ['rollout', 'Health & rollouts'],
   ] },
-  { title: 'Connect', pages: [
-    ['networking', 'Private networking'], ['ingress', 'Ingress & TLS'], ['architecture', 'Architecture'],
+  { title: 'Private network', pages: [
+    ['networking', 'Wire & Callsigns'], ['iroh', 'iroh'], ['wireguard', 'WireGuard'],
+    ['tailscale', 'Tailscale & Headscale'],
   ] },
-  { title: 'Operate', pages: [
-    ['operations', 'Operations'], ['troubleshooting', 'Troubleshooting'], ['commands', 'CLI reference'],
+  { title: 'Public traffic', pages: [
+    ['ingress', 'Ingress & TLS'], ['certificates', 'Certificates'], ['cloudflare', 'Cloudflare'],
+    ['load-balancers', 'Load balancing'],
   ] },
-  { title: 'Contribute', pages: [
-    ['development', 'Development'], ['agent-skill', 'Agent skill'],
+  { title: 'Access & secrets', pages: [
+    ['control-and-ci', 'Control & CI'], ['access-policy', 'Controller grants'], ['ci-recipes', 'CI workflows'],
+    ['secrets', 'Secret sources'], ['secret-providers', 'Deadbolt & 1Password'],
+  ] },
+  { title: 'Operations', pages: [
+    ['operations', 'Operating a Base'], ['logging', 'Logs & exec'], ['recovery', 'Failure recovery'],
+    ['upgrading', 'Upgrading'], ['troubleshooting', 'Troubleshooting'],
+  ] },
+  { title: 'Reference', pages: [
+    ['commands', 'CLI reference'], ['architecture', 'Architecture'], ['agent-skill', 'Agent skill'],
+    ['development', 'Development'],
   ] },
 ];
 export const pages = groups.flatMap((group) => group.pages);

@@ -2,6 +2,8 @@
 
 [Docs](README.md) · [Commands](commands.md) · [Manifest](manifest.md)
 
+After installation, choose a path: [build and roll back a local website](first-deploy.md), [connect three Hosts using public images](multi-host.md), or [migrate from Kamal](kamal.md). For an existing Base, [review the upgrade procedure](upgrading.md) first.
+
 ## Install basedef
 
 On Linux x86-64 or ARM64, use `curl`, `gzip`, `sha256sum` and `mktemp`. The [installer](../install.sh) writes only the `basedef` executable to `$HOME/.local/bin`. It doesn't need root, modify shell profiles or install background services.
@@ -64,6 +66,8 @@ By default bootstrap imports the running executable, even if you upgrade the CLI
 
 ## Initialize a project
 
+For the exact order of `init`, enrollment, Apply and Deploy, see [how to update a Base](project.md).
+
 Run `basedef init` from your application repository. It never replaces an existing Manifest. With `basedef -c config/deploy.yml init`, it also creates missing parent directories. Only the Manifest moves; other files are relative to the working directory.
 
 | File | What to do |
@@ -74,6 +78,8 @@ Run `basedef init` from your application repository. It never replaces an existi
 | `.gitignore`, `.dockerignore` | Append missing exclusions for `.env`, `.env.*`, `.basedef/secrets*`, `*.key` and `*.token`. Public Host pins remain trackable. Review any custom secret files, nested build contexts and already tracked files separately. |
 
 ## Prepare a remote Host
+
+See [Hosts, Sites and SSH](hosts.md) for Docker contexts, SSH aliases, nonstandard ports and targeting a subset of machines.
 
 Set the generated `hosts.dev.address` to a trusted SSH destination such as `deploy@server.example.org`, an SSH config alias or `ssh://deploy@server.example.org:2222`. Verify the SSH host fingerprint independently and establish known-host trust before running setup. The operator needs the Docker CLI but not a local daemon to provision a remote Engine.
 

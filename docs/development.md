@@ -11,6 +11,7 @@ cargo build --locked
 ./target/debug/basedef --help
 ./target/debug/basedef -c docs/examples/basedef.yml manifest check
 ./target/debug/basedef -c docs/examples/basedef.yml -d prod manifest check
+./target/debug/basedef -c docs/examples/three-host.yml manifest check
 ```
 
 For custom test Manifests, work in a separate directory so `.basedef/` files, hooks and build paths cannot accidentally point at a real application. Do not use a production Docker Engine as a test fixture.
@@ -27,6 +28,10 @@ npm run preview
 ```
 
 The build generates HTML, diagrams, a Pagefind search index, the installer and downloadable examples in `site/dist/`. No server, Pages Functions or Worker is needed. Use `npm run dev` while writing and the production preview to test search.
+
+To add a guide, use one `#` title and `##` sections for the on-page contents. Link to sibling Markdown files with relative paths, including anchors when needed. The site rewrites those links at build time. The navigation order also determines the previous and next guides. Check both the expanded desktop section and the mobile **Browse guides** menu.
+
+The [application examples](examples.md) and [three-Host lab](multi-host.md) embed their linked YAML on the site. Keep the downloadable files authoritative. Test new examples locally with `manifest check`, merging fragments into the documented starting configuration. For live exercises use an isolated Engine and follow the cleanup steps in each walkthrough.
 
 ## Publish a CLI release
 

@@ -30,11 +30,11 @@ function guides() {
       block.type = 'html';
       block.value = `<figure class="diagram"><label><input type="checkbox"> Full size</label><div tabindex="0" aria-label="${name}"><img src="data:image/svg+xml;base64,${data}" alt="${name}"></div></figure>`;
     });
-    // Expand the two download links here, rather than keeping copies of the YAML in Markdown.
-    if (file.stem === 'examples') {
+    // Render each tutorial's downloadable Manifest from the file we serve.
+    if (file.stem === 'examples' || file.stem === 'multi-host') {
       visit(tree, 'paragraph', (node, index, parent) => {
         const link = node.children[0];
-        if (link?.type !== 'link' || !link.url.startsWith('/docs/examples/')) return;
+        if (link?.type !== 'link' || !link.url.startsWith('/docs/examples/') || !link.url.endsWith('.yml')) return;
         const source = new URL(`..${link.url}`, import.meta.url);
         parent.children.splice(index + 1, 0, { type: 'code', lang: 'yaml', value: readFileSync(source, 'utf8').trimEnd() });
       });

@@ -24,7 +24,7 @@ Active multi-Host Wires require all Host Wire pins. Enroll all Hosts before appl
 
 ## Choose an ingress path
 
-No `ingress` means no public web routing. One proxy per Base: `proxy: caddy` (default) or `proxy: haproxy`. `ingress.hosts` names the ingress machines, possibly separate from the Service Hosts. `routes` maps lowercase DNS hostnames to Service keys with ports; no URL, port, wildcard route, path prefix or accessory target. Use a real HTTP health path for remote pools.
+No `ingress` means no public web routing. Select one proxy engine per Base: `proxy: caddy` (default) or `proxy: haproxy`. Each ingress Host runs its own proxy. `ingress.hosts` can be separate from the Service Hosts. `routes` maps lowercase DNS hostnames to Service keys with ports; no URL, port, wildcard route, path prefix or accessory target. Remote backends need an explicit Callsign and Wire membership. Use a real HTTP health path for remote pools.
 
 **Direct:** one ingress Host, TCP 443. Set public A/AAAA records to that Host. Do not open port 80. Use `tls.email` if desired and `tls.staging: true` for an unproxied test. Caddy manages direct Let's Encrypt TLS-ALPN-01 itself. HAProxy forwards the challenge to the agent. Their storage differs, so a switch can reissue and briefly interrupt the public listener.
 

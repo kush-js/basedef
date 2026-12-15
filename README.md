@@ -75,6 +75,8 @@ You should see `web.wire:80`, the nginx welcome page and the request in the logs
 
 [Clean up the demo](docs/getting-started.md#clean-up-the-local-demo) before reusing the `demo` Base.
 
+Next, [build a local image, fail a readiness check and roll back](https://basedef.sh/docs/first-deploy/), or [connect three Hosts](https://basedef.sh/docs/multi-host/) using only public images. Coming from Kamal? [Translate your configuration and plan the cutover](https://basedef.sh/docs/kamal/).
+
 ## One private network, three Hosts
 
 The [multi-Host Manifest](docs/examples/basedef.yml) puts the API, inference Service and Redis accessory on separate machines. The API uses the same private names whether the Hosts sit in one rack or span providers.
@@ -130,13 +132,14 @@ basedef rollback v41 --service api  # only if v41 is retained
 
 | Task | Start here |
 | --- | --- |
-| Set up a Host or upgrade an agent | [Getting started](docs/getting-started.md) |
-| Configure a Base, Sites, Services and accessories | [Manifest reference](docs/manifest.md) · [Example files](docs/examples.md) |
-| Build, deploy and roll back | [Deployments](docs/deployments.md) · [Operations](docs/operations.md) |
-| Connect private Services or expose a public endpoint | [Networking](docs/networking.md) · [Ingress and TLS](docs/ingress.md) |
-| Deploy from CI without storing SSH keys | [Deploy tokens and GitHub Actions OIDC](docs/control-and-ci.md) |
-| Use dotenv, files, Deadbolt or 1Password Connect | [Secrets](docs/secrets.md) · No required vault |
-| Look up commands or diagnose a failure | [CLI reference](docs/commands.md) · [Troubleshooting](docs/troubleshooting.md) |
+| Set up a Host or upgrade an agent | [SSH and Docker](docs/hosts.md) · [Upgrades](docs/upgrading.md) |
+| Configure applications and data | [Manifest](docs/manifest.md) · [Destinations](docs/destinations.md) · [Workers](docs/services.md) · [Accessories](docs/accessories.md) |
+| Build and deploy | [Buildx](docs/builders.md) · [Registries](docs/registry.md) · [Hooks](docs/hooks.md) · [Canaries](docs/rollout.md) |
+| Connect private Services | [Callsigns](docs/networking.md) · [iroh](docs/iroh.md) · [WireGuard](docs/wireguard.md) · [Tailscale and Headscale](docs/tailscale.md) |
+| Expose a public endpoint | [Certificates](docs/certificates.md) · [Cloudflare](docs/cloudflare.md) · [Load balancing](docs/load-balancers.md) |
+| Deploy from CI without storing SSH keys | [Controller grants](docs/access-policy.md) · [GitHub OIDC and Deploy tokens](docs/ci-recipes.md) |
+| Supply runtime credentials | [Environment and files](docs/environment.md) · [Deadbolt and 1Password Connect](docs/secret-providers.md) |
+| Diagnose a failure or roll back | [CLI](docs/commands.md) · [Logs and exec](docs/logging.md) · [Troubleshooting](docs/troubleshooting.md) · [Recovery](docs/recovery.md) |
 | Build, test or contribute | [Development](docs/development.md) · [All documentation](docs/README.md) |
 
 ## Agent skill

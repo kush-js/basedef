@@ -15,6 +15,8 @@ Both `proxy: caddy` (default) and `proxy: haproxy` support these paths. The Serv
 
 **Choose by how traffic reaches the Host.** If Cloudflare can connect directly to your proxy on TCP 443, use [orange cloud](#cloudflare-proxy-orange-cloud). If the provider terminates TLS before your proxy or you want no inbound application ports, use [Tunnel](#cloudflare-tunnel). Both can use a proxied public hostname, but the origin connections and credentials differ.
 
+Follow the full procedure for [issuing or rotating a certificate](certificates.md), [Cloudflare DNS-01 or Tunnel](cloudflare.md), or [running a dedicated load balancer](load-balancers.md).
+
 ## Direct HTTPS
 
 ```yaml
@@ -51,7 +53,7 @@ ingress:
 
 1. Substitute the zone's 32-digit hex ID and a token reference. Use **DNS Edit** for challenge records and **Zone Settings Read** for the SSL audit, scoped to this zone. The agent calls Cloudflare directly; it cannot use a CLI login on your workstation. For `env://CF_API_TOKEN`, pass `--env CF_API_TOKEN` on first enrollment of each ingress Host. Alternatively use `token: dotenv://CF_API_TOKEN` and supply the value in the [destination's secrets file](secrets.md#start-with-an-env-file) before Apply. Keep credentials available for renewals. Do not put this token in the Service environment.
 2. The agent publishes temporary TXT records, checks propagation, completes DNS-01 and removes its records. Both engines use this same certificate path. The agent does not create or switch your public A/AAAA records. No Caddy DNS plugin is required.
-3. With `proxied: true` (default in `cloudflare`), the proxy restricts requests to Cloudflare addresses, checks visitor headers and verifies secure origin mode. Staging is rejected. Ensure the origin sees the Cloudflare source, not an intervening untrusted load balancer. Check any per-hostname SSL overrides separately.
+3. With `proxied: true` (default in `cloudflare`), the proxy restricts connections to Cloudflare addresses and checks visitor headers. The agent audits the zone's SSL mode after activation. That audit is not a public request or an origin handshake. Staging is rejected. Ensure the origin sees the Cloudflare source, not an intervening load balancer. Check any per-hostname SSL overrides separately.
 
 **`set_strict: true` authorizes a zone-wide SSL change.** It needs Zone Settings Edit. Check every other origin first. By default basedef reports an unsafe mode rather than changing it. Cloudflare Flexible is not suitable for this HTTPS-only origin. Read [Full (strict) requirements](https://developers.cloudflare.com/ssl/origin-configuration/ssl-modes/full-strict/).
 

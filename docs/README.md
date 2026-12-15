@@ -6,24 +6,27 @@ Use `basedef --version` and `basedef <command> --help` to check your installed C
 
 ## Start here
 
-1. [Install and enroll](getting-started.md) — local demo, remote access, identity pins and upgrades.
-2. [Write a Manifest](manifest.md) — fields, defaults, overlays, selectors and validation.
-3. [Ship a Release](deployments.md) — builds, registries, hooks, health checks and rollback.
-4. [Operate a Base](operations.md) — Status, logs, execution, maintenance, placement and backups.
+1. [Install basedef](getting-started.md) and check the target Engine. If you just want to try it, [run nginx privately](examples.md#run-a-private-web-server) without building an image.
+2. [Make your first Deploy](first-deploy.md). Build two versions locally, reject an unhealthy candidate and roll back. No domain or registry account required.
+3. [Connect three Hosts](multi-host.md). Use public images to pass an HTTP request through two agents and authenticate to Redis. Then prove that a caller on the wrong Wire is denied.
+4. [Deploy your own application](project.md) or [move from Kamal](kamal.md). Separate the initial setup from the commands you'll run on a normal release day.
+
+Already operating a Base? Jump to the [CLI reference](commands.md), [troubleshooting](troubleshooting.md) or [recovery procedures](recovery.md).
 
 ## Reference and guides
 
-| Topic | What it covers |
+| Task | Guides |
 | --- | --- |
-| [CLI](commands.md) | All public commands, aliases, arguments, flags and exit behavior |
-| [Architecture](architecture.md) | Control and traffic paths, permissions, persistence and failure boundaries |
-| [Wire](networking.md) | Callsigns, named Wires, cross-Base peers, Switchboard, iroh, WireGuard, Tailscale and Headscale |
-| [Ingress](ingress.md) | Direct HTTPS, Cloudflare DNS-01 and Full (strict), custom certificates, Tunnel and dedicated load balancers |
-| [Secrets](secrets.md) | Host vs operator resolution, rotation and provider setup |
-| [Control and CI](control-and-ci.md) | Enrollment policy, scopes, tokens and GitHub Actions OIDC |
-| [Troubleshooting](troubleshooting.md) | Failure symptoms, non-destructive checks and recovery |
-| [Development](development.md) | Build, test suites and where to change behavior |
-| [Agent skill](agent-skill.md) | Install, test, update and distribute the skill through GitHub and skills.sh |
+| Define a Base | [Manifest fields and defaults](manifest.md) · [Hosts, Sites and SSH](hosts.md) · [Destinations, anchors and aliases](destinations.md) |
+| Run different processes | [Web and worker roles](services.md) · [Redis and PostgreSQL accessories](accessories.md) · [Environment and file injection](environment.md) |
+| Produce an Artifact | [Buildx and multi-platform images](builders.md) · [Push and pull credentials](registry.md) |
+| Ship a Release | [Deploy and rollback](deployments.md) · [Hooks](hooks.md) · [Readiness, batching and canaries](rollout.md) |
+| Connect workloads | [Callsigns, Switchboard and cross-Base contracts](networking.md) · [iroh](iroh.md) · [WireGuard](wireguard.md) · [Tailscale and Headscale](tailscale.md) |
+| Publish HTTPS | [Ingress choices](ingress.md) · [Certificates and rotation](certificates.md) · [Cloudflare proxy or Tunnel](cloudflare.md) · [Dedicated load balancers](load-balancers.md) |
+| Authorize operators and CI | [Control paths](control-and-ci.md) · [Controller grants and revocation](access-policy.md) · [GitHub Actions and other CI systems](ci-recipes.md) |
+| Manage credentials | [Secret sources](secrets.md) · [Deadbolt and 1Password Connect](secret-providers.md) |
+| Maintain running Hosts | [Operations and retirement](operations.md) · [Logs and exec](logging.md) · [Recovery](recovery.md) · [Upgrades](upgrading.md) |
+| Understand or extend basedef | [Architecture](architecture.md) · [Coding-agent skill](agent-skill.md) · [Development and verification](development.md) |
 
 ## Vocabulary
 
@@ -44,7 +47,7 @@ Use `basedef --version` and `basedef <command> --help` to check your installed C
 
 ## Example project
 
-[Run a local demo and explore a three-Host deployment](examples.md).
+The [application example](examples.md#connect-three-hosts) builds your own API and inference images. For a runnable exercise using prebuilt images instead, follow the [three-Host lab](multi-host.md) with [three-host.yml](examples/three-host.yml). These are separate projects.
 
 [Base Manifest](examples/basedef.yml) · [Production overlay](examples/basedef.prod.yml)
 

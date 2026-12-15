@@ -1,0 +1,117 @@
+# Trace a request with Status, logs and exec
+
+[Docs](README.md) · [CLI](commands.md) · [Operations](operations.md) · [Access and CI](control-and-ci.md) · [Troubleshooting](troubleshooting.md)
+
+The API is timing out. Did a replica fail, did inference stop responding, or did the request never reach the application? Start with the Host and Release, then compare a short window of logs at each hop. These commands assume the [example Manifest](examples/basedef.yml) has been adapted and installed as `basedef.yml`.
+
+## Find the current Release
+
+```sh
+basedef --host edge status api
+basedef --host edge service releases api
+basedef --host gpu service status inference
+basedef --host data accessory status redis
+basedef --site cloud host status
+```
+
+The first lines identify each responding Host and Base. `host status` and unqualified `status` ask for all local placements. A named query intersects the selected Hosts with the workload's `hosts` list. Use `redis`, the accessory key, not its Callsign `cache`. `--host edge status redis` has no matching placement here.
+
+Status probes the current containers and compares the ready count with the **applied** replica count. `healthy` means the counts agree, `degraded` means they differ, `stopped` records an intentional stop and `not deployed` means there's no current Release. A successful command can report any of these states. A missing Host response is a control failure, not a replica count.
+
+`service releases` and `accessory releases` list the current entry first, then retained entries, each with version, image ID and container IDs. Compare IDs, not just tags: the same tag can have been deployed more than once.
+
+## Read the same time window on each Host
+
+```sh
+since=$(( $(date +%s) - 600 ))
+basedef --host edge logs api --since "$since" --lines 500 --timestamps
+basedef --host gpu service logs inference --since "$since" -n 500 -t
+basedef --host data accessory logs redis --since "$since" -n 500 -t
+basedef --host edge host logs --since "$since" -n 100 -t
+```
+
+`logs NAME` works for either workload type. `host logs` reads the **agent container**, not the Linux journal or every container. Docker returns stdout and stderr together. The CLI prefixes lines with the Host and the container ID or component name. Different streams can interleave; compare Docker timestamps (`-t`, `--timestamps`) and application request IDs rather than assuming arrival order.
+
+`--since` takes Unix epoch **seconds**, not milliseconds, a date or `10m`. This example calculates the cutoff once on the operator machine. Check clock skew if events seem to be missing. `-n` / `--lines` still limits the tail **per container**, default 100. A busy replica may exhaust 500 lines in seconds.
+
+```sh
+basedef --host edge service logs api --grep 'timeout' -n 1000 -t
+basedef --host edge logs api --follow --lines 0 --timestamps
+basedef --host gpu logs inference -f -n 20 --grep 'request_id='
+```
+
+`--grep` is a case-sensitive literal substring test on each returned line, not a regex or a search of older history. Docker selects the tail first; the agent filters it **before** adding prefixes. No matches can be a successful empty result. Drop the filter and widen the window before concluding the app was silent.
+
+`--follow` / `-f` attaches to the current containers. Use `-n 0` for new output only. Interrupt with Ctrl-C. Reconnect after a Deploy, connection loss or grant expiry; a running follow doesn't discover replacement replicas.
+
+## Isolate a replica or an ingress failure
+
+The [production overlay](examples/basedef.prod.yml) uses two API replicas and Cloudflare Tunnel on `edge`. Use the same destination on every command:
+
+```sh
+basedef -d prod --host edge ingress logs -t -n 80
+basedef -d prod --host edge ingress logs --tunnel -t -n 80
+basedef -d prod --host edge service releases api
+basedef -d prod --host edge logs api -t -n 80
+```
+
+`ingress logs` reads the configured proxy (Caddy or HAProxy); `--tunnel` selects `cloudflared`, only useful with a running connector. Both target ingress Hosts and accept the same log options. A healthy connector doesn't establish that the proxy could contact a backend. Check proxy errors, API readiness and the actual request path.
+
+Match each log prefix to a container ID in the `current` entry. There's no replica or historical Release selector. To isolate the second replica locally, copy the second **container** ID, not the image ID, and paste it at `read`:
+
+```sh
+read -r replica
+basedef -d prod --host edge logs api -t -n 200 | grep -F "[$replica]"
+```
+
+This reads both replicas and filters the prefixed output on your workstation. Check the unfiltered command separately if the pipeline fails. `--grep` can't match an ID added by basedef.
+
+## Set a rotation policy
+
+The example's `x-http` already sets this for `api` and `inference`. To give Redis its own policy, add this fragment under `accessories.redis`:
+
+```yaml
+logging:
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+```
+
+`logging` configures Docker per new container. Without it the Engine chooses the default. Options are driver-specific **strings**. For [json-file](https://docs.docker.com/engine/logging/drivers/json-file/), rotate at `10m` and keep at most three files per container; `max-file` needs `max-size`. Budget for multiple replicas and retained containers. Apply the Manifest and create a new Release; a restart won't change the driver. [Accessory replacement interrupts service](accessories.md).
+
+If reads fail, check driver availability and options on that Engine. A remote driver may rely on Docker's [dual logging cache](https://docs.docker.com/engine/logging/dual-logging/). Without a readable driver or cache, use the configured collector. basedef doesn't retrieve files written inside a container or archive rotated logs.
+
+## Test from the failing caller
+
+If the API image contains `curl`, test the actual Wire path. Compare with a local check inside the Redis demo:
+
+```sh
+basedef --host edge service exec api curl -fsS --max-time 5 http://inference.gpu.wire:8000/health
+basedef --host data accessory exec redis redis-cli ping
+```
+
+`exec` runs on the **first current replica on every selected Host**. It doesn't pick the healthiest replica or accept a container ID. Always select one Host before a command with side effects. A stopped container may still have readable logs but can't run a command.
+
+Put basedef selectors before the executable. The remaining arguments go directly to the program, including flags such as `-d` and `-c`. There is no implicit shell, interactive stdin or TTY. If the image includes `sh`, this checks a binding without printing its value:
+
+```sh
+basedef --host edge service exec api sh -ec 'test -n "$SESSION_KEY"'
+```
+
+Expect no output on success here. The agent buffers stdout (64 MiB maximum), discards stderr and returns text lines only after success. Nonzero exit reports failure, not a transcript. Don't use `exec` to stream a backup or dump the environment.
+
+## Check permissions and missing evidence
+
+For iroh, these are the minimum controller scopes. `--host` narrows targets, not authority.
+
+| Task | Required grant |
+| --- | --- |
+| Named Status, logs or Release history | `read` covering that workload key |
+| All-workload Status, `host status`, `audit`, `switchboard routes` | `read` without a Service restriction |
+| Agent, proxy or Tunnel logs | `read` covering `@agent`, `@ingress` or `@cloudflared` respectively; an `api` grant doesn't cover them |
+| Run a command | `exec` covering the workload; `read` alone isn't enough |
+
+Unrestricted `admin` includes all of these. Deploy-only credentials can't run diagnostics. Docker-based control is administrative. A Deploy lock does not block authorized `exec`.
+
+After a rejected candidate, `logs api` may already show the previous Release. Check `basedef --host edge audit`, Release history and agent logs before retrying. If the agent itself is unreachable, `host logs` also needs that agent; use the [Host-side checks](troubleshooting.md#targeting-and-authorization). Logs and command output aren't scrubbed of application secrets. Redact credentials, headers, URLs and customer data before sharing even a filtered excerpt.

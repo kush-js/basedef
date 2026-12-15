@@ -14,7 +14,7 @@ basedef status redis
 basedef accessory exec redis redis-cli ping
 ```
 
-The first two commands compute `cache.wire:6379` and `cache.data.wire:6379` from the local Manifest. `switchboard routes` shows active Wire names on the selected agent. Neither proves reachability. The last command tests Redis locally, not the hop from the API. Also test from the actual caller with its client or a safe read-only request.
+The first two commands compute `cache.wire:6379` and `cache.data.wire:6379` from the local Manifest. `switchboard routes` shows the selected agent's installed directory, local ready targets and remote peer assignments. A peer entry isn't a reachability check. The last command tests Redis locally, not the hop from the API. Follow the [three-Host lab](multi-host.md) to test both an allowed and a denied connection from real callers.
 
 ## Addressing and traffic
 
@@ -190,6 +190,8 @@ Look for `+PONG` and the nginx page. To test the exact storage Host, repeat the 
 
 ## Choose one transport per Base
 
+This choice governs **same-Base** traffic. Foreign peers always use iroh, even if the two Bases use different internal transports. For enrollment, switching and failure diagnosis see [iroh](iroh.md), [WireGuard mesh and hub](wireguard.md) or [Tailscale and Headscale](tailscale.md).
+
 | Transport | Public inbound requirement | Credentials |
 | --- | --- | --- |
 | `iroh` (default) | No published Host port. Direct connectivity where possible, relay fallback. | Enrolled Wire pins |
@@ -235,7 +237,7 @@ wire:
     auth_key: dotenv://HEADSCALE_AUTH_KEY
 ```
 
-Supply `HEADSCALE_AUTH_KEY` in the [operator's dotenv file](secrets.md#start-with-an-env-file). Authorize each node. Use a canonical HTTPS origin without credentials, a path, query, fragment or extra CLI flags. For isolated labs only, HTTP is allowed on a literal private or loopback IPv4 address. Set `addresses` if MagicDNS cannot resolve the generated names. A different server gets a separate node state volume; switching requires fresh authorization and doesn't revoke the old node.
+Supply `HEADSCALE_AUTH_KEY` in the [operator's dotenv file](secrets.md#start-with-an-env-file). The same file sends the same key to each selected Host that needs it. For single-use keys, use [per-Host enrollment](tailscale.md#join-with-managed-userspace-nodes) instead. Use a canonical HTTPS origin without credentials, a path, query, fragment or extra CLI flags. For isolated labs only, HTTP is allowed on a literal private or loopback IPv4 address. Set `addresses` if MagicDNS cannot resolve the generated names. Changing servers selects separate node state; it doesn't revoke the old node.
 
 To reuse existing Host nodes instead:
 

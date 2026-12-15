@@ -1,0 +1,103 @@
+# Run a dedicated load balancer
+
+[Docs](README.md) · [Ingress](ingress.md) · [Wire](networking.md) · [Certificates](certificates.md)
+
+How do you keep the public listener off your application Hosts? Place the proxy with `ingress.hosts` and the replicas with `services.api.hosts`. These are independent decisions. A second API Host gives the proxy another backend. A second **ingress** Host gives clients another way in only if something outside basedef sends traffic to it.
+
+## Start with the pool you need
+
+In the [example Manifest](examples/basedef.yml), `api` runs on `edge`. Put ingress on `edge` too and set `services.api.replicas: 2` for a simple local pool. Apply, then deploy `api` to create the extra replica. Caddy or HAProxy dials each ready container directly on port `3000`. A port suffices for local ingress; removing the Callsign would also remove the API's inbound Wire route.
+
+For a dedicated proxy, keep `api` on `edge`, add a second placement on `api-2`, and run only ingress on `front-a`. This is a variation of the example, not the production overlay. `inference` stays on `gpu` and the `redis` accessory stays on `data` as `cache`.
+
+Start from an already enrolled, privately deployed example saved as `basedef.yml`. **Merge** these entries into the existing top-level maps. Replace only `services.api.hosts`, add `replicas`, and keep the Artifact, `callsign: api`, `port: 3000`, environment, builder and inherited `/health` check. Add the whole `ingress` block. Replace the sample addresses and public name.
+
+```yaml
+hosts:
+  front-a: {address: deploy@front-a.example.org, site: cloud}
+  api-2: {address: deploy@api-2.example.org, site: cloud}
+services:
+  api:
+    hosts: [edge, api-2]
+    replicas: 2
+ingress:
+  hosts: [front-a]
+  proxy: caddy
+  routes: {api.example.org: api}
+  tls:
+    certificate_pem: file:///state/api-chain.pem
+    private_key_pem: file:///state/api-key.pem
+```
+
+`routes` selects a **Service key**, not a Callsign, URL, accessory or imported peer. Each target needs a port and must speak HTTP. If any ingress Host lacks that Service locally, an explicit Callsign and Wire membership are required. If every ingress Host has a local placement and the Service has no Callsign, each proxy uses **only local** replicas.
+
+## Bring up the dedicated Host before moving DNS
+
+Use separate prepared Docker Engines. Leave `front-a` out of public traffic until tested. Apply can publish TCP 443 and configure a remote pool **before** its applications are ready; restrict test access with your firewall.
+
+```sh
+basedef manifest check
+basedef --host front-a,api-2 host bootstrap
+basedef manifest
+```
+
+Verify both new Hosts' public control and Wire pins. Provision a [validated, publicly trusted chain and matching key](certificates.md) as owner-only regular files at the paths shown **inside the `front-a` agent**. They aren't paths on the operator's machine. Alternatively use your existing secret provider. Keep `SESSION_KEY` available to Apply for both API Hosts.
+
+Apply to **all** Hosts so both ends know the placements and pins. This example assumes the intended `v42` Artifact already exists in your registry. Deploy to the new placement first; check it before recreating the original one.
+
+```sh
+basedef manifest apply
+basedef --host api-2 deploy api -P --version v42
+basedef --host api-2 status api
+basedef --host edge deploy api -P --version v42
+basedef status api
+basedef --host front-a switchboard routes
+basedef --host front-a ingress logs -n 50
+```
+
+Expect two ready replicas **per API Host**, four total. `status api` selects the application Hosts, not the dedicated proxy. `switchboard routes` on `front-a` should identify `api.edge.wire:3000` and `api.api-2.wire:3000` as remote placements. A listed peer isn't proof that a request gets through.
+
+## Understand which backend receives a request
+
+Each proxy builds a round-robin pool per public hostname. On `front-a` the pool has **two entries, not four**: one private TCP listener on the local agent for each remote API Host. Each listener opens a Wire stream to that specific peer. The receiving agent selects a ready local replica for each new connection. It won't forward the request on to another Host.
+
+If you instead colocate the proxy on `edge` with the same API placements, it sees **three** entries: two local replica addresses and one listener for `api-2`. That isn't equal weighting per replica. Connection reuse, failures and in-flight requests also affect distribution. The nearest-Callsign preference for local and same-Site targets doesn't govern this pool. Neither engine offers Manifest settings for sticky sessions, custom weights or path-based traffic splits.
+
+## Check both layers of health
+
+Have `/health` return a quick unauthenticated `200` without redirecting, both by container address and for the public hostname. Bind the app to its container interface, not just loopback.
+
+- **Agent:** gates Deploy on every candidate replica. With a path it performs an HTTP GET to the container address and requires 2xx without following redirects. Without a path it probes TCP. Docker's own health check must also pass if present. `health.timeout` and `health.interval` control rollout readiness, not the proxy timers.
+- **Proxy:** with a path, both engines send HTTP checks with the public `Host` and `X-Forwarded-Proto: https`, including across each remote Wire path. Checks run every two seconds with a five-second timeout, two failures to mark down and one pass to recover. Caddy expects 2xx; HAProxy accepts 200–399, but a redirect still fails agent readiness. Without a path, HAProxy checks `/` and accepts 200–499; Caddy uses passive failure tracking (two failures in five seconds). A successful TCP connection to a local Wire listener alone cannot verify the far end.
+
+Test the **direct** listener with the real `front-a` IP before publishing DNS. The example query distinguishes your requests from periodic probes if the application logs the query string.
+
+```sh
+for n in 1 2 3 4; do
+  curl --noproxy '*' --resolve api.example.org:443:192.0.2.10 \
+    -fsS -w '\nHTTP %{http_code}\n' "https://api.example.org/health?probe=ingress-$n"
+done
+basedef logs api --grep 'probe=ingress-' -n 100
+```
+
+Require the expected body and status. Compare application logs on both Hosts, not a particular order. If the proxy returns `502` or `503`, check `status api`, `basedef --host front-a host logs` and each receiving Host's routes. No ready local targets and no remote entries leave an empty pool. Fix a missing Wire route with the correct pins and Apply, not a published Service port.
+
+Plan for connection limits too. A Switchboard shares 4,096 stream slots across Wire listeners, remote ingress connections and inbound peer streams; excess streams can be dropped. These aren't requests per second or a limit on direct local proxy connections. Long-lived connections can outlast `boot.drain` and aren't migrated on failure.
+
+## Add a second public entry point
+
+Add `front-b` under `hosts` with its own SSH address, change `ingress.hosts` to `[front-a, front-b]`, then check, bootstrap `front-b`, verify its pins, provision its certificate files and apply to all Hosts. Repeat the pinned HTTPS checks for its own IP. Keep backend ports private.
+
+- **Direct HTTPS:** use certificates covering the same names on both Hosts, or [Cloudflare DNS-01](cloudflare.md). Automatic TLS-ALPN-01 requires exactly one ingress Host. Automatic issuance is capped at 100 route names.
+- **External steering:** point a health-aware TCP load balancer at both Hosts on 443, passing TLS through unchanged. Probe HTTPS with the correct SNI, `Host` and `/health`, not just an open socket. Alternatively use managed DNS failover. Multiple static A/AAAA answers alone don't withdraw a failed Host, and clients can cache old answers.
+- **Cloudflare:** an orange-cloud origin must still see a Cloudflare source address. For [Tunnel](cloudflare.md), let Cloudflare route to connected replicas of the same tunnel instead of pointing DNS at Host IPs.
+
+Confirm normal public requests work with each entry point independently drained from external traffic. Two ingress Hosts don't replicate `redis`, protect a single `gpu` or guarantee an application response.
+
+## Change proxy engines safely
+
+Ordinary changes are validated and reloaded in place; the agent checks the worker's active configuration revision. Changing `ingress.proxy` to `haproxy` or back is a container handoff. Only one engine can own Host TCP 443. Direct ACME storage also differs, so a switch may require fresh issuance.
+
+Drain `front-a` externally, edit the shared Manifest, then run `basedef manifest check` and `basedef --host front-a manifest apply`. Check logs and the real request path before readmitting it. Repeat for `front-b`, then bring the remaining agents' approved Manifests up to date. With one Host, schedule downtime. `ingress sync` uses installed settings; it won't install the edit.
+
+The agent retains the old container during handoff and attempts to restart it if activation fails. Keep the affected Host drained until verified. To undo, restore the earlier Manifest and secret references and apply again. A Service rollback doesn't change the proxy.

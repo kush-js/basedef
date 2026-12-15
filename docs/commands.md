@@ -8,6 +8,22 @@ basedef [GLOBAL OPTIONS] COMMAND [SUBCOMMAND] [ARGUMENTS] [OPTIONS]
 
 `<name>` is required. `[name]` is optional. Use the **Manifest key** for a workload, not its public domain, Callsign or image name. Omit a workload only when you intend to select all applicable workloads. `basedef help`, `basedef help service exec` and `basedef service exec --help` describe the installed command tree.
 
+## Find the right command
+
+| I want to… | Start with | Worked example |
+| --- | --- | --- |
+| Prepare a project or install changed settings | `init`, `manifest check`, `manifest apply` | [Local files versus installed configuration](project.md) |
+| Choose a destination or restrict a change | `-c`, `-d`, `--site`, `--tag`, `--host` | [Merge and inspect two environments](destinations.md) |
+| Enroll Docker or replace an agent | `host setup`, `host bootstrap` | [SSH and Docker access](hosts.md) · [Upgrade steps](upgrading.md) |
+| Publish or prefetch an Artifact | `build`, `registry` | [Buildx examples](builders.md) · [Test a private pull](registry.md#test-a-pull-without-switching-traffic) |
+| Change the serving version | `setup`, `deploy`, `redeploy`, `rollback` | [First Deploy](first-deploy.md) · [Canary rollout](rollout.md#canary-one-host) · [Hooks](hooks.md) |
+| Start or stop containers | `service`, `accessory` | [Worker lifecycle](services.md) · [Stateful workloads](accessories.md) |
+| Trace a request on a single Host | `status`, `logs`, `service exec`, `accessory exec` | [Inspect a time window and a replica](logging.md) |
+| Test a private address | `callsign`, `switchboard routes` | [Cross-Host protocol checks](multi-host.md#test-from-the-actual-callers) |
+| Check public traffic | `ingress sync`, `ingress logs` | [HTTPS origin](certificates.md) · [Cloudflare](cloudflare.md) · [Load balancer](load-balancers.md) |
+| Grant access or pair a vault | `auth`, `secrets` | [Controller policy](access-policy.md) · [CI](ci-recipes.md) · [Secret providers](secret-providers.md) |
+| Resolve a failed operation | `audit`, `lock`, `prune` | [Incident recovery](recovery.md) · [Retirement](operations.md#move-or-retire-a-workload) |
+
 ## Global options
 
 | Option | Meaning |
@@ -34,6 +50,18 @@ Host, Site and tag filters intersect. They select where a command runs; they don
 
 `setup api` assumes Docker already works and limits the **Service** step, not enrollment, Apply or the accessory step. For precise ordering use `host setup --yes` or `host bootstrap`, `manifest apply`, `accessory boot` and individual Deploys.
 
+For a new project with **one Docker-ready Host**, choose one initial operation:
+
+```sh
+# From a Dockerfile and a repository the builder can push to
+basedef setup api --version v42
+
+# Instead, use a tag already published by CI
+basedef setup api -P --version v42
+```
+
+Both commands apply configuration and enroll an administrator when creating a new agent. Neither belongs in a Deploy-only job. For an existing Base with code changes only, use `deploy`, not `setup`.
+
 ## Deploy and build
 
 | Command | Builds | Pushes | Pulls on Hosts | Creates Release |
@@ -57,6 +85,21 @@ Build commands select **Services**. `build pull` does not activate the image. Fo
 | `--no-cache` | Disable build cache on a real build. No effect on commands that inherently skip builds. |
 
 The shared argument parser rejects `-P` with `--local-image`, and `--no-cache` with either. `build dev`, `build push` and `build deliver` require a build. `build pull` always pulls. For [tag, digest and hook rules](deployments.md), see the deployment guide.
+
+### Build, deploy or redeploy?
+
+```sh
+# Publish once from the application checkout
+basedef build push api --version v42
+
+# Optional: resolve the pull on one Host without switching its Release
+basedef --host edge build pull api --version v42
+
+# Bring that Host onto the published image
+basedef --host edge deploy api -P --version v42
+```
+
+`basedef --host edge redeploy api --version v42` is an **alternative** to the last line. It doesn't restart the previous container or infer the last version from the Host journal. It follows prebuilt version selection and creates a new Release. All three commands above read the local Manifest, but only the last two contact `edge`. Neither of those sends new runtime settings.
 
 ### Rollback and retention
 
@@ -92,6 +135,13 @@ The same commands exist under `service` and `accessory`. They target different m
 
 Services overlap old and new replicas during rollout. Accessories are stop-first. Before removal, review [placement changes and data safety](operations.md#move-or-retire-a-workload).
 
+### Restart or recreate?
+
+- **Same image, same settings:** `basedef --host edge service restart api` stops and starts existing containers. Plan for interruption.
+- **Same image, new settings:** Apply first, then `basedef --host edge service reboot api --version v42` to create a new Release from the approved tag. A mutable tag may have moved.
+- **Temporarily offline:** `basedef --host edge service stop api` keeps the Release. `basedef --host edge service start api` checks readiness before restoring targets.
+- **Permanently remove:** inspect `service releases` and confirm traffic and backups before using `remove --yes`. Remove the placement from the Manifest only after its local Releases are gone.
+
 ## Host, routing and logs
 
 | Command | Effect |
@@ -103,7 +153,7 @@ Services overlap old and new replicas during rollout. Accessories are stop-first
 | `basedef status [name]` | Report health for a Service or accessory, or all selected workloads. Inspect the text: a successful query can report `degraded`. |
 | `basedef logs <name>` | Shortcut for current workload logs across matching Hosts. |
 | `basedef callsign <name> [--wire NAME]` | Compute nearest addresses locally, one per joined Wire. Use `--wire` to select one and `--host` for an exact placement. Errors without an explicit Callsign. No port means no DNS or TCP target. |
-| `basedef switchboard routes` | Show active Wire names and routing targets on selected Hosts. Check application health separately. |
+| `basedef switchboard routes` | Show the installed Wire directory, local ready targets and remote peer assignments. A listed peer isn't a live connection test. |
 | `basedef ingress sync` | Reconcile the installed proxy, routes, certificates and optional tunnel on ingress Hosts. |
 | `basedef ingress logs [--tunnel]` | Active proxy logs, or connector logs with `--tunnel`. |
 | `basedef audit` | Print the selected Hosts' local audit journals. |
@@ -153,7 +203,11 @@ basedef --host data accessory exec redis redis-cli ping
 | `basedef lock acquire` | Block new administrative changes and Deploys on the selected Hosts. Not a global transaction. |
 | `basedef lock release` | Remove the mutation lock. Check why it is held before releasing. |
 
-For the permission matrix and `BASEDEF_DEPLOY_TOKEN` / `BASEDEF_GITHUB_AUDIENCE`, see [access and CI](control-and-ci.md). For `BASEDEF_AGENT_BINARY`, see [bootstrap](getting-started.md). For `BASEDEF_BASE`, `BASEDEF_SERVICE` and `BASEDEF_RELEASE`, see [hooks](deployments.md#hooks).
+`auth id` and `auth token` run locally. Creating a token does not check its issuer's live grants. `secrets init` also runs locally; `secrets pair-host` is an administrative request to one agent. Use [hidden invitation input](secret-providers.md#enroll-then-pair-one-host-at-a-time). `secrets status` and `secrets check` inspect the installed configuration, not unsubmitted edits.
+
+`lock acquire` blocks your own mutations too. It isn't a prerequisite for `deploy` and doesn't prevent an authorized `exec`. Before releasing, [establish who holds the lock](recovery.md#use-a-lock-for-maintenance-not-for-deployment).
+
+For `BASEDEF_DEPLOY_TOKEN` / `BASEDEF_GITHUB_AUDIENCE`, see [access and CI](control-and-ci.md). For `BASEDEF_AGENT_BINARY`, see [agent upgrades](upgrading.md). For `BASEDEF_BASE`, `BASEDEF_SERVICE` and `BASEDEF_RELEASE`, see [hook inputs](hooks.md#what-a-hook-receives).
 
 ## Aliases
 
@@ -172,5 +226,18 @@ For example, `basedef --host edge tail-api --grep timeout` selects the same Host
 ## Automation and internal entry points
 
 Command failures return a nonzero exit code. Failed batches do not undo Hosts that already succeeded. There is no general dry-run, `--json` output flag, interactive shell, whole-Base `remove` or universal `--force` option. Use `manifest check` for structural validation and inspect actual Status before acting on failures.
+
+### Read output before automating
+
+For a two-replica API, a successful Status query might print:
+
+```text
+[edge] Host edge online; Base inference-prod
+[edge] api healthy 2/2 Release v42
+```
+
+The prefix identifies the responding Host. `degraded 1/2`, `stopped 0/2` and `api not deployed` can all accompany a successful **query**. A Deploy error can occur after traffic changed. Check the current image ID, expected version and application response; use [audit and recovery](recovery.md) when results disagree.
+
+With `boot.limit: 1`, two selected Hosts receive Deploy, rollback, lifecycle or Apply operations in separate batches. `boot.wait` delays subsequent batches. Other requests, including `exec` and `build pull`, can contact all matching Hosts concurrently. Always select a single Host for a one-off command with side effects.
 
 The binary also has hidden container entry points: `agent` (including DNS and TCP forwarding), `internal-rpc` (private Docker exec bridge) and `deadbolt-join` (sidecar pairing). They are not operator commands or a stable scripting API. Let basedef start them.

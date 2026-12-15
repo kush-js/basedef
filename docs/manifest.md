@@ -4,6 +4,8 @@
 
 Read from `basedef.yml` by default. Run commands from the project root: `-c` changes the Manifest path, not the working directory used for builds, hooks, pins and dotenv files. `basedef manifest check` validates the merged structure. `basedef manifest` prints the normalized local configuration, **not** the live Host snapshot. Clear values, addresses and secret reference names are visible.
 
+For a working project, start with [init and Apply](project.md). For less obvious merge behavior, compare the [two destination files](destinations.md) and their effective values before changing a Host.
+
 ## Minimal shape
 
 ```yaml
@@ -40,7 +42,9 @@ Here `port` enables TCP readiness, not a Wire address. Add `callsign: api` to re
 | `secrets` | Optional `env_file`, `provider`, `onepassword`. No default manager. [Reference syntax](secrets.md). |
 | `aliases` | Map of command names to argument lists. See [CLI aliases](commands.md#aliases). |
 
-### Hosts and placement
+## Hosts and placement
+
+See [Hosts, Sites and SSH](hosts.md) for inventory examples, privileges and checking a Docker context before bootstrap.
 
 | Field | Meaning |
 | --- | --- |
@@ -51,7 +55,9 @@ Here `port` enables TCP readiness, not a Wire address. Add `callsign: api` to re
 
 Explicit `endpoint` and `wire.peers` entries win over the corresponding saved pins. Filters intersect: `--host edge,worker --site west --tag gpu` selects only Hosts satisfying all three predicates. A Service is deployed only on the intersection with its `hosts` list. `manifest apply` sends a complete Manifest to that subset, not a stripped-down Manifest.
 
-### Services and accessories
+## Services and accessories
+
+Examples: [one image with web and worker commands](services.md), [Redis and PostgreSQL](accessories.md), [environment overrides and file mounts](environment.md) and [Docker log rotation](logging.md#set-a-rotation-policy).
 
 Use these fields under `services.<name>` or `accessories.<name>`. No shorthand `host:` or `image:` keys. A Service can be a background worker without a `port`.
 
@@ -73,7 +79,7 @@ Use these fields under `services.<name>` or `accessories.<name>`. No shorthand `
 | `env` | `clear` string map, `secret` list or reference map, `files` reference map. Local entries override inherited names in the same map. Do not mix clear and secret definitions for the same variable. |
 | `builder` | Buildx settings below. Accessories use prebuilt images; the `build` commands target Services. |
 
-### Wire transport
+## Wire transport
 
 `wire.transport` selects `iroh` (default), `wireguard` or `tailscale` for same-Base traffic. It does not select how the CLI reaches agents. See [transport examples and port requirements](networking.md#choose-one-transport-per-base).
 
@@ -85,7 +91,7 @@ Use these fields under `services.<name>` or `accessories.<name>`. No shorthand `
 | `wire.tailscale.auth_key` / `login_server` | Userspace requires a key reference. Optional `login_server` selects a Headscale origin. Omit both in Host mode. |
 | `wire.tailscale.addresses` / `port` | Host-to-tailnet IPv4 map, required for every Host in Host mode. The peer TCP port defaults to `16421`. |
 
-### Wire names and peers
+## Wire names and peers
 
 Use `<callsign>.wire` or `<callsign>.<host>.wire` on `default`. Insert the named Wire just before `.wire` for other memberships, e.g. `cache.asia.wire` or `cache.db1.asia.wire`. The Host form is exact. See [addressing and traffic](networking.md#addressing-and-traffic).
 
@@ -102,7 +108,7 @@ For a foreign Host use `wires.<wire>.peers.<remote-host>` on a named Wire with i
 
 Both sides must pin each other and match imports to exports. The caller and receiver must belong to the named Wire. No forwarding through a third Host. See [complementary Manifests](networking.md#connect-two-bases).
 
-### Public ingress
+## Public ingress
 
 Omit `ingress` for private-only Services. Otherwise set `ingress.hosts`, `ingress.routes` (hostname to **Service key**) and optionally `ingress.proxy` (`caddy` or `haproxy`). Choose one path:
 
@@ -111,7 +117,7 @@ Omit `ingress` for private-only Services. Otherwise set `ingress.hosts`, `ingres
 
 See [Ingress and certificates](ingress.md) for remote backends, Cloudflare source checks and certificate renewal.
 
-### Readiness and rollout
+## Readiness and rollout
 
 | Field | Default | Meaning |
 | --- | --- | --- |
@@ -126,7 +132,9 @@ See [Ingress and certificates](ingress.md) for remote backends, Cloudflare sourc
 
 A container must also be running, not restarting, and healthy if its image declares a Docker health check. A worker without a port or image health check has only the running-state gate. A successful `manifest check` is not a readiness check.
 
-### Builder
+## Builder
+
+For a monorepo Dockerfile, remote builder and registry cache, see [Buildx examples](builders.md). For placement order, downtime and probe timing, see [rollouts](rollout.md).
 
 ```yaml
 builder:

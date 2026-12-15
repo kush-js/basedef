@@ -14,7 +14,7 @@ Use the actual `basedef <command> --help` for installed syntax. No shell or netw
 | Task | Invocation and behavior |
 | --- | --- |
 | First installation | `basedef setup api` enrolls Hosts, applies the Manifest, boots **all matching accessories** first and deploys the named Service. For dependencies prefer `host bootstrap`, `manifest apply`, `secrets check`, `accessory boot redis`, `deploy inference`, then `deploy api`. Verify between steps. |
-| Local image build | `basedef build dev api --version test1` loads the builder's image store, not every Host. |
+| Local image build | `basedef build dev api --version test1` uses Buildx `--load` into the selected Docker client's image store, not every Host. |
 | Build only for later deployment | `basedef build push api --version v42` pushes; `build deliver` also pulls on Hosts. `build pull` prefetches without activation. |
 | Single command | `basedef deploy api` builds, pushes, pulls and rolls out. `--no-cache` controls build cache. |
 | Prebuilt | `basedef deploy api -P --version v42` or `basedef redeploy api --version v42`. `-P` is `--skip-push`: skips build **and** push but still pulls. `--local-image` skips the pull too. Don't combine these flags. |

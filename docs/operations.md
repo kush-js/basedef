@@ -4,6 +4,8 @@
 
 Start from a trusted checkout. Confirm `-c`, `-d`, `--site`, `--host` and `--tag` before touching a Host. The examples assume the [multi-Host Manifest](examples/basedef.yml) has been adapted and installed as `basedef.yml` in an application repository.
 
+For a live incident, [trace a request with logs and exec](logging.md) or [determine what actually happened after a failed change](recovery.md). For a new basedef version, follow the [agent upgrade guide](upgrading.md).
+
 ## Check a Release
 
 ```sh

@@ -28,7 +28,9 @@ basedef build pull api --version v42
 basedef deploy api -P --version v42
 ```
 
-These illustrate independent commands, not four required steps. `build dev` loads into the **builder's** local image store. `build push` pushes without contacting target Hosts. `build pull` prefetches only. `build deliver` combines build, push and prefetch without starting containers. `deploy -P` still pulls; to use a prefetched image without pulling again, an administrator can use `--local-image`.
+These illustrate independent commands, not four required steps. `build dev` uses Buildx `--load` to load the image into the Docker client's image store. `build push` pushes without contacting target Hosts. `build pull` prefetches only. `build deliver` combines build, push and prefetch without starting containers. `deploy -P` still pulls; to use a prefetched image without pulling again, an administrator can use `--local-image`.
+
+See [Buildx recipes](builders.md) for monorepos, remote builders, multi-platform images and cache settings, or [CI workflows](ci-recipes.md) to split the two jobs.
 
 ### Release selection
 
@@ -39,6 +41,8 @@ These illustrate independent commands, not four required steps. `build dev` load
 Use an immutable tag or digest for production. If `v42` is overwritten between Hosts, pulling that tag can deploy different bytes. Retaining a Release protects the image on a particular Host; it does not publish an archive.
 
 ## Registry access
+
+For separate push and pull accounts, credential rotation and a preflight pull, follow the [registry runbook](registry.md).
 
 ```yaml
 registry:
@@ -52,6 +56,8 @@ Set `artifact: registry.example.org/team/api` on the Service. The agent sends pu
 For a separate push identity, authenticate Docker on the builder with `docker login` or CI-native registry login. `basedef registry login` runs **locally** and supports `env://` or `dotenv://` passwords. Before a push, if the configured `env://` variable exists in the operator environment, basedef logs the builder in with that identity. Avoid setting that variable on a builder intended to use a different push account. `registry logout` does not revoke Host credentials.
 
 ## What happens during rollout
+
+The [canary walkthrough](rollout.md) follows two API Hosts from `v41` to `v42`, including the case where only the first Host upgrades successfully.
 
 ```mermaid
 flowchart TD
@@ -73,6 +79,8 @@ Workloads run in name order, not dependency order. For a multi-Host Service, the
 `setup` boots selected accessories before Services. Ordinary `deploy` never updates them. `basedef accessory boot redis` and `basedef accessory reboot redis` both create a fresh Release from a prebuilt image. They stop the active accessory **before** creating the replacement and try to restart it if the candidate fails. Plan for downtime and back up the data. `accessory restart redis` instead restarts the existing container.
 
 ## Hooks
+
+See [hook scripts and failure behavior](hooks.md) for a working approval guard, clean-build check and migration guidance.
 
 Place executable files under `.basedef/hooks/` in the operator's working directory. The CLI invokes them directly, not inside a Service. Use a shebang. Each receives `BASEDEF_BASE`, `BASEDEF_SERVICE`, `BASEDEF_RELEASE` and inherits the operator environment.
 

@@ -1,0 +1,60 @@
+# Disposable private lab. Replace the three SSH destinations before enrollment.
+# Set LAB_REDIS_PASSWORD to a random hexadecimal string in .basedef/secrets.
+base: wirelab
+sites:
+  cloud: {}
+  lab: {}
+hosts:
+  edge: {address: deploy@edge.example.org, site: cloud}
+  gpu: {address: deploy@gpu.example.org, site: lab}
+  data: {address: deploy@data.example.org, site: cloud}
+control: {transport: iroh}
+wire: {transport: iroh}
+wires:
+  compute: {}
+  state: {}
+services:
+  inference:
+    hosts: [gpu]
+    artifact: nginx:alpine
+    callsign: model
+    wires: [compute]
+    port: 80
+    health: {path: /}
+  api:
+    hosts: [edge]
+    artifact: nginx:alpine
+    replicas: 2
+    callsign: api
+    wires: [compute, state]
+    port: 80
+    health: {path: /health}
+    env:
+      secret: [REDIS_PASSWORD:LAB_REDIS_PASSWORD]
+    cmd:
+      - sh
+      - -ec
+      - |
+        cat >/etc/nginx/conf.d/default.conf <<'CONF'
+        server {
+          listen 80;
+          location = /health { return 200 "api ready\n"; }
+          location = /inference { proxy_pass http://model.compute.wire:80/; }
+        }
+        CONF
+        exec nginx -g 'daemon off;'
+accessories:
+  redis:
+    hosts: [data]
+    artifact: redis:7-alpine
+    callsign: cache
+    wires: [state]
+    port: 6379
+    user: '999:999'
+    env:
+      secret: [REDIS_PASSWORD:LAB_REDIS_PASSWORD]
+    cmd:
+      - sh
+      - -ec
+      - |
+        printf 'requirepass %s\n' "$REDIS_PASSWORD" | redis-server - --save '' --appendonly no

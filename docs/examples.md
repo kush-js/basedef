@@ -2,6 +2,17 @@
 
 [Docs](README.md) · [Getting started](getting-started.md) · [Manifest](manifest.md)
 
+Choose an exercise:
+
+| Goal | What you need |
+| --- | --- |
+| [Run nginx privately](#run-a-private-web-server) | One disposable Docker Engine, no build |
+| [Build, reject and roll back](first-deploy.md) | One Engine and Buildx, no registry |
+| [Test cross-Host HTTP and Redis](multi-host.md) | Three Docker-ready Hosts and the standalone [lab Manifest](examples/three-host.yml) |
+| [Deploy your own application](#connect-three-hosts) | Your registry, API and inference images; optional Cloudflare Tunnel overlay |
+
+The lab and the application example are **different Bases**. Don't merge their files.
+
 ## Run a private web server
 
 Use an empty directory and a disposable Linux Docker Engine. Run `docker context show` first. The agent gets administrative access to that Engine via the Docker socket. This example runs one agent and one web container and publishes **no ports**.

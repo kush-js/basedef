@@ -27,10 +27,12 @@ const next = pages[index + 1];
       <details open>
         <summary>Browse guides <Icon name="down" /></summary>
         <nav aria-label="Documentation">
-          {groups.map((group) => <section>
-            <h2>{group.title}</h2>
-            {group.pages.map(([slug, title]) => <a href={url(slug)} aria-current={name === slug ? 'page' : undefined}>{title}</a>)}
-          </section>)}
+          {groups.map((group) => (
+            <details open={group.pages.some(([slug]) => name === slug)}>
+              <summary>{group.title}<Icon name="down" size={16} /></summary>
+              {group.pages.map(([slug, title]) => <a href={url(slug)} aria-current={name === slug ? 'page' : undefined}>{title}</a>)}
+            </details>
+          ))}
         </nav>
       </details>
     </aside>
@@ -53,7 +55,7 @@ const next = pages[index + 1];
     </nav>}
   </main>
   <script>
-    const navigation = document.querySelector<HTMLDetailsElement>('.guide-navigation details')!;
+    const navigation = document.querySelector<HTMLDetailsElement>('.guide-navigation > details')!;
     const compact = matchMedia('(max-width: 800px)');
     navigation.open = !compact.matches;
     compact.onchange = () => navigation.open = !compact.matches;

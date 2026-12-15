@@ -7,10 +7,11 @@ import examples from '../../../docs/examples.md?raw';
 
 const demo = examples.split('```yaml\n')[1].split('```')[0].trimEnd();
 const chapters = [
-  ['Manifest', 'Place Services on Hosts and configure each environment.', 'manifest'],
-  ['Private networking', 'Route by Callsign over iroh, WireGuard or Tailscale.', 'networking'],
+  ['First Deploy', 'Build two versions, reject an unhealthy candidate and roll back.', 'first-deploy'],
+  ['Three-Host lab', 'Route HTTP and authenticated Redis traffic over private Wires.', 'multi-host'],
+  ['Moving from Kamal', 'Translate roles, hooks and secrets before switching traffic.', 'kamal'],
   ['Ingress & TLS', 'Use Caddy or HAProxy, or keep ports closed with Cloudflare Tunnel.', 'ingress'],
-  ['Access & CI', 'Deploy prebuilt images without keeping SSH keys in CI.', 'control-and-ci'],
+  ['CI workflows', 'Publish an image and deploy it without storing SSH keys in CI.', 'ci-recipes'],
 ];
 ---
 <Shell title="Deploy. Network. Run.">

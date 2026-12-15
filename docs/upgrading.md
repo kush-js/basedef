@@ -1,0 +1,89 @@
+# Upgrade the CLI and Host agents
+
+[Docs](README.md) · [Install](getting-started.md#install-basedef) · [Hosts and SSH](hosts.md) · [Recovery](recovery.md)
+
+The installer updates an executable on the machine where you run it. It **doesn't** replace running agents, deploy your Services or update your coding agent's skill. Decide which of those changes you intend before rolling through a Base.
+
+## Inventory the versions
+
+On the operator:
+
+```sh
+basedef --version
+basedef -d prod manifest check
+basedef -d prod status
+basedef -d prod lock status
+```
+
+On each actual Docker Engine, using its approved management path, check the agent separately. This example uses the `inference-prod` Base from the [production overlay](examples.md#add-a-production-destination):
+
+```sh
+docker exec bd-inference-prod-agent /basedef --version
+docker ps --filter label=basedef.base=inference-prod
+```
+
+`basedef host status` reports reachability and workload health, not the agent build. Record the operator and agent versions, public pins, active Releases, workloads with persistent data, ingress placement, current Docker bindings and all required **names** passed via `--env`. Keep actual credential values in their approved secret store.
+
+Check for a safe maintenance window. Replacing an agent interrupts that Host's DNS, control and private forwarding. Existing application connections can break. A second web replica on the same Host doesn't provide a second agent. Move traffic to independent healthy placements where possible and plan for a single database Host to be temporarily unavailable.
+
+## Install a specific CLI release
+
+To reproduce the current guide's Linux CLI version:
+
+```sh
+curl -fsSL https://basedef.sh/install.sh | BASEDEF_VERSION=v0.2.1 sh
+export PATH="$HOME/.local/bin:$PATH"
+basedef --version
+```
+
+The installer selects the operator's architecture. Bootstrap packages that running binary by default. For mixed architectures, supply a verified **static Linux** `BASEDEF_AGENT_BINARY` matching each target and run separate bootstrap commands per architecture. Check that an old override in CI won't silently deploy the wrong agent. See [installation and verification](getting-started.md#build-the-cli).
+
+## From v0.2.0 to v0.2.1
+
+The CLI fixes destination selection for aliases and packaging during an operator upgrade. Host agents add iroh connection recovery and a custom userspace Tailscale login server. Existing Wires don't need new identities. This upgrade alone does not require recreating all application containers.
+
+1. First validate your **currently supported** Manifest. Leave `wire.tailscale.login_server` out until the affected agents support it. Save a baseline request from each important caller.
+2. Review the enrollment policy and who is running the replacement. The current operator will be enrolled as an administrator. Re-supply every required agent environment name, even if its value hasn't changed. An omitted `--env` is not inherited from the old container.
+3. Replace one Host, then check its pins, control and actual application paths before the next. Don't rely on `boot.limit` to make a multi-Host bootstrap safe.
+
+For `edge` in the production example, whose Tunnel token comes from the operator's dotenv file:
+
+```sh
+basedef -d prod --host edge host bootstrap --replace
+basedef -d prod --host edge host status
+basedef -d prod --host edge secrets check
+basedef -d prod --host edge switchboard routes
+basedef -d prod --host edge ingress logs --tunnel -n 20
+```
+
+If the agent instead needs `env://CF_API_TOKEN`, the replacement command must include `--env CF_API_TOKEN` along with any other required names. Use this as an alternative, not a second replacement. The command needs Docker-level access, not a Deploy-only token. Check the agent version directly and test a private call to each backend and an HTTPS request from outside.
+
+Repeat for the other Hosts. Once the agents are current, review and apply any new configuration on all affected Hosts. For Headscale, see [userspace enrollment and node state](tailscale.md). For a socket-activated systemd Engine, `host bootstrap` doesn't enable boot-time startup; separately review the privileges of [host setup](hosts.md).
+
+## From v0.1.0 to v0.2.x
+
+This transition changes how workloads attach to the private network. Plan a coordinated maintenance window. Do not assume old and new agents can route across the migration. Back up agent state and application data first.
+
+- **Before:** list every receiving Service and accessory, clients using implicit short names and every ingress Host with a remote backend. Choose explicit Callsigns and container ports. Give callers and receivers matching Wire memberships. A caller can have no inbound name.
+- **Change client addresses:** for an accessory keyed `redis` with `callsign: cache`, use `cache.wire:6379`, or `cache.data.wire:6379` for just `data`. Old names are not aliases. Replace hardcoded URLs in configuration and secret sources as well as code. Validate each destination separately.
+- **Replace agents:** keep the original Base names and private volumes, pass all required environment names, recheck both public pins and resolve every mismatch before proceeding. Apply the reviewed Manifest to all Hosts.
+- **Recreate workloads:** the new internal Wire bridge and container DNS settings are applied on **creation**. A start or restart won't add them. Recreate every accessory and Service, including outbound-only workers. Use the correct retained or registry images, plan downtime for stop-first accessories and bring dependencies back first.
+
+For example, after the approved Apply, using prebuilt image tags that actually exist in your registry:
+
+```sh
+basedef -d prod --host data accessory reboot redis
+basedef -d prod --host data status redis
+basedef -d prod deploy inference -P --version model-v7
+basedef -d prod status inference
+basedef -d prod deploy api -P --version api-v42
+basedef -d prod status api
+```
+
+Pause after each Status check and test the real protocol. An accessory reboot is a new Release, not a command to migrate PostgreSQL data or convert a Redis persistence format. Use [database-specific procedures](accessories.md) for that work.
+
+## If an upgrade stops halfway
+
+Stop advancing Hosts. Identify which agents were replaced, which accepted Apply and which workloads were recreated. Check identity and application data before trying to restore any agent snapshot. Replacing a CLI binary does not reverse a storage or network migration. `basedef rollback` rolls back an application image, **not** the agent, control policy, Manifest or Docker networking.
+
+For an incompatible new field, restore a reviewed configuration that the installed agents understand. For a failed replacement, verify access to the same Engine and the original state volume before retrying with an approved binary. If the Host or its identity was lost, follow [recovery](recovery.md) rather than deleting its pin. Finally, update CI version pins and [the optional coding-agent skill](agent-skill.md#update-an-existing-installation) independently.

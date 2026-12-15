@@ -5,7 +5,7 @@ license: MIT
 compatibility: Targets basedef 0.2.1 on Linux. Local review needs project files. Validation needs the CLI. Bootstrap and builds require Docker access. Remote operations need authorized Host access.
 metadata:
   author: kush-js
-  version: "1.1.0"
+  version: "1.2.0"
 ---
 
 # Operate basedef
@@ -20,6 +20,8 @@ Read only the references needed for the request. Paths are relative to this skil
 - [Networking and TLS](references/traffic.md): choose Wires, validate opt-in Callsigns and Host-qualified names, check cross-Base import/export permissions, expose an HTTPS endpoint or rotate an origin certificate.
 - [Access and secrets](references/access.md): enroll Hosts or controllers, change policy, set up GitHub Actions OIDC, dotenv, Deadbolt or 1Password.
 - [Operations and recovery](references/operations.md): exact command choices, rollout ordering, diagnostics, failed candidates, pruning and data safety.
+
+For longer worked examples, the public manual includes a [local rollback exercise](https://basedef.sh/docs/first-deploy/), [three-Host lab](https://basedef.sh/docs/multi-host/), [Kamal migration](https://basedef.sh/docs/kamal/), [CI workflows](https://basedef.sh/docs/ci-recipes/) and [incident recovery](https://basedef.sh/docs/recovery/). These are optional references, not permission to run a lab or change an environment.
 
 ## Start with intent and scope
 

@@ -4,6 +4,8 @@
 
 There is **no default secret manager**. Omit `secrets` unless you want to set an env-file path, configure 1Password Connect or choose the provider for `secret://`. Supply references in the Manifest, never literal credentials.
 
+For a worked example, follow a value [from operator file to running replica](environment.md). For vault setup and secure pairing, use the [Deadbolt and 1Password runbooks](secret-providers.md).
+
 ## Start with an env file
 
 `basedef init` creates an optional `.basedef/secrets` template with owner-only permissions on the operator. Keep it out of source control **and** every applicable Docker build context. Example contents, with non-sensitive sample values:
@@ -73,7 +75,7 @@ Values must be nonempty UTF-8 text, contain no NUL and fit the 10 MiB per-value 
 
 1. Use a vault scoped to the target environment. A paired Host is a vault device, **not** a reader limited to the fields listed in its Manifest. Set an explicit `deadbolt://` reference first. To create a vault, install the Deadbolt CLI on the trusted workstation and run `basedef secrets init prod`. Skip initialization for an existing vault.
 2. Run `basedef host bootstrap` and `basedef manifest apply`. The agent provisions the pinned sidecar only where an effective reference needs it. Linux x86-64 and arm64 are supported. If Wire or ingress needs the vault immediately, the first Apply may fail after recording the initial Manifest. Pair, then repeat Apply.
-3. On a trusted, unlocked device, run `deadbolt -v prod devices add`. Keep it online. In another terminal run `basedef --host edge secrets pair-host` and supply the fresh four-word code on stdin. Don't put it in arguments, chat or a script. Repeat separately for each new Host.
+3. On a trusted, unlocked device, run `deadbolt -v prod devices add`. Keep it online. Supply the fresh four-word invitation to `basedef --host edge secrets pair-host` on stdin. The CLI doesn't hide terminal input: use the [hidden-input Bash example](secret-providers.md#enroll-then-pair-one-host-at-a-time). Don't put the code in arguments, chat or a script. Repeat separately for each new Host.
 4. Check `basedef --host edge secrets status` and `basedef --host edge secrets check`. Confirm sync before deploying. `check` tests reference resolution; it does not prove that an external API will accept the credential.
 
 The sidecar keeps vault state in `bd-<base>-deadbolt-state`; the private agent volume holds its unattended unlock key. Compromise of both compromises access. The agent unlocks on reconciliation or demand. Do not replace missing keys to silence an error. On retirement, revoke the device from a trusted device and rotate values it could read.

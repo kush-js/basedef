@@ -4,6 +4,8 @@
 
 Separate **who can deploy**, **who can pull an image**, and **what the Service can read**. An iroh Deploy credential does not log the builder into a registry or unlock a vault.
 
+For a complete worked example, [grant a reader access for one hour](access-policy.md) or [publish and deploy from separate CI jobs](ci-recipes.md).
+
 ## Control paths
 
 | `control.transport` | How commands reach the Host |
@@ -35,9 +37,9 @@ Replace the example ID before checking the Manifest. `service` and `expires` (Un
 | Scope | Remote operations |
 | --- | --- |
 | `read` | Status, Release history, logs, routes, audit, secret status, lock status and Host identity |
-| `deploy` | Pull or deploy a registry version of an approved workload; no local-image selection |
+| `deploy` | Pull or deploy a registry version of an approved workload, including prebuilt `boot` and `reboot`; no local-image selection |
 | `exec` | Execute a command inside the workload. Treat as access to all its secrets. |
-| `admin` | Includes the other scopes; unscoped admin is required for Apply, lock changes, lifecycle operations, rollback, pruning, pairing, secret checks, ingress sync and `--local-image`. |
+| `admin` | Includes the other scopes; unscoped admin is required for Apply, lock changes, `start`, `stop`, `restart`, `remove`, rollback, pruning, pairing, secret checks, ingress sync and `--local-image`. |
 
 Only share the **public** `.basedef/<base>.pins.yml`. Record it for each destination. `endpoint` authenticates the control agent; `wire` authenticates its Wire peer. Never silence a mismatch by blindly deleting the file. Check the target Engine and restore the old state or verify a deliberate replacement out of band.
 
@@ -48,9 +50,12 @@ For a [cross-Base Wire](networking.md#connect-two-bases), exchange only the rele
 A trusted admin can issue a token for one Base and optionally one workload. `--ttl` is in seconds, default 600, range 1–3600. The command writes a **secret** to stdout. Send it directly to a secure credential store, not a terminal transcript. For a private shell with tracing off:
 
 ```sh
-export BASEDEF_DEPLOY_TOKEN="$(basedef auth token --service api --ttl 300)"
-basedef deploy api -P --version v42
-unset BASEDEF_DEPLOY_TOKEN
+(
+  set +x
+  set -eu
+  token=$(basedef auth token --service api --ttl 300)
+  BASEDEF_DEPLOY_TOKEN="${token:?}" basedef deploy api -P --version v42
+)
 ```
 
 The token is reusable until expiry while the issuer remains authorized. The token proof is bound to a specific connection. It cannot authorize `status`, `logs`, `rollback`, `exec` or `manifest apply`. Use a separately authorized reader to inspect the result. Do not configure a token and OIDC simultaneously.

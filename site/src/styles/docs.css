@@ -1,8 +1,15 @@
 .docs { display: grid; grid-template-columns: 195px minmax(0, 1fr) 188px; column-gap: clamp(36px, 4vw, 72px); align-items: start; padding-block: 48px 72px; }
 .guide-navigation, .contents { position: sticky; top: 108px; max-height: calc(100dvh - 126px); overflow: auto; scrollbar-width: thin; font-size: 15px; }
-.guide-navigation summary { display: none; }
-.guide-navigation h2, .contents h2 { font: 12px/1.2 var(--mono); letter-spacing: .09em; text-transform: uppercase; color: var(--muted); margin: 0 0 10px; }
-.guide-navigation section + section { margin-top: 24px; }
+.guide-navigation summary { display: flex; align-items: center; justify-content: space-between; padding: 12px 0; cursor: pointer; list-style: none; }
+.guide-navigation summary::-webkit-details-marker { display: none; }
+.guide-navigation > details > summary { display: none; color: var(--signal); }
+.guide-navigation [open] > summary svg { transform: rotate(180deg); }
+.guide-navigation nav summary, .contents h2 { font: 12px/1.2 var(--mono); letter-spacing: .09em; text-transform: uppercase; color: var(--muted); }
+.guide-navigation nav summary:hover, .guide-navigation nav [open] > summary { color: var(--fg); }
+.guide-navigation nav summary:focus-visible { outline-offset: -2px; }
+.guide-navigation nav details + details { border-top: 1px solid var(--rule); }
+.guide-navigation nav details[open] { padding-bottom: 12px; }
+.contents h2 { margin: 0 0 10px; }
 .guide-navigation a, .contents a { display: block; color: var(--sub); text-decoration: none; padding-block: 5px; line-height: 1.45; }
 .guide-navigation a { position: relative; padding-left: 16px; }
 .guide-navigation [aria-current]::before { content: ''; width: 6px; height: 6px; background: currentColor; position: absolute; left: 1px; top: 13px; }
@@ -48,10 +55,11 @@ article tr:nth-child(even) td { background: #141613; }
 @media (max-width: 800px) {
   .docs { display: block; padding: 0 0 44px; }
   .guide-navigation { position: static; max-height: none; border-bottom: 1px solid var(--rule); margin-bottom: 34px; }
-  .guide-navigation summary { display: flex; align-items: center; justify-content: space-between; color: var(--signal); padding: 13px 0; cursor: pointer; list-style: none; }
-  .guide-navigation [open] summary svg { transform: rotate(180deg); }
-  .guide-navigation nav { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; padding: 18px 0; }
-  .guide-navigation section + section { margin: 0; }
+  .guide-navigation > details > summary { display: flex; }
+  .guide-navigation nav { border-top: 1px solid var(--rule); }
+  .guide-navigation nav a { padding-block: 10px; }
+  .guide-navigation [aria-current]::before { top: 18px; }
+  .continuation { flex-wrap: wrap; }
   article { font-size: 16px; }
   article h2 { font-size: 26px; }
   article table { display: block; overflow: auto; font-size: 14px; }
