@@ -2,14 +2,15 @@
 
 [basedef v0.4.0](https://github.com/kush-js/basedef/releases/tag/v0.4.0) deploys Docker services across Linux hosts and connects them by name on a private Wire. Start with the [private nginx demo](examples.md#run-a-private-web-server) or [upgrade existing Hosts](getting-started.md#change-or-upgrade).
 
-Use `basedef --version` and `basedef <command> --help` to check your installed CLI. The [original design](../DESIGN.md) also discusses proposals that aren't commands.
+New to the terminology? Start with the [CLI quick reference](quick-reference.md). For the exact syntax in your version, use `basedef --version` and `basedef <command> --help`. The [original design](../DESIGN.md) also discusses proposals that aren't commands.
 
 ## Start here
 
 1. [Install basedef](getting-started.md) and check the target Engine. If you just want to try it, [run nginx privately](examples.md#run-a-private-web-server) without building an image.
 2. [Make your first Deploy](first-deploy.md). Build two versions locally, reject an unhealthy candidate and roll back. No domain or registry account required.
-3. [Connect three Hosts](multi-host.md). Use public images to pass an HTTP request through two agents and authenticate to Redis. Then prove that a caller on the wrong Wire is denied.
-4. [Deploy your own application](project.md) or [move from Kamal](kamal.md). Separate the initial setup from the commands you'll run on a normal release day.
+3. [Deploy multiple applications](multiple-apps.md). Put an API and inference server on one Wire and update either Service without restarting the other.
+4. [Connect three Hosts](multi-host.md). Use public images to pass an HTTP request through two agents and authenticate to Redis. Then prove that a caller on the wrong Wire is denied.
+5. [Deploy your own application](project.md) or [move from Kamal](kamal.md). Separate the initial setup from the commands you'll run on a normal release day.
 
 Choose [independent dev and production Manifests](project-layout.md), or tune [health checks and automatic rollback](health.md).
 
@@ -33,20 +34,7 @@ Already operating a Base? Jump to the [CLI reference](commands.md), [troubleshoo
 
 ## Vocabulary
 
-| Term | Meaning |
-| --- | --- |
-| Base | An environment named by `base`. Use distinct names for separate environments. |
-| Site | A named grouping of Hosts. Nearest routes prefer the same Site after local targets. It does not provision machines. |
-| Host | A Linux machine with a Docker Engine and an enrolled basedef agent. |
-| Manifest | The YAML desired state, merged with an optional destination overlay. |
-| Service | A deployed application or worker. An accessory is a separately managed supporting workload. |
-| Artifact | The container image, identified by repository and tag or digest. |
-| Release | A version installed on a Host. The journal records the image ID, container IDs and any secret volume. |
-| Deploy | Create a Release and switch traffic to the ready replicas. |
-| Status | Host reachability and the readiness of deployed workloads. |
-| Wire | A private DNS and TCP scope for member workloads. A Base has `default` and optional named Wires. |
-| Callsign | Explicit receiving name for a Service or accessory. A TCP port is also needed for a route. |
-| Switchboard | Each agent's directory of Wire names, placements and live endpoints, used for DNS and TCP routing. |
+A **Base** is the environment. A **Service** is one application in it. A **Host** runs its containers. A **Wire** connects it to other applications. The [CLI quick reference](quick-reference.md) explains each term, how to read a command and which operation changes what.
 
 ## Example project
 

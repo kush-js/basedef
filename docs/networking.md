@@ -112,6 +112,8 @@ To add a Host, define it, bootstrap it with `--host`, verify the new public iden
 
 ## Connect two Bases
 
+Separate applications don't require separate Bases. For one environment, [put the API and inference Services on one Wire](multiple-apps.md). Use the peer configuration below when the Bases have separate administration or configuration.
+
 A named Wire is private to its Base until both operators explicitly connect their Hosts. Giving two Wires the same name doesn't connect them. Foreign peers use **iroh only**, never `default`, and grant no Deploy or other control access.
 
 Here `shop` on `edge` calls Redis in `storage` on `db1`. In the reverse direction `db1` can reach the `shop` API. Both join `africa` only. This example uses a disposable nginx server and Redis instance; add application credentials, storage and backups before using real data.

@@ -2,6 +2,8 @@
 
 [Docs](README.md) · [Command reference](commands.md) · [Control and CI](control-and-ci.md)
 
+Running more than one application? [Use a shared Manifest and deploy one Service by name](multiple-apps.md). `basedef deploy api` doesn't release `inference`. A bare `basedef deploy` targets all matching Services.
+
 ## Choose the right operation
 
 | What changed? | Command for Service `api` |

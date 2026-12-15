@@ -8,6 +8,7 @@ import examples from '../../../docs/examples.md?raw';
 const demo = examples.split('```yaml\n')[1].split('```')[0].trimEnd();
 const chapters = [
   ['First Deploy', 'Build two versions, reject an unhealthy candidate and roll back.', 'first-deploy'],
+  ['Multiple applications', 'Deploy an API and inference server independently on one Wire.', 'multiple-apps'],
   ['Three-Host lab', 'Route HTTP and authenticated Redis traffic over private Wires.', 'multi-host'],
   ['Moving from Kamal', 'Translate roles, hooks and secrets before switching traffic.', 'kamal'],
   ['Ingress & TLS', 'Use Caddy or HAProxy, or keep ports closed with Cloudflare Tunnel.', 'ingress'],

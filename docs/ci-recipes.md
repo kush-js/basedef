@@ -4,6 +4,8 @@
 
 How do you ship a reviewed commit to `edge` without giving the publisher Host access or the Deploy job a registry password? Use two clean runners. The first pushes `api` under a write-once commit tag. The second requests a Deploy of that tag over iroh. The agent pulls with its own credentials and starts the Service using its **installed** Manifest.
 
+For [two application repositories sharing one Base](multiple-apps.md#one-repository-or-two), use a grant and a named Deploy per Service. Give both Deploy jobs the same reviewed Manifest and public pins, not independent partial Manifests to apply.
+
 ## Prepare the registry and Host
 
 Use the [example Manifest](examples/basedef.yml) as `basedef/basedef.yml` in the application repository. This recipe uses the Base `inference-demo` without an overlay, a Linux amd64 `edge` and `./api/Dockerfile`. It gives `api` a **different registry hostname** from `inference` so only `edge` needs this pull credential. Merge the following into the existing top-level keys; keep the other Service settings and any intended controller grants.

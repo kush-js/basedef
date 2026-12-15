@@ -1,8 +1,10 @@
 // Labels are navigation copy. The page contents and headings come from docs/*.md.
 export const groups = [
   { title: 'Start here', pages: [
-    ['README', 'Overview'], ['getting-started', 'Getting started'], ['first-deploy', 'First Deploy'],
-    ['multi-host', 'Three-Host lab'], ['examples', 'Examples'], ['kamal', 'Moving from Kamal'],
+    ['README', 'Overview'], ['quick-reference', 'CLI quick reference'],
+    ['getting-started', 'Getting started'], ['first-deploy', 'First Deploy'],
+    ['multiple-apps', 'Multiple applications'], ['multi-host', 'Three-Host lab'],
+    ['examples', 'Examples'], ['kamal', 'Moving from Kamal'],
   ] },
   { title: 'Configuration', pages: [
     ['project-layout', 'Project layout'], ['project', 'Init, setup & apply'],

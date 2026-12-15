@@ -1,6 +1,6 @@
 # basedef CLI reference
 
-[Docs](README.md) · [Manifest](manifest.md) · [Deployments](deployments.md) · [Access scopes](control-and-ci.md)
+[Docs](README.md) · [Quick reference and terminology](quick-reference.md) · [Manifest](manifest.md) · [Deployments](deployments.md) · [Access scopes](control-and-ci.md)
 
 ```text
 basedef [GLOBAL OPTIONS] COMMAND [SUBCOMMAND] [ARGUMENTS] [OPTIONS]
@@ -17,6 +17,7 @@ basedef [GLOBAL OPTIONS] COMMAND [SUBCOMMAND] [ARGUMENTS] [OPTIONS]
 | Enroll Docker or replace an agent | `host setup`, `host bootstrap` | [SSH and Docker access](hosts.md) · [Upgrade steps](upgrading.md) |
 | Publish or prefetch an Artifact | `build`, `registry` | [Buildx examples](builders.md) · [Test a private pull](registry.md#test-a-pull-without-switching-traffic) |
 | Change the serving version | `setup`, `deploy`, `redeploy`, `rollback` | [First Deploy](first-deploy.md) · [Canary rollout](rollout.md#canary-one-host) · [Hooks](hooks.md) |
+| Update one application in a shared Base | `deploy api`, `service releases api` | [Independent API and inference Deploys](multiple-apps.md) |
 | Start or stop containers | `service`, `accessory` | [Worker lifecycle](services.md) · [Stateful workloads](accessories.md) |
 | Trace a request on a single Host | `status`, `logs`, `service exec`, `accessory exec` | [Inspect a time window and a replica](logging.md) |
 | Test a private address | `callsign`, `switchboard routes` | [Cross-Host protocol checks](multi-host.md#test-from-the-actual-callers) |

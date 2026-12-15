@@ -9,6 +9,7 @@
 <p align="center">
   <a href="#quickstart">Quickstart</a> ·
   <a href="https://basedef.sh/docs/">Documentation</a> ·
+  <a href="docs/quick-reference.md">CLI quick reference</a> ·
   <a href="https://basedef.sh/docs/commands/">CLI reference</a> ·
   <a href="docs/examples.md">Examples</a> ·
   <a href="https://github.com/kush-js/basedef/releases/latest">Latest release</a>
@@ -79,7 +80,9 @@ Next, [build a local image, fail a readiness check and roll back](https://basede
 
 ## One private network, three Hosts
 
-The [multi-Host Manifest](docs/examples/basedef.yml) puts the API, inference Service and Redis accessory on separate machines. The API uses the same private names whether the Hosts sit in one rack or span providers.
+**One Base can run multiple applications.** Give `api` and `inference` their own entries under `services` in one Manifest. They share the default Wire but have separate images and Release histories. `basedef deploy api` updates only the API. [Deploy both from one repository or separate CI pipelines](docs/multiple-apps.md).
+
+The [multi-Host Manifest](docs/examples/basedef.yml) adds a Redis accessory and puts each workload on a separate machine. The API uses the same private names whether the Hosts sit in one rack or span providers.
 
 ```mermaid
 flowchart LR

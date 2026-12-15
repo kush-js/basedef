@@ -4,6 +4,8 @@
 
 How do you add a queue consumer without opening another port or restarting the API every time you change the worker count? Give each process its own Service. Two Services can share an Artifact but have separate commands, placements, credentials, readiness checks and Release histories.
 
+Have two different images or repositories instead? [Run an API and inference server on one Base](multiple-apps.md) with a private connection and separate release pipelines.
+
 ## Add a worker to the API project
 
 Start with the [three-Host example](examples/basedef.yml) adapted to your project as `basedef/basedef.yml`. Keep `api` on `edge`, `inference` on `gpu` and `redis` on `data`. Add **this entry under `services`**, alongside `api`. This assumes your API image also contains a long-running `/app/bin/worker` that consumes the `reports` queue, accepts `REDIS_URL` and can run as UID 1000.

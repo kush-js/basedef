@@ -1,0 +1,92 @@
+# CLI quick reference
+
+[Docs](README.md) · [All commands and flags](commands.md) · [Manifest fields](manifest.md) · [Multiple applications](multiple-apps.md)
+
+A **Base** is an environment. A **Service** is one application in it. A **Host** is where it runs. A **Wire** is how it talks to other applications.
+
+```sh
+basedef --host edge \
+  deploy api -P \
+  --version api-v43
+```
+
+Read this as: in the Base selected by my Manifest, deploy only the `api` Service on `edge`. Pull the already published tag `api-v43`. Don't build or push an image. The Service must already be assigned to `edge`.
+
+## Project and machines
+
+| Term | Meaning |
+| --- | --- |
+| **Base** | The environment named by `base`, such as `platform-prod`. It can contain many applications and machines. There's no separate `base` command. |
+| **Manifest** | The desired configuration in `basedef/basedef.yml` by default. `basedef manifest` shows the local result, not the live Host settings. |
+| **Destination** | A named overlay selected by `-d`, such as `prod`. It changes the Base only if it changes `base`. |
+| **Host** | One Linux machine running Docker. Its key, such as `edge`, is what you pass to `--host`; `address` is how you reach it for enrollment. |
+| **Site** | A group of Hosts, often a region or provider. Used for `--site` selection and nearby routing, not automatic placement. |
+| **Host tag** | A label such as `compute` used by `--tag` to filter Hosts. Not an image tag or a hardware request. |
+| **Agent** | The basedef container on each Host for this Base. It manages Docker, health checks, private DNS and routing. |
+| **Controller** | An operator or automation identity authorized to send commands. The CLI runs on a laptop or CI runner. |
+| **Pin** | A verified public Host identity in `basedef/<base>.pins.yml`. `endpoint` is for iroh control; `wire` is for private traffic. Neither is the controller's private key. |
+
+## Applications and versions
+
+| Term | Meaning |
+| --- | --- |
+| **Workload** | A Service or accessory. Use its Manifest key in CLI commands, not the image or DNS name. |
+| **Service** | An independently deployable app or worker, such as `api` or `inference`. Each has its own placement and Release history. |
+| **Accessory** | A separately managed dependency such as Redis or PostgreSQL. Ordinary Service Deploys leave it alone. Data persistence requires storage and backups. |
+| **Replica** | One running copy of a Service. `replicas: 2` means two per assigned Host. |
+| **Artifact** | A Docker image identified by its repository and tag or digest. A **registry** stores these images. |
+| **Deploy** | The operation that creates a Release. New Service replicas must pass readiness before traffic switches. |
+| **Release** | One installed version of a workload on a Host, including the actual image ID and containers. Retained Releases provide rollback targets. |
+| **Status** | Host reachability and workload readiness. `api healthy 2/2 Release api-v43` means both expected replicas on that Host passed. Read the counts, not just the exit code. |
+| **Hook** | An executable in `basedef/hooks/` that runs on the operator during a build or Deploy. |
+| **Secret reference** | A source such as `dotenv://API_KEY`, not the value itself. See [secret sources](secrets.md) for where each value is resolved. |
+
+## Networking
+
+| Term | Meaning |
+| --- | --- |
+| **Wire** | A private DNS and TCP network within a Base. Omit workload `wires` to join `default`. A named Wire requires explicit membership. |
+| **Callsign** | An explicit receiving name. `callsign: inference` plus `port: 8000` gives `inference.wire:8000` on `default`. An outbound-only caller doesn't need a Callsign. |
+| **Switchboard** | Each agent's directory and router for Callsigns. It prefers healthy local placements, then the same Site, then other Hosts. |
+| **Transport** | How traffic travels. `wire.transport` selects iroh, WireGuard or Tailscale for application traffic. `control.transport` separately determines how the CLI reaches agents. |
+| **Ingress** | Incoming HTTP traffic routed to a Service by Caddy or HAProxy, directly or via a Tunnel. A private Wire name doesn't publish a Host port. |
+| **Route** | A destination for traffic. A Wire route maps a private name and port to a workload. An ingress route maps an HTTP hostname to a Service. |
+
+`inference.wire:8000` selects a ready placement on the default Wire. `inference.gpu.wire:8000` targets only Host `gpu`. On a named Wire `compute`, the corresponding names are `inference.compute.wire:8000` and `inference.gpu.compute.wire:8000`. [Addressing rules](networking.md#addressing-and-traffic)
+
+## Which command do I need?
+
+These are alternatives, not a script. Examples use the [API and inference Base](multiple-apps.md). Add the same environment selectors to every command.
+
+| Command | Effect |
+| --- | --- |
+| `init` | Create local starter files. No Host contact. |
+| `manifest check` / `manifest apply` | Validate locally / install the complete configuration on selected agents. Neither rolls out an image. |
+| `host bootstrap` / `host setup --yes` | Enroll a Docker-ready machine / authorize remote Docker preparation and enrollment. Neither deploys the app. |
+| `setup api` | Bootstrap, apply, boot missing accessories and deploy `api`. Use for initial setup, not every release. |
+| `deploy api` | Build, push and deploy only `api`. Bare `deploy` selects **all matching Services**. |
+| `redeploy api` | Create a Release from a prebuilt image, like `deploy api -P`. Specify a tag if needed. |
+| `service releases api` | List current and retained versions by Host. |
+| `rollback api-v42 --service api` | Recreate `api` from a retained image with current settings and secrets. Does not restore data. |
+| `service start`, `stop`, `restart` | Operate on existing containers. Append the Service name. |
+| `service boot` / `reboot` | Create a new prebuilt Release. Both differ from `restart`. |
+| `accessory` | Same lifecycle verbs for dependencies. Explicit `boot` and `reboot` replace the old instance **stop-first**. |
+| `status api` / `logs api -f` | Check current health / follow current Docker logs. `-n` sets lines per container, `-t` adds timestamps. |
+| `service exec api …` | Run a program in the first current replica on each selected Host. |
+| `callsign inference` | Compute an address from local YAML. Doesn't contact the model. |
+| `switchboard routes` | Inspect the installed private directory on selected agents. Doesn't prove the backend works. |
+| `ingress logs` / `ingress sync` | Read proxy logs / reconcile the installed proxy settings. |
+| `build` / `registry` | Build, push or prefetch images / manage operator registry login. |
+| `auth` / `secrets` | Manage controller credentials / inspect or pair secret sources. `auth token` prints a secret. |
+| `audit` / `lock` | Read the Host journal / inspect or change the maintenance lock. A held lock blocks your Deploy too. |
+| `prune` / `service remove` | Delete history beyond retention / delete all Releases of a Service on selected Hosts. Both can remove rollback options. |
+
+## Selectors and aliases
+
+- `--manifest PATH` (`-c`) reads a complete file. `--destination prod` (`-d prod`) merges a sibling overlay instead of selecting it alone. [Examples](project-layout.md)
+- `--host edge,gpu`, `--site east` and `--tag compute` narrow the target Hosts. Combined filters must all match. They never change placement or permissions.
+- `-P` (`--skip-push`) skips build **and** push. Hosts still pull. `--local-image` skips the pull as well and requires the image on every selected Engine.
+- `--version` at the top level prints the CLI version. `deploy api --version api-v43` selects an image tag.
+- `app` means `service`, `proxy` means `ingress`, and `details` means `status`. Under `service` or `accessory`, `containers` and `artifacts` mean `releases`.
+
+Use `basedef help`, `basedef deploy --help` or `basedef help service logs` for installed syntax. See the [complete CLI reference](commands.md) for parameters, access requirements and destructive operations.
