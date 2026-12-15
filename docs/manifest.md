@@ -59,9 +59,9 @@ Use these fields under `services.<name>` or `accessories.<name>`. No shorthand `
 | --- | --- |
 | `hosts` | Required nonempty list of distinct known Hosts. Order determines a workload's rollout batches. |
 | `artifact` | Required repository, optionally tagged or pinned by digest. Include the registry host in the image path; `registry.server` is not prepended. |
-| `callsign` | Optional explicit receiving name. No default or automatic workload-key alias. Requires a `port` to create DNS and TCP routes. |
+| `callsign` | Optional explicit receiving name. Reserves the name on every joined Wire, even without a `port`. Requires at least one Wire and a `port` to create DNS and TCP routes. No automatic workload-key alias. |
 | `port` | Container TCP port `1–65535`. Used for readiness, ingress and opted-in Wire routes. Does not publish the port on the Host. |
-| `wires` | List of memberships for calling and receiving. Omit for `[default]`; `[asia]` joins only `asia`, `[default, asia]` joins both and `[]` joins none. No Callsign or port is needed to call. |
+| `wires` | List of distinct memberships for calling and receiving. Omit for `[default]`; `[asia]` joins only `asia`, `[default, asia]` joins both. To join none, set `[]` **and omit `callsign`**. No Callsign or port is needed to call. |
 | `replicas` | Positive number **per Host**; default `1`. Accessories must use `1`. |
 | `cmd` | List of arguments replacing Docker `Cmd`, not the entrypoint. Use an explicit shell only if the image provides it. |
 | `user` | Docker user string such as `"1000:1000"`. Use a numeric UID for mounted secrets. |
@@ -72,6 +72,18 @@ Use these fields under `services.<name>` or `accessories.<name>`. No shorthand `
 | `health` | Optional HTTP path and readiness timing below. |
 | `env` | `clear` string map, `secret` list or reference map, `files` reference map. Local entries override inherited names in the same map. Do not mix clear and secret definitions for the same variable. |
 | `builder` | Buildx settings below. Accessories use prebuilt images; the `build` commands target Services. |
+
+### Wire transport
+
+`wire.transport` selects `iroh` (default), `wireguard` or `tailscale` for same-Base traffic. It does not select how the CLI reaches agents. See [transport examples and port requirements](networking.md#choose-one-transport-per-base).
+
+| Field | When to use it |
+| --- | --- |
+| `wire.peers` | Same-Base Host keys mapped to public Wire pins. Normally populated by bootstrap. |
+| `wire.wireguard.hosts` / `hub` | Per-Host key references and addresses, with direct UDP peers or an external hub. |
+| `wire.tailscale.mode` | `userspace` (default) runs a managed container. `host` reuses an existing node. |
+| `wire.tailscale.auth_key` / `login_server` | Userspace requires a key reference. Optional `login_server` selects a Headscale origin. Omit both in Host mode. |
+| `wire.tailscale.addresses` / `port` | Host-to-tailnet IPv4 map, required for every Host in Host mode. The peer TCP port defaults to `16421`. |
 
 ### Wire names and peers
 
@@ -89,6 +101,15 @@ For a foreign Host use `wires.<wire>.peers.<remote-host>` on a named Wire with i
 | `exports` | List of local receiving Callsigns offered to this specific peer, e.g. `[api]`. Omit if not serving this peer. |
 
 Both sides must pin each other and match imports to exports. The caller and receiver must belong to the named Wire. No forwarding through a third Host. See [complementary Manifests](networking.md#connect-two-bases).
+
+### Public ingress
+
+Omit `ingress` for private-only Services. Otherwise set `ingress.hosts`, `ingress.routes` (hostname to **Service key**) and optionally `ingress.proxy` (`caddy` or `haproxy`). Choose one path:
+
+- **Host TCP 443:** use automatic TLS, `ingress.tls.cloudflare` for DNS-01 or `ingress.tls.certificate_pem` and `private_key_pem` for a supplied certificate.
+- **Outbound Cloudflare Tunnel:** set `ingress.tunnel` to the connector token reference and omit `ingress.tls`. A DNS API token is not a connector token.
+
+See [Ingress and certificates](ingress.md) for remote backends, Cloudflare source checks and certificate renewal.
 
 ### Readiness and rollout
 

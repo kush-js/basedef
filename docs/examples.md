@@ -52,4 +52,12 @@ basedef manifest check
 basedef -d prod manifest check
 ```
 
-These commands don't contact Hosts. Replace the sample addresses, registry paths, Dockerfiles and public domain before deploying. Provide `SESSION_KEY` in `.basedef/secrets` and both `SESSION_KEY` and `TUNNEL_TOKEN` in `.basedef/secrets.prod` for production. Follow [staged enrollment](getting-started.md#staged-enrollment-for-multiple-hosts) to bring up Redis and inference before the API.
+These commands don't contact Hosts. Replace the sample addresses, registry paths, Dockerfiles and public domain before deploying. The Redis example demonstrates routing, not database hardening. Add authentication and a backup policy before storing real data.
+
+Provide `SESSION_KEY` in `.basedef/secrets` for the Base Manifest. For `-d prod`, put both `SESSION_KEY` and the Tunnel connector's `TUNNEL_TOKEN` in `.basedef/secrets.prod`. Configure the [public Tunnel hostname](ingress.md#cloudflare-tunnel) to forward to `http://127.0.0.1:8080` and preserve Host. Follow [staged enrollment](getting-started.md#staged-enrollment-for-multiple-hosts) with `-d prod` on **every** command. After the API Deploy:
+
+```sh
+basedef -d prod status api
+basedef -d prod --host edge ingress logs --tunnel -n 20
+curl -fsS https://api.example.org/health
+```

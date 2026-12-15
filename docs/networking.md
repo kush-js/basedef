@@ -18,11 +18,11 @@ The first two commands compute `cache.wire:6379` and `cache.data.wire:6379` from
 
 ## Addressing and traffic
 
-There is no implicit Callsign. `port` alone can support readiness checks and local ingress; it doesn't create a Wire name. A Callsign without a port has no DNS or TCP target. With `callsign: cache` on `redis`, use `cache.wire`, not `redis.wire`, `redis.data.wire` or bare `cache`. No application port is published on the Host.
+There is no implicit Callsign. `port` alone can support readiness checks and local ingress; it doesn't create a Wire name. A Callsign without a port reserves the name on each joined Wire but has no DNS or TCP target. With `callsign: cache` on `redis`, use `cache.wire`, not `redis.wire`, `redis.data.wire` or bare `cache`. No application port is published on the Host.
 
 ### Join one or more Wires
 
-`wire` (singular) sets the Base's transport. Top-level `wires` declares additional named Wires. `default` always exists; don't declare it. On **each** Service or accessory, omitting `wires` means `[default]`. An explicit list **replaces** that default. `wires: []` disables Wire access in both directions.
+`wire` (singular) sets the Base's transport. Top-level `wires` declares additional named Wires. `default` always exists; don't declare it. On **each** Service or accessory, omitting `wires` means `[default]`. An explicit list **replaces** that default. To disable Wire access in both directions, set `wires: []` and remove `callsign`. A Callsign with no memberships fails validation.
 
 ```yaml
 base: shop
@@ -224,7 +224,18 @@ wire:
 
 `userspace` is the default Tailscale mode. Bootstrap each relevant Host with `--env TS_AUTHKEY` or use another [secret adapter](secrets.md). Use keys suitable for the intended nodes and tightly scoped ACLs. The sidecar has persistent state, a private SOCKS listener and TCP forwarding. It does not require `/dev/net/tun` or `NET_ADMIN`. Peer names normally use `bd-<base>-<host>` through MagicDNS. Set `addresses` to override names with known tailnet IPv4 addresses. The agent still needs to resolve the auth-key reference on reconciliation.
 
-For **Headscale**, add `login_server: https://headscale.example.org` under `wire.tailscale` in userspace mode. Use an enrollment key from that server. Set `addresses` to your assigned tailnet IPs if MagicDNS does not resolve the generated names. Only a server origin is accepted, with no path, credentials, query or extra CLI flags. For isolated labs, HTTP is allowed only on a literal private or loopback IPv4 address. Use HTTPS for real deployments. A different server gets a separate node state volume; switching servers requires fresh authorization and doesn't revoke the old node.
+For **Headscale** in v0.2.1, use a key from your Headscale server. The following fragment replaces the userspace example above:
+
+```yaml
+wire:
+  transport: tailscale
+  tailscale:
+    mode: userspace
+    login_server: https://headscale.example.org
+    auth_key: dotenv://HEADSCALE_AUTH_KEY
+```
+
+Supply `HEADSCALE_AUTH_KEY` in the [operator's dotenv file](secrets.md#start-with-an-env-file). Authorize each node. Use a canonical HTTPS origin without credentials, a path, query, fragment or extra CLI flags. For isolated labs only, HTTP is allowed on a literal private or loopback IPv4 address. Set `addresses` if MagicDNS cannot resolve the generated names. A different server gets a separate node state volume; switching requires fresh authorization and doesn't revoke the old node.
 
 To reuse existing Host nodes instead:
 
@@ -239,7 +250,7 @@ wire:
       data: 100.90.0.3
 ```
 
-Omit `auth_key` and map **every** Host to its own live tailnet IPv4 in `100.64.0.0/10`. Docker publishes the agent's TCP peer port `16421` **only** on the configured tailnet address and port. For example, `edge` uses `100.90.0.1:16421` by default. No basedef container uses Host networking for this. basedef doesn't install, authenticate or change Host Tailscale.
+Omit `auth_key` and `login_server`. Map **every** Host to its own live tailnet IPv4 in `100.64.0.0/10`. Docker publishes the agent's TCP peer port `16421` **only** on the configured tailnet address and port. For example, `edge` uses `100.90.0.1:16421` by default. No basedef container uses Host networking for this. basedef doesn't install, authenticate or change Host Tailscale.
 
 The binding is set when Docker creates the agent. To add, change or remove it, use `host bootstrap --replace` or `host setup --yes --replace` on the affected Hosts, passing all required `--env NAME` options again, then apply the Manifest. Apply alone cannot change the binding.
 

@@ -1,6 +1,8 @@
 # basedef documentation
 
-These guides describe the CLI in this checkout. Use `basedef --version` and `basedef <command> --help` to check an installed binary. The [original design](../DESIGN.md) also discusses proposals that aren't commands.
+[basedef v0.2.1](https://github.com/kush-js/basedef/releases/tag/v0.2.1) deploys Docker services across Linux hosts and connects them by name on a private Wire. Start with the [private nginx demo](examples.md#run-a-private-web-server) or [upgrade existing Hosts](getting-started.md#change-or-upgrade).
+
+Use `basedef --version` and `basedef <command> --help` to check your installed CLI. The [original design](../DESIGN.md) also discusses proposals that aren't commands.
 
 ## Start here
 
@@ -15,8 +17,8 @@ These guides describe the CLI in this checkout. Use `basedef --version` and `bas
 | --- | --- |
 | [CLI](commands.md) | All public commands, aliases, arguments, flags and exit behavior |
 | [Architecture](architecture.md) | Control and traffic paths, permissions, persistence and failure boundaries |
-| [Wire](networking.md) | Callsigns, named Wires, cross-Base peers, Switchboard, iroh, WireGuard and both Tailscale modes |
-| [Ingress](ingress.md) | Direct HTTPS, Cloudflare proxy, custom certificates, Tunnel and dedicated load balancers |
+| [Wire](networking.md) | Callsigns, named Wires, cross-Base peers, Switchboard, iroh, WireGuard, Tailscale and Headscale |
+| [Ingress](ingress.md) | Direct HTTPS, Cloudflare DNS-01 and Full (strict), custom certificates, Tunnel and dedicated load balancers |
 | [Secrets](secrets.md) | Host vs operator resolution, rotation and provider setup |
 | [Control and CI](control-and-ci.md) | Enrollment policy, scopes, tokens and GitHub Actions OIDC |
 | [Troubleshooting](troubleshooting.md) | Failure symptoms, non-destructive checks and recovery |

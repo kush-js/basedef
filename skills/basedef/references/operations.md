@@ -27,6 +27,14 @@ Use the actual `basedef <command> --help` for installed syntax. No shell or netw
 
 Use an explicit immutable version in split builds. Without one, a prebuilt operation uses the pinned tag/digest or clean Git HEAD. Dirty builds append a random suffix. Dirty prebuilt operations refuse to guess. Do not replace a digest pin with a tag. `deploy` alone does not apply YAML changes or reboot accessories.
 
+## Agent upgrades
+
+Check the operator CLI and the running agent separately. With approved access on the target Engine, `docker exec bd-demo-agent /basedef --version` reports the agent version for the `demo` Base. Substitute the verified Base name.
+
+- From v0.2.0 to v0.2.1, replace agents one Host at a time with `basedef --host NAME host bootstrap --replace`, repeating every required `--env NAME`. Preserve the state volume, compare public pins and verify fresh connections between replacements. Update affected agents before applying `wire.tailscale.login_server`.
+- From v0.1, plan downtime. Add explicit receiving Callsigns, upgrade all agents, apply the approved Manifest and recreate all workloads, including callers. A restart cannot add the Wire bridge or DNS settings.
+- When Docker is socket-activated, check startup policy **before** any Docker command wakes it. Confirm `docker.service` is enabled at boot on systemd Hosts intended to recover unattended.
+
 ## Failure triage
 
 1. **No Host contact:** check `manifest check`, destination paths, filters, Docker context for bootstrap and public pins. For a denied request check credentials, time, Service and action. Do not bypass the policy.

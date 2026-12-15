@@ -19,7 +19,7 @@ services:
     health: {path: /}
 ```
 
-`basedef manifest check` is local. If a live demo is explicitly requested on a disposable target, `basedef setup web -P` pulls the tagged image and creates a privileged agent and private network. Verify with `basedef status web` and `basedef service exec web wget -qO- http://web.wire:80/`. No host port is published. The agent and volumes remain until intentionally removed.
+`basedef manifest check` is local. If a live demo is explicitly requested on a disposable target, `basedef setup web -P` pulls the tagged image and creates the private network and agent container. The agent has Docker socket access and `NET_ADMIN` in its own network namespace. Verify with `basedef status web` and `basedef service exec web wget -qO- http://web.wire:80/`. No Host port is published. The agent and volumes remain until intentionally removed.
 
 ## Multi-Host pattern
 

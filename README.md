@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <strong>Deploy services across Linux hosts with plain Docker. Connect them by name over a private network.</strong>
+  <strong>Deploy. Network. Run.</strong>
 </p>
 
 <p align="center">
@@ -14,7 +14,7 @@
   <a href="https://github.com/kush-js/basedef/releases/latest">Latest release</a>
 </p>
 
-One YAML **Manifest** tells basedef where each Service runs, how it reaches the others and which routes to expose. An API on one machine can call `inference.wire:8000` on another without hardcoding IP addresses or publishing the inference port.
+basedef deploys Docker services across Linux hosts and connects them by name on a private network. One YAML **Manifest** specifies where each Service runs and which routes to expose. An API on one machine can call `inference.wire:8000` on another without hardcoding IP addresses or publishing the inference port.
 
 The same Rust binary runs as the operator CLI and as an agent **inside Docker** on each Host. No Compose, Swarm, Kubernetes or separate management server.
 
@@ -31,6 +31,8 @@ basedef --version
 ```
 
 The [installer](install.sh) fetches the latest stable [GitHub Release](https://github.com/kush-js/basedef/releases/latest), verifies the archive's SHA-256 and checks the binary's version. It needs no sudo and starts no daemon. [Pin a version](docs/getting-started.md#install-basedef) or [build from source](docs/getting-started.md#build-the-cli).
+
+**Upgrading?** Installing the CLI leaves existing Host agents untouched. Follow the [upgrade guide](docs/getting-started.md#change-or-upgrade) to update agents without losing their identities.
 
 ### 2. Run a private web server
 
@@ -83,11 +85,11 @@ flowchart LR
     api -->|cache.wire:6379| redis["Redis · data"]
 ```
 
-- **Wire** carries private traffic over iroh, WireGuard or Tailscale. Choose container or host Tailscale independently of how you deploy.
+- **Wire** carries private traffic over iroh (default), WireGuard or Tailscale. Use a containerized Tailscale node with Tailscale or Headscale, or reuse an existing Host node. The Deploy control channel is independent.
 - **Callsigns are opt-in.** Only workloads with an explicit `callsign` and `port` receive private TCP connections. `cache.wire` tries the nearest healthy placement. `cache.data.wire` stays on the `data` Host. A caller doesn't need its own Callsign.
 - **Switchboard** runs inside each Host's agent. It answers DNS and routes traffic; there is no container per name or central routing server. Inspect it with `basedef switchboard routes`.
 - **Named Wires** let a workload join multiple networks, such as `asia` and `africa`. `cache.asia.wire` and `cache.africa.wire` can refer to different Services. For separate Bases, explicitly import and export Callsigns using pinned iroh peers. See [private networking](docs/networking.md).
-- **Ingress** is optional. Publish HTTPS with Caddy or HAProxy, use Let's Encrypt or your own certificates, or connect Cloudflare Tunnel without opening an inbound application port.
+- **Ingress** is optional. Caddy (default) and HAProxy both support Let's Encrypt and supplied certificates. Behind the Cloudflare proxy, use DNS-01 and Full (strict) on TCP 443. For no inbound application ports, use [Cloudflare Tunnel](docs/ingress.md#cloudflare-tunnel) instead.
 
 [Walk through the example](docs/examples.md#connect-three-hosts) · [Production overlay](docs/examples/basedef.prod.yml) · [Architecture and trust boundaries](docs/architecture.md)
 
@@ -145,7 +147,9 @@ Install the [basedef skill](skills/basedef/SKILL.md) in the project where your c
 npx skills add kush-js/basedef --skill basedef
 ```
 
-Try: “Review `basedef.yml` for accidental public ports and show me how to deploy the existing API image. Don't contact any Hosts.” The skill supplies instructions, not the binary or credentials. [Skill installation and validation](docs/agent-skill.md).
+Already installed? Run `npx skills update basedef` in the application project. The skill supplies instructions, not the binary or credentials. [Skill installation and validation](docs/agent-skill.md).
+
+Try: “Review `basedef.yml` for accidental public ports and show me how to deploy the existing API image. Don't contact any Hosts.”
 
 ## License
 

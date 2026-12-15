@@ -22,8 +22,10 @@ flowchart TD
     A2 -->|TCP 6379| DB[redis accessory]
     A2 -.->|socket| D2[Docker Engine]
   end
-  U[HTTPS client] -->|TLS on 443| P
-  U -->|Cloudflare Tunnel| T
+  U[HTTPS client] -->|Direct TLS on 443| P
+  U -->|HTTPS| CF[Cloudflare edge]
+  CF -->|Proxied TLS on 443| P
+  CF -->|Encrypted Tunnel| T
   CLI -.->|Deploy and Status| A1
   CLI -.->|Boot and Status| A2
   A1 -->|Encrypted Wire| A2
@@ -99,7 +101,8 @@ docker inspect -f '{{.Config.Cmd}} {{.HostConfig.RestartPolicy.Name}}' bd-demo-a
 
 ## Restarts and outages
 
-- **Local restart.** Docker's `unless-stopped` policy restarts the agent and running workloads after a reboot unless you stopped them deliberately. The agent restores routes from local state before accepting control requests. Back up agent state separately from application data. Never run two copies of the same Host identity.
+- **Local restart.** Docker's `unless-stopped` policy restarts the agent and running workloads **once the Engine starts**. Socket activation alone can leave everything offline after a reboot. Check [Docker startup at boot](getting-started.md#prepare-a-remote-host). The agent restores routes from local state before accepting control requests. Back up agent state separately from application data. Never run two copies of the same Host identity.
+- **Interrupted Wire.** A new iroh route can reconnect before forwarding application data. A broken TCP stream cannot resume on another connection. Discard stale pooled connections and [check transaction outcomes](networking.md#postgresql-over-tcp) before retrying writes.
 - **Lost Host.** Surviving agents keep routing independently. A nearest-name call can use another healthy placement if one already exists. In the example, losing `data` leaves `api` without its cache. No agent provisions a replacement Host, migrates workloads or copies volumes. Plan [placement and data recovery](operations.md#move-or-retire-a-workload) and external ingress failover separately.
 - **Interrupted rollout.** The CLI coordinates [Deploy batches](deployments.md), but disconnecting does not cancel an accepted remote rollout. Locks and Release journals are per Host. There is no Base-wide transaction or automatic distributed rollback. Check [Status and audit](operations.md) on each Host before retrying.
 

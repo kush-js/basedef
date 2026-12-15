@@ -13,6 +13,8 @@ Omit `ingress` for private-only Services. Otherwise set `ingress.hosts` to a non
 
 Both `proxy: caddy` (default) and `proxy: haproxy` support these paths. The Service port is never published. WireGuard direct mode may separately require inbound UDP.
 
+**Choose by how traffic reaches the Host.** If Cloudflare can connect directly to your proxy on TCP 443, use [orange cloud](#cloudflare-proxy-orange-cloud). If the provider terminates TLS before your proxy or you want no inbound application ports, use [Tunnel](#cloudflare-tunnel). Both can use a proxied public hostname, but the origin connections and credentials differ.
+
 ## Direct HTTPS
 
 ```yaml
@@ -47,13 +49,13 @@ ingress:
       set_strict: false
 ```
 
-1. Substitute the zone's 32-digit hex ID and a token reference. Use **DNS Edit** for challenge records and **Zone Settings Read** for the SSL audit, scoped to this zone. Make the token available on every ingress agent, e.g. `basedef --host edge host bootstrap --env CF_API_TOKEN` on first enrollment. Keep credentials available for renewals. Do not give the token to the application.
+1. Substitute the zone's 32-digit hex ID and a token reference. Use **DNS Edit** for challenge records and **Zone Settings Read** for the SSL audit, scoped to this zone. The agent calls Cloudflare directly; it cannot use a CLI login on your workstation. For `env://CF_API_TOKEN`, pass `--env CF_API_TOKEN` on first enrollment of each ingress Host. Alternatively use `token: dotenv://CF_API_TOKEN` and supply the value in the [destination's secrets file](secrets.md#start-with-an-env-file) before Apply. Keep credentials available for renewals. Do not put this token in the Service environment.
 2. The agent publishes temporary TXT records, checks propagation, completes DNS-01 and removes its records. Both engines use this same certificate path. The agent does not create or switch your public A/AAAA records. No Caddy DNS plugin is required.
 3. With `proxied: true` (default in `cloudflare`), the proxy restricts requests to Cloudflare addresses, checks visitor headers and verifies secure origin mode. Staging is rejected. Ensure the origin sees the Cloudflare source, not an intervening untrusted load balancer. Check any per-hostname SSL overrides separately.
 
 **`set_strict: true` authorizes a zone-wide SSL change.** It needs Zone Settings Edit. Check every other origin first. By default basedef reports an unsafe mode rather than changing it. Cloudflare Flexible is not suitable for this HTTPS-only origin. Read [Full (strict) requirements](https://developers.cloudflare.com/ssl/origin-configuration/ssl-modes/full-strict/).
 
-For a DNS-only Cloudflare record, set `proxied: false` and omit `set_strict`. The agent still uses DNS-01 but does not require Cloudflare visitor headers or audit the SSL setting. Use one zone that can serve all challenge names.
+For a **DNS-only** Cloudflare record, set `proxied: false` and omit `set_strict`. The agent still uses DNS-01 but does not require Cloudflare visitor headers or audit the SSL setting. Use one zone that can serve all challenge names. `proxied` selects the proxy's trust policy; it does **not** toggle DNS proxying in Cloudflare. Don't turn it off to work around a rejected source or a certificate error.
 
 ## Use a supplied certificate
 
@@ -84,7 +86,9 @@ ingress:
 
 Create a remotely managed tunnel in Cloudflare and set the public hostname's origin to **`http://127.0.0.1:8080`**, preserving the original Host. Put the connector token in the chosen secret source. Do not include `tls`. The connector joins the selected proxy's network namespace, so this loopback address is between containers, not the Host's loopback. The proxy still balances and checks the upstreams.
 
-Allow [outbound TCP and UDP 7844](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/configure-tunnels/tunnel-with-firewall/). Route HTTPS visitors only. The connector is checked for readiness; that alone does not prove your public hostname or application works.
+Use the **Tunnel connector token**, not a DNS API token. For the [production overlay](examples.md#add-a-production-destination), put `TUNNEL_TOKEN` in `.basedef/secrets.prod` and use `-d prod` throughout. Allow [outbound TCP and UDP 7844](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/configure-tunnels/tunnel-with-firewall/). Redirect HTTP visitors to HTTPS at the edge. Requests forwarded as HTTP are rejected with 403.
+
+Don't point `cloudflared` at a `proxied: true` origin on port 443. The connection comes from the connector, not from a Cloudflare edge address, so the origin rejects it. A healthy connector alone doesn't prove the application route works.
 
 ## Placement, switching and verification
 
@@ -92,14 +96,17 @@ For a local backend on each ingress Host, a Service `port` is enough; a Callsign
 
 The proxy reaches ready local replicas directly and remote placements through the agent. Configure a real HTTP health path so a probe tests the remote application, not just the local TCP listener. For multiple ingress Hosts use DNS-01, supplied PEMs or a tunnel. Provide external traffic steering or failover; the Manifest does not create an external load balancer.
 
+After reviewing and applying the Manifest and deploying `api`, check the selected ingress Host. Use the same destination throughout. Replace the example hostname and health path with your own.
+
 ```sh
-basedef manifest check
-basedef manifest apply
-basedef ingress sync
-basedef ingress logs --lines 50
-basedef ingress logs --tunnel --lines 50
+basedef status api
+basedef --host edge ingress sync
+basedef --host edge ingress logs --lines 50
+curl -fsS https://api.example.org/health
 ```
 
-Use `--tunnel` only for connector logs. `sync` uses the installed configuration; it does not upload local changes. Check both `basedef status api` and an HTTPS request to the configured hostname. With Cloudflare, the browser sees the **edge** certificate; verify origin settings and proxy logs separately.
+`ingress sync` reconciles the installed configuration. It doesn't upload local edits or new dotenv values; those need `basedef manifest apply`. Check for the expected application response, not just a successful TLS handshake. For Tunnel, also inspect `basedef --host edge ingress logs --tunnel --lines 50`.
+
+With Cloudflare, the public client sees the **edge** certificate. For an orange-cloud origin check Full (strict), the Host's proxy logs and the public response together. A direct request from a laptop is expected to fail the source check. For a direct or DNS-only origin using a publicly trusted certificate, test a specific Host with `curl --resolve api.example.org:443:ORIGIN_IP https://api.example.org/health`. Substitute its actual IP. This preserves the hostname and TLS verification.
 
 A normal change reloads checked configuration in place. Changing `ingress.proxy` or the port binding can interrupt traffic: only one container can own Host TCP 443. The agent retains the previous container until activation and tries to restore it on failure. Plan a maintenance window for provider switches, especially with fresh ACME issuance.

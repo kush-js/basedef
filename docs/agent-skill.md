@@ -2,11 +2,11 @@
 
 [Docs](README.md) · [Skill source](../skills/basedef/SKILL.md) · [Agent Skills specification](https://agentskills.io/specification)
 
-The skill teaches a coding agent to work with basedef Manifests, deployments, Wire, ingress, credentials and recovery. It is not the **Host agent**. Installing it neither installs the `basedef` binary nor authorizes a Deploy.
+The skill teaches a coding agent to work with basedef Manifests, deployments, Wire, ingress, credentials and recovery. It targets [basedef v0.2.1](getting-started.md#install-basedef). It is not the **Host agent**. Installing or updating the skill neither installs the `basedef` binary nor authorizes a Deploy.
 
 ## Install from GitHub
 
-Run this in the **application project** where the coding agent should use the skill. You need Node.js with `npx` and access to the public repository. Review the skill and choose your agent when prompted.
+Run this in the **application project** where the coding agent should use the skill. The [Skills CLI](https://github.com/vercel-labs/skills#readme) requires Node.js 22.20 or newer with `npx`. Review the skill and choose your agent when prompted.
 
 ```sh
 npx skills add kush-js/basedef --list
@@ -14,9 +14,19 @@ npx skills add kush-js/basedef --skill basedef
 npx skills list
 ```
 
-To target one agent explicitly use, for example, `npx skills add kush-js/basedef --skill basedef --agent codex --project`. Use `--global` instead of `--project` only for a user-wide installation. `npx skills update basedef` refreshes the installed skill. For the CLI itself, see [Getting started](getting-started.md).
+To target one agent explicitly use, for example, `npx skills add kush-js/basedef --skill basedef --agent codex --project`. Use `--global` instead of `--project` only for a user-wide installation.
 
-### Prompts to try
+## Update an existing installation
+
+```sh
+npx skills check
+npx skills update basedef
+basedef --version
+```
+
+The first two commands check installed skills and refresh just `basedef`. The last checks the operator CLI separately. If your agents predate v0.2.1, review the [Host upgrade steps](getting-started.md#change-or-upgrade) before using Headscale or relying on the newer iroh recovery behavior.
+
+## Prompts to try
 
 - “Review this `basedef.yml` and its production overlay. Show the effective Host list, public listeners and missing secret references. Don't contact any Hosts.”
 - “We built API image `v42` separately. Give me a canary Deploy and rollback plan for `edge` without rebuilding it.”
