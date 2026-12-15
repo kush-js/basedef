@@ -1,6 +1,6 @@
 # basedef
 
-Deploy Docker containers to Linux machines from a laptop or CI. One Rust binary runs both the operator CLI and a per-Host agent. You don't need Compose, Swarm, Kubernetes, or a separate management server.
+basedef deploys services across Linux hosts with plain Docker and connects them over a private network. One Rust binary runs both the operator CLI and a per-Host agent. You don't need Compose, Swarm, Kubernetes, or a separate management server.
 
 ```sh
 basedef deploy api                     # build, push, pull, check, switch traffic
@@ -25,7 +25,7 @@ export PATH="$HOME/.local/bin:$PATH"
 basedef --version
 ```
 
-[Inspect the installer](install.sh) or [build from source](docs/getting-started.md#build-the-cli). The installer checks the SHA-256 digest before replacing the executable. It doesn't need sudo, install Docker or start a daemon.
+The [installer](install.sh) downloads the [latest stable GitHub Release](https://github.com/kush-js/basedef/releases/latest) and checks its SHA-256 digest and version. It doesn't need sudo, install Docker or start a daemon. You can also [pin a version](docs/getting-started.md#install-basedef) or [build from source](docs/getting-started.md#build-the-cli).
 
 ## Try a private deployment
 

@@ -74,7 +74,7 @@ control:
 
 `repository_id` is optional but recommended; it prevents trusting a new repository with a reused name. `repository`, `workflow_ref`, `environment` and `audience` are required exact matches. Use a distinct audience per Base. Review workflow and environment protections before granting Deploy access. Apply the policy at bootstrap or with a deliberate agent replacement.
 
-**2. Save this workflow** as `.github/workflows/deploy.yml` in the application repository. This manual workflow deploys the selected `main` commit **after its image exists**. Pin the CLI revision you have reviewed and deployed to Hosts. The checkout below is pinned to [v7.0.1](https://github.com/actions/checkout/releases/tag/v7.0.1).
+**2. Save this workflow** as `.github/workflows/deploy.yml` in the application repository. This manual workflow deploys the selected `main` commit **after its image exists**. Pin the CLI version you have reviewed and deployed to Hosts. The checkout below is pinned to [v7.0.1](https://github.com/actions/checkout/releases/tag/v7.0.1).
 
 ```yaml
 name: Deploy API
@@ -95,14 +95,19 @@ jobs:
         with:
           persist-credentials: false
       - name: Install basedef
-        run: cargo install --locked --git https://github.com/kush-js/basedef.git --rev acda9d3e3760c6e4a7e63ea8a45ae5839483d628 basedef
+        env:
+          BASEDEF_VERSION: v0.1.0
+        run: |
+          curl -fsSL "https://raw.githubusercontent.com/kush-js/basedef/$BASEDEF_VERSION/install.sh" -o "$RUNNER_TEMP/install.sh"
+          sh "$RUNNER_TEMP/install.sh"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - name: Deploy the prebuilt commit
         env:
           BASEDEF_GITHUB_AUDIENCE: basedef:shop-production
         run: basedef deploy api -P --version "$GITHUB_SHA"
 ```
 
-The runner needs a suitable Rust toolchain for source installation. A trusted prebuilt `basedef` binary on `PATH` can replace that step. If using `-d prod`, commit the overlay and corresponding pins, and pass the destination on the Deploy command too.
+The installer and binary come from the same tag. No Rust toolchain is needed. If using `-d prod`, commit the overlay and corresponding pins, and pass the destination on the Deploy command too.
 
 **3. Verify the rollout.** GitHub supplies `ACTIONS_ID_TOKEN_REQUEST_URL` and `ACTIONS_ID_TOKEN_REQUEST_TOKEN` when [OIDC permissions](https://docs.github.com/en/actions/reference/security/oidc) are available. The CLI requests a job JWT whose audience includes the connection binding. The Host verifies GitHub's signature and claims. Ensure Host time, HTTPS access to the GitHub signing keys and iroh relay connectivity. No separate OIDC broker is required.
 

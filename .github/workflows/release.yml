@@ -1,0 +1,81 @@
+name: Release basedef
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            target: x86_64-unknown-linux-musl
+          - runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+    runs-on: ${{ matrix.runner }}
+    env:
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check tag against Cargo.toml
+        run: |
+          version=$(cargo metadata --locked --no-deps --format-version 1 | jq -r '.packages[0].version')
+          if [[ "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "Expected tag v$version, got $GITHUB_REF_NAME" >&2
+            exit 1
+          fi
+      - name: Build a static Linux binary
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends musl-tools
+          rustup target add "$TARGET"
+          cargo build --release --locked --target "$TARGET"
+      - name: Package and verify the installation on this architecture
+        run: |
+          binary="target/$TARGET/release/basedef"
+          file "$binary" | grep -E 'ELF 64-bit.*(statically linked|static-pie linked)'
+          out="$RUNNER_TEMP/releases/download/$GITHUB_REF_NAME"
+          mkdir -p "$out"
+          asset="basedef-$TARGET.gz"
+          gzip -n -9 -c "$binary" > "$out/$asset"
+          (cd "$out" && sha256sum "$asset" > "$asset.sha256")
+          BASEDEF_VERSION="$GITHUB_REF_NAME" BASEDEF_INSTALL_DIR="$RUNNER_TEMP/bin" \
+            BASEDEF_DOWNLOAD_BASE="file://$RUNNER_TEMP/releases" sh install.sh
+          cmp "$binary" "$RUNNER_TEMP/bin/basedef"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: basedef-${{ matrix.target }}
+          path: ${{ runner.temp }}/releases/download/${{ github.ref_name }}/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 2
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: basedef-*
+          merge-multiple: true
+          path: assets
+      - name: Publish both architectures in one GitHub Release
+        working-directory: assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum -c basedef-{x86_64,aarch64}-unknown-linux-musl.gz.sha256
+          printf '%s\n' "$GITHUB_REF_NAME" > VERSION
+          flags=()
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then flags+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --generate-notes --title "basedef $GITHUB_REF_NAME" \
+            "${flags[@]}" VERSION basedef-*.gz basedef-*.gz.sha256

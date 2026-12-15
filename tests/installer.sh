@@ -12,7 +12,9 @@ trap 'exit 1' INT TERM
 unset BASEDEF_INSTALL_DIR BASEDEF_VERSION BASEDEF_DOWNLOAD_BASE FIXTURE_MARKER
 export HOME="$work/home"
 export TMPDIR="$work/tmp"
-mkdir -p "$HOME" "$TMPDIR" "$work/downloads"
+releases=$work/releases
+latest=$releases/latest/download/VERSION
+mkdir -p "$HOME" "$TMPDIR" "$releases/latest/download"
 
 fail() {
     printf 'installer test: %s\n' "$*" >&2
@@ -68,7 +70,7 @@ build_binary() {
 
 publish() {
     local version=$1 binary=$2 directory
-    directory=$work/downloads/$version
+    directory=$releases/download/$version
     mkdir -p "$directory"
     gzip -n -c "$binary" >"$directory/basedef-$triple.gz"
     (cd "$directory" && sha256sum "basedef-$triple.gz" >"basedef-$triple.gz.sha256")
@@ -112,11 +114,12 @@ build_binary 0.9.0 "$work/binary-0.9.0"
 publish v0.1.0 "$work/binary-0.1.0"
 publish v0.2.0 "$work/binary-0.2.0"
 
-download_base=file://$work/downloads
+download_base=file://$releases
+printf 'v0.1.0\n' > "$latest"
 default_dir=$HOME/.local/bin
 default_destination=$default_dir/basedef
 
-# A fresh install uses the pinned version, creates a real executable, and
+# A fresh install resolves the latest release, creates a real executable, and
 # explains PATH without editing the user's shell files.
 expect_success "default install" "$download_base"
 [ -f "$default_destination" ] && [ -x "$default_destination" ] ||
@@ -176,7 +179,7 @@ previous_mode=$(stat -c %a "$default_destination")
 # its execution, proving the checksum is rejected before anything is run.
 publish v0.9.0 "$work/binary-0.9.0"
 printf '%064d  basedef-%s.gz\n' 0 "$triple" \
-    >"$work/downloads/v0.9.0/basedef-$triple.gz.sha256"
+    >"$releases/download/v0.9.0/basedef-$triple.gz.sha256"
 executed=$work/executed-bad-checksum
 expect_failure "bad checksum" "$download_base" \
     FIXTURE_MARKER="$executed" BASEDEF_VERSION=v0.9.0
@@ -206,9 +209,9 @@ cmp -s "$work/previous" "$default_destination" ||
     fail "version mismatch: existing install was changed"
 
 # A correctly hashed but corrupt gzip is rejected.
-mkdir -p "$work/downloads/v0.5.0"
-printf 'not a gzip stream\n' >"$work/downloads/v0.5.0/basedef-$triple.gz"
-(cd "$work/downloads/v0.5.0" && sha256sum "basedef-$triple.gz" >"basedef-$triple.gz.sha256")
+mkdir -p "$releases/download/v0.5.0"
+printf 'not a gzip stream\n' >"$releases/download/v0.5.0/basedef-$triple.gz"
+(cd "$releases/download/v0.5.0" && sha256sum "basedef-$triple.gz" >"basedef-$triple.gz.sha256")
 expect_failure "corrupt gzip" "$download_base" BASEDEF_VERSION=v0.5.0
 assert_contains "$work/stderr" "not valid gzip" "corrupt gzip"
 cmp -s "$work/previous" "$default_destination" ||
@@ -239,8 +242,19 @@ expect_failure "directory destination" "$download_base" \
 assert_contains "$work/stderr" "is a directory" "directory destination"
 [ -d "$directory_destination" ] || fail "directory destination: directory was removed"
 
-# A valid install still replaces an existing installation after failures.
-expect_success "replacement" "$download_base" BASEDEF_VERSION=v0.2.0
+# A bad or missing latest pointer must not destroy a working installation.
+printf 'v0.1.0/../v0.2.0\n' > "$latest"
+expect_failure "unsafe release pointer" "$download_base"
+assert_contains "$work/stderr" "BASEDEF_VERSION must look like" "unsafe release pointer"
+rm "$latest"
+expect_failure "missing release pointer" "$download_base"
+assert_contains "$work/stderr" "could not resolve the latest" "missing release pointer"
+cmp "$work/previous" "$default_destination"
+expect_success "pinned install without latest" "$download_base" BASEDEF_VERSION=v0.1.0
+
+# A new release is picked up without changing or redeploying the installer.
+printf 'v0.2.0\n' > "$latest"
+expect_success "replacement" "$download_base"
 [ "$("$default_destination" --version)" = "basedef 0.2.0" ] ||
     fail "replacement: existing install was not replaced"
 [ -z "$(find "$default_dir" -maxdepth 1 -name '.basedef-install.*' -print -quit)" ] ||
@@ -254,9 +268,9 @@ if ! run_stream_install "$download_base" BASEDEF_INSTALL_DIR="$stream_dir" \
     cat "$work/stdout" "$work/stderr" >&2
     fail "stdin install: installer failed"
 fi
-cmp -s "$work/binary-0.1.0" "$stream_dir/basedef" ||
+cmp -s "$work/binary-0.2.0" "$stream_dir/basedef" ||
     fail "stdin install: installed bytes differ from the release fixture"
-assert_contains "$work/stdout" "Installed basedef 0.1.0 at $stream_dir/basedef" "stdin install"
+assert_contains "$work/stdout" "Installed basedef 0.2.0 at $stream_dir/basedef" "stdin install"
 [ -z "$(find "$TMPDIR" -mindepth 1 -maxdepth 1 -print -quit)" ] ||
     fail "temporary files were left behind"
 

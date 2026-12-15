@@ -3,15 +3,10 @@
 #
 #   curl -fsSL https://basedef.sh/install.sh | sh
 #
-# BASEDEF_VERSION       release tag to install (default: v0.1.0)
+# BASEDEF_VERSION       release tag to install (default: latest stable GitHub Release)
 # BASEDEF_INSTALL_DIR   absolute install directory (default: $HOME/.local/bin)
-# BASEDEF_DOWNLOAD_BASE download root used by tests and offline mirrors
-#                       (default: https://basedef.sh/downloads; https or file only)
-#                       layout: <root>/<tag>/basedef-<triple>.gz[.sha256]
+# BASEDEF_DOWNLOAD_BASE GitHub Releases root or an equivalent HTTPS or file:// mirror
 set -eu
-
-default_version=v0.1.0
-default_download_base=https://basedef.sh/downloads
 
 die() {
     printf 'basedef installer: %s\n' "$*" >&2
@@ -21,17 +16,6 @@ die() {
 need() {
     command -v "$1" >/dev/null 2>&1 || die "required command not found: $1"
 }
-
-version=${BASEDEF_VERSION:-$default_version}
-case $version in
-    *[!A-Za-z0-9._+-]*)
-        die "BASEDEF_VERSION must look like v1.2.3 or v1.2.3-rc.1 (got '$version')"
-        ;;
-esac
-if ! printf '%s\n' "$version" |
-    grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z][0-9A-Za-z.+-]*)?$'; then
-    die "BASEDEF_VERSION must look like v1.2.3 or v1.2.3-rc.1 (got '$version')"
-fi
 
 install_dir=${BASEDEF_INSTALL_DIR:-}
 if [ -z "$install_dir" ]; then
@@ -50,7 +34,7 @@ if [ -d "$destination" ]; then
     die "$destination is a directory; remove it or choose another BASEDEF_INSTALL_DIR"
 fi
 
-download_base=${BASEDEF_DOWNLOAD_BASE:-$default_download_base}
+download_base=${BASEDEF_DOWNLOAD_BASE:-https://github.com/kush-js/basedef/releases}
 while [ "${download_base%/}" != "$download_base" ]; do
     download_base=${download_base%/}
 done
@@ -104,7 +88,22 @@ download() {
     fi
 }
 
-asset=$download_base/$version/basedef-$triple.gz
+# Resolve latest once so publication can't switch versions between the two downloads.
+version=${BASEDEF_VERSION:-}
+if [ -z "$version" ]; then
+    download "$download_base/latest/download/VERSION" "$tmpdir/VERSION" ||
+        die "could not resolve the latest basedef release"
+    version=$(cat "$tmpdir/VERSION")
+fi
+case $version in
+    *[!A-Za-z0-9._+-]*) die "BASEDEF_VERSION must look like v1.2.3 or v1.2.3-rc.1" ;;
+esac
+if ! printf '%s\n' "$version" |
+    grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z][0-9A-Za-z.+-]*)?$'; then
+    die "BASEDEF_VERSION must look like v1.2.3 or v1.2.3-rc.1"
+fi
+
+asset=$download_base/download/$version/basedef-$triple.gz
 printf 'Downloading basedef %s for %s...\n' "$version" "$triple"
 download "$asset.sha256" "$checksum_file" ||
     die "could not download checksum: $asset.sha256"

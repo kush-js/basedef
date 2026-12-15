@@ -28,24 +28,28 @@ npm run preview
 
 The build generates HTML, diagrams, a Pagefind search index, the installer and downloadable examples in `site/dist/`. No server, Pages Functions or Worker is needed. Use `npm run dev` while writing and the production preview to test search.
 
-## Publish the website and CLI
+## Publish a CLI release
 
-The public installer needs **both** static Linux builds. Use native musl toolchains or configure a C compiler and linker for each target. Keep `default_version` in `install.sh` aligned with `Cargo.toml`. From the repository root:
+Update the version in `Cargo.toml` and `Cargo.lock`, review the changes, and push the tested commit to `main`. From that commit, create and push a matching tag. For example, for version `0.2.0`:
 
 ```sh
-rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl
-cargo build --release --locked --target x86_64-unknown-linux-musl --target aarch64-unknown-linux-musl
-npm --prefix site ci
-npm --prefix site run release
+git tag v0.2.0
+git push origin v0.2.0
 ```
 
-`release` builds the static site and packages the two executables and SHA-256 files under `dist/downloads/v<version>/`. Run the installer tests and verify both builds report the expected version on their target architectures. The distribution uses Cloudflare Pages Direct Upload. Only a maintainer authorized to replace production should run this from the repository root with an authenticated Wrangler CLI:
+The [release workflow](../.github/workflows/release.yml) runs on `v*` tags. It rejects a tag that doesn't match Cargo, builds static Linux binaries on native x86-64 and ARM64 runners, and tests each archive with the installer. Only when both succeed does the publish job create a [GitHub Release](https://github.com/kush-js/basedef/releases) with the two `.gz` files, their `.sha256` checksums and a `VERSION` file. It uses the built-in GitHub token. Tags with a prerelease suffix such as `-rc.1` are marked as prereleases.
+
+Never commit built executables or publish them to Pages. The installer resolves GitHub's latest stable release once, then fetches both the checksum and archive from that tag. New CLI releases don't require a website deployment.
+
+## Publish the website
+
+Cloudflare Pages serves the static guides, examples and `install.sh` on [basedef.sh](https://basedef.sh). To replace production, run these commands from the repository root with an authenticated Wrangler CLI:
 
 ```sh
+npm --prefix site ci
+npm --prefix site run build
 npx wrangler pages deploy site/dist --project-name basedef --branch main
 ```
-
-Deploy the **release** output, not a docs-only build: a Pages deployment replaces the whole site, including installer downloads. The public URL is [basedef.sh](https://basedef.sh).
 
 ## Fast checks
 

@@ -20,7 +20,13 @@ less install.sh
 BASEDEF_INSTALL_DIR="$HOME/bin" sh install.sh
 ```
 
-The installer downloads a compressed static executable and checks its SHA-256 and reported version before replacing a previous installation. Both the checksum and archive come from the same HTTPS origin. This detects corruption, not a compromised publisher. You can also build from the source below.
+The script downloads the static binary for your architecture from the [latest stable GitHub Release](https://github.com/kush-js/basedef/releases/latest). To pin a particular release, pass the tag to the installer:
+
+```sh
+curl -fsSL https://basedef.sh/install.sh | BASEDEF_VERSION=v0.1.0 sh
+```
+
+The installer checks the compressed archive's SHA-256 and the binary's reported version before replacing an existing installation. The checksum comes from the same release, so it detects corruption, not a compromised publisher. You can also build from source below.
 
 ## What goes where
 
