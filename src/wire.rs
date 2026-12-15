@@ -79,6 +79,8 @@ struct Hub {
 pub struct Tailscale {
     mode: TailscaleMode,
     auth_key: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    login_server: Option<String>,
     addresses: BTreeMap<String, Ipv4Addr>,
     port: Option<u16>,
 }
@@ -89,6 +91,23 @@ enum TailscaleMode {
     #[default]
     Userspace,
     Host,
+}
+
+fn validate_login_server(server: &str) -> Result<()> {
+    let url = reqwest::Url::parse(server).context("invalid Tailscale login_server")?;
+    let private = url
+        .host_str()
+        .and_then(|s| s.parse::<Ipv4Addr>().ok())
+        .is_some_and(|ip| ip.is_private() || ip.is_loopback());
+    let origin = server.strip_suffix('/').unwrap_or(server);
+    ensure!(
+        (url.scheme() == "https" || (url.scheme() == "http" && private))
+            && url.port() != Some(0)
+            && origin == url.origin().ascii_serialization()
+            && !origin.contains(['\'', '"']),
+        "wire.tailscale.login_server must be an HTTPS origin or a private IPv4 HTTP origin"
+    );
+    Ok(())
 }
 
 fn is_tailnet(ip: Ipv4Addr) -> bool {
@@ -266,14 +285,23 @@ pub fn validate(m: &Manifest) -> Result<()> {
                         "host Tailscale does not use an auth_key"
                     );
                     ensure!(
+                        ts.login_server.is_none(),
+                        "host Tailscale does not use login_server"
+                    );
+                    ensure!(
                         ts.addresses.keys().eq(m.hosts.keys()),
                         "host Tailscale needs wire.tailscale.addresses for every Host"
                     );
                 }
-                TailscaleMode::Userspace => ensure!(
-                    ts.auth_key.is_some(),
-                    "userspace Tailscale requires an auth_key secret reference"
-                ),
+                TailscaleMode::Userspace => {
+                    ensure!(
+                        ts.auth_key.is_some(),
+                        "userspace Tailscale requires an auth_key secret reference"
+                    );
+                    if let Some(server) = &ts.login_server {
+                        validate_login_server(server)?;
+                    }
+                }
             }
         }
     }
@@ -411,6 +439,28 @@ mod tests {
             "a:2\n[Socks5]\nBindAddress=0.0.0.0:80",
         ] {
             assert!(udp_port(bad).is_err());
+        }
+    }
+
+    #[test]
+    fn tailscale_login_server_cannot_inject_flags_or_send_keys_over_public_http() {
+        for endpoint in ["https://headscale.example.org", "http://192.168.47.1:8080"] {
+            validate_login_server(endpoint).unwrap();
+        }
+        for endpoint in [
+            "http://headscale.example.org",
+            "http://8.8.8.8",
+            "http:192.168.47.1:8080",
+            "https:headscale.example.test",
+            "http://192.168.47.1:0",
+            "https://headscale.example.test/subdir/..",
+            "https://example.org --advertise-exit-node",
+            "https://user:password@example.org",
+            "https://example.org?auth-key=x",
+            "https://example.org/path",
+            "file:///etc/hosts",
+        ] {
+            assert!(validate_login_server(endpoint).is_err(), "{endpoint}");
         }
     }
 

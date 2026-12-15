@@ -346,12 +346,19 @@ async fn userspace(
     let serve = serde_json::to_vec(&json!({"TCP":{
         (port.to_string()): {"TCPForward": format!("127.0.0.1:{PEER_PORT}")}
     }}))?;
-    let state = ctx.component("tailscale-state");
+    // TS_AUTH_ONCE reuses stored credentials. Never reuse the node identity
+    // of a different coordination server after a Manifest change.
+    let mut state = ctx.component("tailscale-state");
+    let login_server = ts.login_server.as_deref().map(|s| s.trim_end_matches('/'));
+    if let Some(server) = login_server {
+        let digest = Sha256::digest(server.as_bytes());
+        write!(state, "-{}", hex::encode(&digest[..8]))?;
+    }
     // An agent restart can change its namespace even when the ID is intact.
     let generation = agent["State"]["StartedAt"]
         .as_str()
         .context("missing agent start time")?;
-    let spec = json!({
+    let mut spec = json!({
         "Image": TS_IMAGE,
         "Env": ["TS_USERSPACE=true", "TS_AUTH_ONCE=true", "TS_AUTHKEY=file:/ts-auth", "TS_STATE_DIR=/var/lib/tailscale",
             "TS_SERVE_CONFIG=/ts-serve.json", "TS_ENABLE_HEALTH_CHECK=true", "TS_LOCAL_ADDR_PORT=127.0.0.1:16423",
@@ -359,6 +366,12 @@ async fn userspace(
             format!("BASEDEF_NETNS={generation}")],
         "HostConfig": {"NetworkMode":format!("container:{id}"), "Binds":[format!("{state}:/var/lib/tailscale")]}
     });
+    if let Some(server) = login_server {
+        spec["Env"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!(format!("TS_EXTRA_ARGS=--login-server={server}")));
+    }
     ctx.docker.image(TS_IMAGE).await?;
     ensure_helper(
         ctx,

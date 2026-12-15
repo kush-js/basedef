@@ -2,8 +2,23 @@
 # Executed on the selected remote Host only, via `ssh ... sh -s`.
 set -eu
 [ "$(uname -s)" = Linux ] || { echo 'A Linux Host is required' >&2; exit 1; }
+# A socket-activated daemon can answer `docker version` but leave every
+# container offline after a reboot until someone touches the Docker socket.
+enable_at_boot() {
+    if [ "$(systemctl is-enabled docker.service 2>/dev/null || :)" = disabled ] &&
+        systemctl is-active --quiet docker.service; then
+        echo 'Enabling Docker Engine at boot'
+        "$@" systemctl enable docker.service
+    fi
+}
+
 if docker --host unix:///var/run/docker.sock version >/dev/null 2>&1; then
     echo 'Reusing Docker Engine'
+    if [ "$(id -u)" -eq 0 ]; then
+        enable_at_boot
+    else
+        enable_at_boot sudo -n
+    fi
     exit 0
 fi
 
@@ -57,3 +72,4 @@ if [ "$user" != root ]; then
     usermod -aG docker -- "$user"
 fi
 ROOT
+enable_at_boot "$@"

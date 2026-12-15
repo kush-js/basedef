@@ -89,9 +89,17 @@ fn execute(host: &Host, args: &[&str], input: Option<&[u8]>) -> Result<String> {
     Ok(String::from_utf8(out.stdout)?.trim().to_owned())
 }
 
-fn package(binary: &Path) -> Result<Vec<u8>> {
+fn package() -> Result<Vec<u8>> {
+    // Pin the running executable even if the installer replaces its pathname
+    // during setup. Use our PID, not /proc/self, so ldd sees the same file.
+    let override_path = std::env::var_os("BASEDEF_AGENT_BINARY");
+    let native = override_path.is_none();
+    let binary = override_path
+        .map(PathBuf::from)
+        .unwrap_or_else(|| format!("/proc/{}/exe", std::process::id()).into());
     let mut tar = tar::Builder::new(Vec::new());
-    let bytes = fs::read(binary)?;
+    let bytes =
+        fs::read(&binary).with_context(|| format!("read agent binary {}", binary.display()))?;
     ensure!(
         bytes.starts_with(b"\x7fELF"),
         "supply a Linux binary with BASEDEF_AGENT_BINARY"
@@ -99,8 +107,8 @@ fn package(binary: &Path) -> Result<Vec<u8>> {
     docker::append_file(&mut tar, Path::new("basedef"), &bytes, 0o755, 0)?;
     // Release builds are static. Support local development builds when the
     // operator and agent are the same Linux architecture and dynamic loader.
-    if binary == std::env::current_exe()?
-        && let Ok(output) = Command::new("ldd").arg(binary).output()
+    if native
+        && let Ok(output) = Command::new("ldd").arg(&binary).output()
         && output.status.success()
     {
         let mut added = BTreeSet::new();
@@ -260,15 +268,8 @@ fn install(m: &Manifest, name: &str, host: &Host, env: &[String], replace: bool)
         0,
     )?;
     let tar = archive.into_inner()?;
-    let binary = std::env::var_os("BASEDEF_AGENT_BINARY")
-        .map(PathBuf::from)
-        .unwrap_or(std::env::current_exe()?);
     let image = format!("basedef-agent:{}", m.base);
-    execute(
-        host,
-        &["image", "import", "-", &image],
-        Some(&package(&binary)?),
-    )?;
+    execute(host, &["image", "import", "-", &image], Some(&package()?))?;
     let networks = execute(host, &["network", "ls", "--format", "{{.Name}}"], None)?;
     if !networks.lines().any(|n| n == prefix) {
         execute(
@@ -316,7 +317,9 @@ fn install(m: &Manifest, name: &str, host: &Host, env: &[String], replace: bool)
         {
             execute(host, &["rm", "-f", &sidecar], None)?;
         }
-        execute(host, &["rm", "-f", &agent], None)?;
+        // Give the agent time to notify iroh peers before removing it.
+        execute(host, &["stop", "--timeout", "4", &agent], None)?;
+        execute(host, &["rm", &agent], None)?;
     }
     let label = format!("basedef.host={name}");
     let base = format!("basedef.base={}", m.base);

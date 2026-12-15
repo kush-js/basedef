@@ -5,6 +5,7 @@ Use the actual `basedef <command> --help` for installed syntax. No shell or netw
 ## Preflight
 
 - Run in the application root. Carry `-c PATH`, `-d DEST`, `--host a,b`, `--site NAME` and `--tag NAME` through **every** step. The last three intersect. `--tag` is a Host filter, not an image version.
+- Review aliases in the selected Manifest **after** destination overrides. `-c` and `-d` select the alias definition even after its name. Put them before an `exec` alias so the container program does not consume them.
 - Verify the effective repository on both builder and Hosts. A push identity need not be a pull identity. `registry.server` is the exact image prefix including port, not a URL, and is not prepended. `registry login`/`logout` affect the operator Docker client. Protect Docker credentials and the agent's installed `registry.password` reference separately.
 - Check the intended Release and the previous retained version on every target before a risky operation. Confirm rollbacks are compatible with the current database and configuration. Inspect `boot.retain`, overlap capacity and writable volumes. Review executable hooks in `.basedef/hooks` before running them, including in CI.
 

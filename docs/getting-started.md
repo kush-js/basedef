@@ -23,7 +23,7 @@ BASEDEF_INSTALL_DIR="$HOME/bin" sh install.sh
 The script downloads the static binary for your architecture from the [latest stable GitHub Release](https://github.com/kush-js/basedef/releases/latest). To pin a particular release, pass the tag to the installer:
 
 ```sh
-curl -fsSL https://basedef.sh/install.sh | BASEDEF_VERSION=v0.2.0 sh
+curl -fsSL https://basedef.sh/install.sh | BASEDEF_VERSION=v0.2.1 sh
 ```
 
 The installer checks the compressed archive's SHA-256 and the binary's reported version before replacing an existing installation. The checksum comes from the same release, so it detects corruption, not a compromised publisher. You can also build from source below.
@@ -60,7 +60,7 @@ cargo build --locked --release --target x86_64-unknown-linux-musl
 ./target/x86_64-unknown-linux-musl/release/basedef --version
 ```
 
-By default bootstrap imports the running executable. A native dynamic Linux build can bundle its loader and libraries using `ldd`. For a different target architecture, build a **static Linux** binary with the matching target and C cross-toolchain. Set `BASEDEF_AGENT_BINARY` to that binary's path on the operator. Bootstrap one architecture group at a time. A foreign binary is not cross-compiled by `basedef`.
+By default bootstrap imports the running executable, even if you upgrade the CLI while setup is in progress. A native dynamic Linux build can bundle its loader and libraries using `ldd`. For a different target architecture, build a **static Linux** binary with the matching target and C cross-toolchain. Set `BASEDEF_AGENT_BINARY` to that binary's path on the operator and keep that file in place until enrollment finishes. Bootstrap one architecture group at a time. A foreign binary is not cross-compiled by `basedef`.
 
 ## Initialize a project
 
@@ -84,7 +84,9 @@ basedef manifest check
 basedef --host dev host setup --yes
 ```
 
-On supported Debian and Ubuntu versions with systemd, this uses Docker's signed apt repository, installs Engine, CLI and containerd and enables Docker. A working Engine is reused. The command does not remove conflicting packages, upgrade a working Engine, configure SSH, apply the Manifest or deploy the app. On other Linux distributions, install a compatible Engine first. `address: local` only uses an existing Engine selected by the Docker CLI, never a local package manager.
+On supported Debian or Ubuntu versions with systemd, setup uses Docker's signed apt repository to install Engine, CLI and containerd. It reuses a working Engine. If the remote `docker.service` is active but disabled at boot, `host setup --yes` enables it without restarting it. This requires root or non-interactive sudo. A listening `docker.socket` alone can leave all containers offline after reboot until someone runs a Docker command. Use `host bootstrap` instead if you manage startup yourself.
+
+The command does not remove conflicting packages, upgrade a working Engine, configure SSH, apply the Manifest or deploy the app. On other Linux distributions, install a compatible Engine first. `address: local` only uses an existing Engine selected by the Docker CLI, never a local package manager.
 
 Already have access to Docker? `basedef --host dev host bootstrap` skips package and group setup. Both paths create or start `bd-<base>-agent` and save public pins. Repeating setup reuses the agent unless you explicitly request `--replace`. After changing group membership, close any cached SSH master connection if it still has the old permissions.
 
@@ -133,11 +135,17 @@ Enroll all Hosts before applying a multi-Host Wire. `manifest apply` installs th
 
 Replacement interrupts agent-managed traffic. Preserve the state volume and verify the returned pins. A new bootstrap operator becomes an admin; include other intended controllers in the enrollment policy. Never replace the agent just to restart an application. See [access](control-and-ci.md) and [operations](operations.md) before changing a production Host.
 
+### Upgrade from v0.2.0 to v0.2.1
+
+Install the new CLI for destination-aware alias lookup. To get iroh recovery improvements, replace agents one Host at a time, repeat required `--env` names, and check real traffic between replacements. For example, `basedef --host edge host bootstrap --replace`. No changes to existing Wires or pins are required. For unattended startup on socket-activated Docker Hosts, review [remote setup](#prepare-a-remote-host).
+
+Before using `wire.tailscale.login_server` for Headscale, update every affected agent, then apply the Manifest. Omit `login_server` for the standard Tailscale control server.
+
 ### Upgrade from v0.1.0 to v0.2.0
 
 Installing the CLI doesn't update running agents or containers. Plan a maintenance window across the Base. Back up state and persistent data first. Existing connections can break; don't count on old and new routing working together.
 
-1. Install the v0.2.0 CLI using the [installer](#install-basedef). If using `BASEDEF_AGENT_BINARY`, update that binary too. Keep the existing Base name, private agent volumes and verified pins.
+1. Install the current v0.2 CLI using the [installer](#install-basedef). If using `BASEDEF_AGENT_BINARY`, update that binary too. Keep the existing Base name, private agent volumes and verified pins.
 2. Make every intended receiver explicit. For example, give `redis` both `callsign: cache` and `port: 6379`, then point clients at `cache.wire:6379`. Update old short names and implicit workload names, including in application configuration. Include remote ingress backends. Check [Wire memberships](networking.md#join-one-or-more-wires) and run `basedef manifest check`.
 3. Replace **every** agent using `basedef host bootstrap --replace` or `basedef host setup --yes --replace`. Pass **all** required `--env NAME` flags again. If values differ per Host, use separate commands with `--host`, for example `basedef --host edge host bootstrap --replace --env CF_API_TOKEN`. Verify the returned identities.
 4. Run `basedef manifest apply` on all Hosts. This updates the approved configuration and infrastructure, **not** the existing workload containers.

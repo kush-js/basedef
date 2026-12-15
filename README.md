@@ -95,7 +95,7 @@ flowchart LR
 
 Run `basedef init` in your application repository. It creates `basedef.yml`, a private secrets template, inactive hook samples and Git and Docker ignore rules. Set a unique Base name, change `hosts.dev.address` to your SSH destination, and edit the `api` image repository, port and readiness path.
 
-Verify the SSH host key first. On a fresh Debian or Ubuntu Host, `--yes` authorizes Docker installation and **root-equivalent Docker access** for the SSH account. If you already have Docker access, use `basedef --host dev host bootstrap` instead.
+Verify the SSH host key first. `host setup --yes` authorizes Docker installation on Debian or Ubuntu, enabling Docker at boot and **root-equivalent Docker access** for the SSH account. To enroll an existing Engine without changing startup settings, use `basedef --host dev host bootstrap` instead.
 
 ```sh
 basedef manifest check

@@ -150,7 +150,7 @@ enum Auth {
 enum HostCmd {
     /// Prepare Docker over SSH, then enroll the containerized agent. Does not deploy Services.
     Setup {
-        /// Allow remote Docker installation and root-equivalent Docker group access.
+        /// Allow remote Docker installation, startup at boot and root-equivalent Docker group access.
         #[arg(long)]
         yes: bool,
         #[command(flatten)]
@@ -401,8 +401,84 @@ async fn workload(m: &Manifest, hosts: &[String], op: Workload, accessory: bool)
     host::batch(m, &selected(m, hosts, &name)?, request).await
 }
 
+// clap treats aliases as external commands and leaves everything after the
+// name unparsed. Resolve selectors before looking up the expansion: the alias
+// may exist only in the chosen file, or mean something different there.
+fn resolve_alias(cli: Cli) -> Result<(Cli, Manifest)> {
+    let Command::Alias(args) = &cli.cmd else {
+        let m = Manifest::load(&cli.manifest, cli.destination.as_deref())?;
+        return Ok((cli, m));
+    };
+    let expand = |command: &[String]| {
+        let argv = std::env::args_os();
+        let prefix = argv.len() - args.len();
+        Cli::try_parse_from(
+            argv.take(prefix).chain(
+                command
+                    .iter()
+                    .chain(&args[1..])
+                    .map(std::ffi::OsString::from),
+            ),
+        )
+    };
+    // Let clap recognize program arguments in an exec alias (e.g. psql -c).
+    // It also handles aliases that supply their own selectors.
+    if let Ok(original) = Manifest::load(&cli.manifest, cli.destination.as_deref())
+        && let Some(command) = original.aliases.get(&args[0])
+        && let Ok(parsed) = expand(command)
+    {
+        if parsed.manifest == cli.manifest && parsed.destination == cli.destination {
+            return Ok((parsed, original));
+        }
+        let selected = Manifest::load(&parsed.manifest, parsed.destination.as_deref())?;
+        if selected.aliases.get(&args[0]) == Some(command) {
+            return Ok((parsed, selected));
+        }
+    }
+    // The original Manifest or alias may be missing, or its command may
+    // reject options accepted by the override. Extract only the selectors.
+    let mut manifest = cli.manifest.as_path();
+    let mut destination = cli.destination.as_deref();
+    let mut tail = args[1..]
+        .iter()
+        .map(String::as_str)
+        .take_while(|s| *s != "--");
+    while let Some(arg) = tail.next() {
+        let (option, value) = match arg {
+            "-c" | "--manifest" | "-d" | "--destination" => (
+                arg,
+                tail.next()
+                    .with_context(|| format!("{arg} requires a value"))?,
+            ),
+            _ if arg.starts_with("-c") || arg.starts_with("-d") => {
+                (&arg[..2], arg[2..].strip_prefix('=').unwrap_or(&arg[2..]))
+            }
+            _ => match arg.split_once('=') {
+                Some(pair) => pair,
+                None => continue,
+            },
+        };
+        match option {
+            "-c" | "--manifest" => manifest = value.as_ref(),
+            "-d" | "--destination" => destination = Some(value),
+            _ => {}
+        }
+    }
+    let mut m = Manifest::load(manifest, destination)?;
+    let command = m
+        .aliases
+        .get(&args[0])
+        .with_context(|| format!("unknown command {}", args[0]))?;
+    let expanded = expand(command).unwrap_or_else(|err| err.exit());
+    if expanded.manifest != manifest || expanded.destination.as_deref() != destination {
+        // An expansion can supply a destination of its own.
+        m = Manifest::load(&expanded.manifest, expanded.destination.as_deref())?;
+    }
+    Ok((expanded, m))
+}
+
 pub async fn run() -> Result<()> {
-    let mut cli = Cli::parse();
+    let cli = Cli::parse();
     match cli.cmd {
         Command::Agent => return agent::serve().await,
         Command::InternalRpc => return agent::proxy().await,
@@ -421,29 +497,7 @@ pub async fn run() -> Result<()> {
         }
         _ => {}
     }
-    let mut m = Manifest::load(&cli.manifest, cli.destination.as_deref())?;
-    if let Command::Alias(args) = &cli.cmd {
-        let expansion = m
-            .aliases
-            .get(&args[0])
-            .with_context(|| format!("unknown command {}", args[0]))?;
-        // clap captures the alias and all trailing arguments. Replace just the
-        // name so selectors on either side apply exactly as in a direct call.
-        let argv = std::env::args_os();
-        let prefix = argv.len() - args.len();
-        let expanded = Cli::parse_from(
-            argv.take(prefix).chain(
-                expansion
-                    .iter()
-                    .chain(&args[1..])
-                    .map(std::ffi::OsString::from),
-            ),
-        );
-        if cli.manifest != expanded.manifest || cli.destination != expanded.destination {
-            m = Manifest::load(&expanded.manifest, expanded.destination.as_deref())?;
-        }
-        cli = expanded;
-    }
+    let (cli, mut m) = resolve_alias(cli)?;
     ensure!(crate::manifest::label(&m.base), "invalid Base name");
     host::hydrate(&mut m)?;
     m.validate()?;
@@ -483,7 +537,7 @@ pub async fn run() -> Result<()> {
                 yes || hosts
                     .iter()
                     .all(|h| m.hosts[h].address.as_deref() == Some("local")),
-                "host setup on {} requires --yes to install Docker and grant root-equivalent Docker access over SSH",
+                "host setup on {} requires --yes to install Docker, enable startup at boot and grant root-equivalent Docker access over SSH",
                 hosts.join(", ")
             );
             return host::setup(&mut m, &hosts, &agent.env, agent.replace).await;

@@ -207,7 +207,14 @@ printf 'boot: {retain: 1}\n' >basedef.prune.yml
 reject 'no matching retained Release' rollback v2 --service api
 # A warm client must reconnect without waiting for stale ARP entries to expire.
 "$bin" service exec worker wget -T 3 -qO- http://api.dev.wire/health | grep -F v1
-"$bin" host bootstrap --replace --env DEMO_VALUE
+# Hold the running CLI at Manifest read while its install path disappears.
+cp "$bin" running-cli
+mkfifo bootstrap.yml
+./running-cli -c bootstrap.yml host bootstrap --replace --env DEMO_VALUE &
+bootstrap=$!
+{ rm running-cli; cat basedef.yml; } >bootstrap.yml
+wait "$bootstrap"
+rm bootstrap.yml
 cmp enrolled.yml ".basedef/$base.pins.yml"
 "$bin" service exec worker wget -T 3 -qO- http://api.dev.wire/health | grep -F v1
 "$bin" secrets check

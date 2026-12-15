@@ -16,6 +16,7 @@ use std::{
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
     net::{UnixListener, UnixStream},
+    signal::unix::{SignalKind, signal},
     sync::{Mutex, RwLock, mpsc},
     time::{Instant, sleep},
 };
@@ -333,10 +334,20 @@ pub async fn serve() -> Result<()> {
     // A configuration failure must still allow an operator to repair the Host.
     let refresh_at = reconcile(&ctx, Instant::now()).await;
     tokio::spawn(supervise(ctx.clone(), refresh_at));
-    let remote = control::serve(ctx.clone());
+    let mut terminate = signal(SignalKind::terminate())?;
+    let endpoint = control::bind(&ctx).await?;
+    let remote = control::serve(ctx.clone(), &endpoint);
     tokio::pin!(remote);
     loop {
         tokio::select! {
+            _ = terminate.recv() => {
+                // Docker stops the agent with SIGTERM. Notify both kinds of
+                // QUIC peers instead of leaving them waiting for idle expiry.
+                tokio::join!(endpoint.close(), async {
+                    ctx.switchboard.lock().await.close_iroh().await;
+                });
+                return Ok(());
+            }
             result=&mut remote=>return result,
             client=socket.accept()=>{
                 let (stream,_)=client?;

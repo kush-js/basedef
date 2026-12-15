@@ -96,7 +96,7 @@ Services overlap old and new replicas during rollout. Accessories are stop-first
 
 | Command | Effect |
 | --- | --- |
-| `basedef host setup [--yes] [--env NAME] [--replace]` | Prepare Docker, then bootstrap the agent without applying or deploying. Remote SSH targets require `--yes` for Docker installation and root-equivalent group access. On `local`, require an existing Engine. [Prerequisites](getting-started.md#prepare-a-remote-host). |
+| `basedef host setup [--yes] [--env NAME] [--replace]` | Prepare Docker, then bootstrap the agent without applying or deploying. Remote SSH targets require `--yes` for Docker installation, enabling Docker at boot and root-equivalent group access. On `local`, require an existing Engine. [Prerequisites](getting-started.md#prepare-a-remote-host). |
 | `basedef host bootstrap [--env NAME] [--replace]` | Install or start the Host agent through Docker. `--env` is repeatable and takes names of exported variables. `--replace` replaces the agent and enrollment policy while keeping state. Pass all required variables again. |
 | `basedef host status` | Host and local workload health on selected Hosts. |
 | `basedef host logs` | Agent container output, not system logs. |
@@ -166,6 +166,8 @@ aliases:
 ```
 
 For example, `basedef --host edge tail-api --grep timeout` selects the same Host and options as the expanded command. Arguments are a YAML list of strings, not a shell command. Quote numbers. Use a built-in command in the expansion, not another alias. Review aliases and hooks before running them in a privileged environment.
+
+`basedef -c app.yml -d prod tail-api` and `basedef tail-api -c app.yml -d prod` both look up `tail-api` in the merged production Manifest, including an alias defined only in `app.prod.yml`. For an `exec` alias, put selectors before the alias name: arguments after the executable (for example `psql -c 'select 1'`) belong to the program in the container.
 
 ## Automation and internal entry points
 

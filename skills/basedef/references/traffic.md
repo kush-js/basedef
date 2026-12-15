@@ -16,9 +16,9 @@ Active multi-Host Wires require all Host Wire pins. Enroll all Hosts before appl
 
 | Selection | Required fields and risks |
 | --- | --- |
-| `wire.transport: iroh` | Default; direct streams and relay fallback. No public port publishing. Check outbound connectivity. |
-| `wire.transport: tailscale` | `wire.tailscale.mode: userspace` by default. Supply `auth_key` as a reference. Agent manages a separate node and persistent state. MagicDNS names normally follow `bd-<base>-<host>` or use explicit `addresses`. |
-| Tailscale Host mode | Set `wire.tailscale.mode: host`, omit `auth_key` and specify `addresses` for **every** Host with live `tailscale0` IPv4 in `100.64.0.0/10`. The bind-only helper uses Host networking. In both modes authorize the chosen tailnet TCP `port` (default `16421`, minimum `1024`). |
+| `wire.transport: iroh` | Default; direct streams and relay fallback. No public port publishing. A stalled cached route can reconnect before application bytes are forwarded. After an agent restart, check new TCP sessions separately from old database pools. The 10-second QUIC idle timeout isn't an application deadline. Never replay unknown-outcome writes. |
+| `wire.transport: tailscale` | `wire.tailscale.mode: userspace` by default. Supply `auth_key` as a reference. For Headscale use `wire.tailscale.login_server` with a trusted HTTPS origin and that server's key. Node state is separate per server. MagicDNS names normally follow `bd-<base>-<host>` or use explicit `addresses`. |
+| Tailscale Host mode | Set `wire.tailscale.mode: host`, omit `auth_key` and `login_server`, and specify `addresses` for **every** Host with live `tailscale0` IPv4 in `100.64.0.0/10`. Docker binds the agent port to that address. Changing the binding requires an approved agent replacement. In both modes authorize the chosen tailnet TCP `port` (default `16421`, minimum `1024`). |
 | `wire.transport: wireguard` | `wire.wireguard.hosts` must match all Hosts. Each has a unique private IPv4 `address` and `private_key` reference. Direct mode also needs unique `public_key` and reachable `endpoint: host:port` on every Host. This **publishes UDP**. |
 | WireGuard outbound only | Set `wire.wireguard.hub` with `public_key` and `endpoint`, omit each Host endpoint. The operator must provision hub peer keys, forwarding and `/32` routes. |
 

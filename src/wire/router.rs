@@ -138,6 +138,13 @@ impl Backend {
     }
 }
 
+async fn iroh_stream(conn: &Connection, name: &str) -> Result<Backend> {
+    let (send, recv) = conn.open_bi().await?;
+    let mut stream = io::join(recv, send);
+    request(&mut stream, name).await?;
+    Ok(Backend::Iroh(stream))
+}
+
 impl Peer {
     async fn dial(&self, name: &str) -> Result<Backend> {
         timeout(SETUP, self.open(name)).await?
@@ -151,19 +158,35 @@ impl Peer {
                 alpn,
                 connection,
             } => {
-                // Serialize handshakes, not streams. Keep the connection alive
-                // across short requests so QUIC can reuse its path and keys.
-                let conn = {
-                    let mut cached = connection.lock().await;
-                    if cached.as_ref().is_none_or(|c| c.close_reason().is_some()) {
-                        *cached = Some(endpoint.connect(*id, alpn).await?);
+                // A crashed peer can leave QUIC looking open until its idle
+                // timeout. Reserve part of the setup budget for a fresh path.
+                // Only the route is sent here, never application data.
+                let mut cached = connection.lock().await;
+                if let Some(conn) = cached
+                    .as_ref()
+                    .filter(|c| c.close_reason().is_none())
+                    .cloned()
+                {
+                    drop(cached);
+                    match timeout(SETUP / 2, iroh_stream(&conn, name)).await {
+                        Ok(result) if result.is_ok() || conn.close_reason().is_none() => {
+                            return result;
+                        }
+                        _ => {}
                     }
-                    cached.as_ref().unwrap().clone()
-                };
-                let (send, recv) = conn.open_bi().await?;
-                let mut stream = io::join(recv, send);
-                request(&mut stream, name).await?;
-                Ok(Backend::Iroh(stream))
+                    cached = connection.lock().await;
+                    // Another caller may already have replaced this session.
+                    cached.take_if(|c| c.stable_id() == conn.stable_id());
+                }
+
+                // Serialize handshakes, not streams. Dropping the cache entry
+                // must not close other streams on the old connection.
+                if cached.as_ref().is_none_or(|c| c.close_reason().is_some()) {
+                    *cached = Some(endpoint.connect(*id, alpn).await?);
+                }
+                let conn = cached.as_ref().unwrap().clone();
+                drop(cached);
+                iroh_stream(&conn, name).await
             }
             Self::Layer3 {
                 destination,
@@ -385,6 +408,13 @@ pub struct Switchboard {
 }
 
 impl Switchboard {
+    // Only on process termination. Live route changes reuse the endpoint.
+    pub(crate) async fn close_iroh(&self) {
+        if let Some(endpoint) = &self.endpoint {
+            endpoint.close().await;
+        }
+    }
+
     pub(super) async fn shutdown(&mut self) {
         self.plan.clear();
         self.workers.shutdown().await;
@@ -459,8 +489,11 @@ impl Switchboard {
                             .secret_key(key)
                             .alpns(vec![alpn.to_vec()])
                             .transport_config(
+                                // A killed Host cannot send a close frame. Detect
+                                // it without timing out quiet, healthy TCP pools.
                                 QuicTransportConfig::builder()
-                                    .keep_alive_interval(Duration::from_secs(10))
+                                    .keep_alive_interval(Duration::from_secs(3))
+                                    .max_idle_timeout(Some(Duration::from_secs(10).try_into()?))
                                     .build(),
                             )
                             .bind()
@@ -821,6 +854,65 @@ mod tests {
             caller.read_to_end(&mut bytes).await?;
             assert_eq!(bytes, b"221 bye\r\n");
             relay.await??;
+            server.close().await;
+            worker.await?;
+            Ok(())
+        })
+        .await?
+    }
+
+    #[tokio::test]
+    async fn a_stalled_session_does_not_block_new_iroh_routes_or_kill_open_streams() -> Result<()> {
+        timeout(SETUP, async {
+            let tmp = tempfile::tempdir()?;
+            let ctx = crate::agent::test_context(tmp.path())?;
+            let replica = TcpListener::bind("127.0.0.1:0").await?;
+            ctx.live
+                .write()
+                .await
+                .insert("smtp".into(), vec![replica.local_addr()?.to_string()]);
+            let alpn = b"basedef/wire/2/recovery";
+            let server = Endpoint::builder(presets::Minimal)
+                .clear_ip_transports()
+                .bind_addr("127.0.0.1:0")?
+                .alpns(vec![alpn.to_vec()])
+                .bind()
+                .await?;
+            let addr = EndpointAddr::new(server.id()).with_ip_addr(server.bound_sockets()[0]);
+            let client = Endpoint::builder(presets::Minimal)
+                .clear_ip_transports()
+                .bind_addr("127.0.0.1:0")?
+                .address_lookup(MemoryLookup::from_endpoint_info([addr]))
+                .bind()
+                .await?;
+            let (outgoing, incoming) = tokio::join!(client.connect(server.id(), alpn), async {
+                server.accept().await.unwrap().await
+            });
+            // Keep an existing stream active but stop accepting new ones on
+            // this connection. Only a fresh handshake can reach the replica.
+            let outgoing = outgoing?;
+            let incoming = incoming?;
+            let (mut writer, _reader) = outgoing.open_bi().await?;
+            writer.write_all(b"1").await?;
+            let (_reply, mut reader) = incoming.accept_bi().await?;
+            assert_eq!(reader.read_u8().await?, b'1');
+            let routes = smtp_routes(ctx, true, [client.id()].into());
+            let worker = tokio::spawn(serve_iroh(server.clone(), routes));
+            let peer = Peer::Iroh {
+                endpoint: client.clone(),
+                id: server.id(),
+                alpn: alpn.as_slice().into(),
+                connection: Mutex::new(Some(outgoing)),
+            };
+            let Backend::Iroh(mut new) = peer.dial("smtp").await? else {
+                unreachable!()
+            };
+            let (mut backend, _) = replica.accept().await?;
+            new.write_all(b"X").await?;
+            assert_eq!(backend.read_u8().await?, b'X');
+            writer.write_all(b"2").await?;
+            assert_eq!(reader.read_u8().await?, b'2');
+            client.close().await;
             server.close().await;
             worker.await?;
             Ok(())

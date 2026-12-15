@@ -207,6 +207,10 @@ wire:
 
 The agent accepts streams only from enrolled peers. Allow outbound connectivity to discovery and relay services. Restrictive NAT or egress filtering can affect latency or prevent a connection. No separate Tailscale login is required for application traffic.
 
+When an agent stops normally, it notifies peers that its iroh connections are closing. A sudden outage can leave a cached connection looking live. If a new route stalls, Switchboard can open a fresh authenticated connection within the original setup deadline. This happens **before** any application bytes are forwarded. An explicit refusal is not a timeout, and established TCP sessions are never replayed.
+
+Wire sends keepalives after 3 seconds of inactivity and requests a 10-second QUIC idle timeout. Quiet applications can keep their connections open while both agents respond. A network interruption long enough to lose the session requires a new application connection. Configure request deadlines and discard broken database connections; the transport timeout isn't a request deadline.
+
 ### Tailscale
 
 ```yaml
@@ -219,6 +223,8 @@ wire:
 ```
 
 `userspace` is the default Tailscale mode. Bootstrap each relevant Host with `--env TS_AUTHKEY` or use another [secret adapter](secrets.md). Use keys suitable for the intended nodes and tightly scoped ACLs. The sidecar has persistent state, a private SOCKS listener and TCP forwarding. It does not require `/dev/net/tun` or `NET_ADMIN`. Peer names normally use `bd-<base>-<host>` through MagicDNS. Set `addresses` to override names with known tailnet IPv4 addresses. The agent still needs to resolve the auth-key reference on reconciliation.
+
+For **Headscale**, add `login_server: https://headscale.example.org` under `wire.tailscale` in userspace mode. Use an enrollment key from that server. Set `addresses` to your assigned tailnet IPs if MagicDNS does not resolve the generated names. Only a server origin is accepted, with no path, credentials, query or extra CLI flags. For isolated labs, HTTP is allowed only on a literal private or loopback IPv4 address. Use HTTPS for real deployments. A different server gets a separate node state volume; switching servers requires fresh authorization and doesn't revoke the old node.
 
 To reuse existing Host nodes instead:
 

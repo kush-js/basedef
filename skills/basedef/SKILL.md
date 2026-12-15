@@ -44,7 +44,7 @@ Only the first command is local. Do not contact Hosts if the request is local-on
 | Intent | Use | Avoid |
 | --- | --- | --- |
 | Create a project | `basedef init` at the project root creates a Manifest, private secrets template, inactive hook samples and ignore rules | Replacing a user's existing Manifest or committing secrets |
-| Prepare a fresh remote Host | Verify the SSH fingerprint, target and privileges first. Only with explicit authorization: `basedef --host NAME host setup --yes` | Granting root-equivalent Docker access without consent, installing host agents, or using CI Deploy credentials |
+| Prepare a remote Host | Verify the SSH fingerprint, target and privileges first. Only with authorization to install Docker, enable it at boot and grant Docker access: `basedef --host NAME host setup --yes` | Changing startup policy or granting root-equivalent access without consent, installing host agents, or using CI Deploy credentials |
 | Bootstrap a new Base | `host bootstrap`, review pins, `manifest apply`, then boot dependencies before Services | Re-running `setup` to debug a live deployment; it boots accessories too |
 | Deploy changed source | `basedef deploy api` from an authorized builder | Rebuilding a previously approved tag |
 | Deploy a pushed image | `basedef deploy api -P --version v42` | `--local-image` unless that image exists on every target and the caller is admin |

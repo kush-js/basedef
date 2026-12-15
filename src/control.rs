@@ -53,15 +53,18 @@ fn transport() -> QuicTransportConfig {
         .build()
 }
 
-pub async fn serve(ctx: Context) -> Result<()> {
+pub async fn bind(ctx: &Context) -> Result<Endpoint> {
     ctx.policy.validate()?;
-    let endpoint = Endpoint::builder(presets::N0)
+    Ok(Endpoint::builder(presets::N0)
         .clear_ip_transports()
-        .secret_key(auth::agent_key(&ctx)?)
+        .secret_key(auth::agent_key(ctx)?)
         .alpns(vec![ALPN.to_vec()])
         .transport_config(transport())
         .bind()
-        .await?;
+        .await?)
+}
+
+pub async fn serve(ctx: Context, endpoint: &Endpoint) -> Result<()> {
     let state = Arc::new((ctx, github::Verifier::default()));
     let slots = Arc::new(Semaphore::new(32));
     while let Some(incoming) = endpoint.accept().await {

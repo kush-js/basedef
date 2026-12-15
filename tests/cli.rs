@@ -312,6 +312,49 @@ ingress: {proxy: haproxy, hosts: [b]}
 }
 
 #[test]
+fn alias_lookup_uses_the_selected_manifest_even_when_selectors_follow_the_name() {
+    let dir = tempdir().unwrap();
+    let cli = || basedef(dir.path());
+    fs::write(
+        dir.path().join("app.yml"),
+        "base: test\nhosts: {edge: {}}\naliases: {current: [callsign, missing]}\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.path().join("app.lab.yml"),
+        "base: lab\naliases: {current: [manifest, check], lab-only: [manifest, check]}\n",
+    )
+    .unwrap();
+    for args in [
+        &["-c", "app.yml", "current", "-d", "lab"][..],
+        &["-c", "app.yml", "lab-only", "--destination=lab"],
+        &["current", "-c", "app.yml", "-dlab"],
+        &["lab-only", "-capp.yml", "--destination", "lab"],
+        &["current", "--manifest=app.yml", "--destination=lab"],
+    ] {
+        assert_eq!(ok(cli().args(args)).trim(), "lab: valid Manifest");
+    }
+    rejected(
+        cli().args(["lab-only", "-c", "app.yml"]),
+        "unknown command lab-only",
+    );
+}
+
+#[test]
+fn an_exec_alias_preserves_program_flags_that_look_like_selectors() {
+    let dir = tempdir().unwrap();
+    fs::write(
+        dir.path().join("basedef.yml"),
+        "base: lab\nhosts: {edge: {}}\naliases: {sql: [accessory, exec, absent, psql]}\n",
+    )
+    .unwrap();
+    rejected(
+        basedef(dir.path()).args(["sql", "-c", "select 1", "-d", "test"]),
+        "unknown workload absent",
+    );
+}
+
+#[test]
 fn no_implicit_vault_or_env_file_and_no_plaintext_in_manifest_output() {
     let dir = tempdir().unwrap();
     let cli = || basedef(dir.path());
