@@ -1,5 +1,9 @@
 # basedef — operating guide and design
 
+> This is the original design record. It includes alternatives and proposed
+> features. Use the [operator documentation](docs/README.md) and
+> [CLI reference](docs/commands.md) for the behavior available today.
+
 ## Running basedef
 
 The command examples here describe the Rust implementation. The Kamal parity

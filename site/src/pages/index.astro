@@ -1,0 +1,102 @@
+---
+import { Code } from 'astro:components';
+import Icon from '../components/Icon.astro';
+import WireMap from '../components/WireMap.astro';
+import Shell from '../layouts/Shell.astro';
+import examples from '../../../docs/examples.md?raw';
+
+const demo = examples.split('```yaml\n')[1].split('```')[0].trimEnd();
+const chapters = [
+  ['Manifest', 'Place Services on Hosts and configure each environment.', 'manifest'],
+  ['Private networking', 'Route by Callsign over iroh, WireGuard or Tailscale.', 'networking'],
+  ['Ingress & TLS', 'Use Caddy or HAProxy, or keep ports closed with Cloudflare Tunnel.', 'ingress'],
+  ['Access & CI', 'Deploy prebuilt images without keeping SSH keys in CI.', 'control-and-ci'],
+];
+---
+<Shell title="Deploy on your own servers">
+  <main id="main">
+    <div class="hero">
+      <div class="wrap hero-layout">
+        <div class="intro">
+          <h1>Deploy on<br />your own<br /><span>servers.</span></h1>
+          <p>Ship Docker containers from your laptop or CI. One Rust binary connects your Linux hosts over a private network.</p>
+          <div class="installer"><pre><code>curl -fsSL https://basedef.sh/install.sh | sh</code></pre></div>
+          <div class="actions">
+            <a class="primary" href="/docs/getting-started/">Get started <Icon name="arrow" size={21} /></a>
+            <a class="secondary" href="/docs/examples/">View examples <Icon name="arrow" /></a>
+          </div>
+        </div>
+        <WireMap />
+      </div>
+    </div>
+    <div class="wrap demo">
+      <div>
+        <h2 class="display">One Host.<br />No public ports.</h2>
+        <p>Try a private web server on a disposable Docker Engine. Save the Manifest as <code>basedef.yml</code>, then pull and start nginx.</p>
+        <pre><code>basedef setup web -P</code></pre>
+        <a class="secondary" href="/docs/examples/#run-a-private-web-server">Run the local demo <Icon name="arrow" /></a>
+      </div>
+      <div class="sample">
+        <div class="filename">basedef.yml <span>YAML</span></div>
+        <Code code={demo} lang="yaml" theme="github-dark-default" />
+      </div>
+    </div>
+    <section class="wrap chapters">
+      <h2 class="display">Field guide</h2>
+      <div>{chapters.map(([name, detail, slug]) => <a href={`/docs/${slug}/`}><b>{name}</b><span>{detail}</span><Icon name="arrow" size={23} /></a>)}</div>
+    </section>
+  </main>
+</Shell>
+<style>
+  .hero { overflow: clip; border-bottom: 1px solid var(--rule); }
+  .hero-layout, .demo, .chapters { display: grid; grid-template-columns: .89fr 1.11fr; align-items: center; gap: 6%; }
+  .hero-layout { padding-block: clamp(60px, 6vw, 102px); }
+  .intro, .demo > div { min-width: 0; }
+  .intro { z-index: 1; }
+  h1 { font-size: clamp(75px, 7.3vw, 96px); line-height: .91; letter-spacing: -.012em; }
+  h1 span { color: var(--signal); }
+  p { color: var(--sub); max-width: 45ch; margin: 26px 0; font-size: clamp(17px, 1.4vw, 20px); line-height: 1.55; text-wrap: pretty; }
+  .installer { max-width: 480px; }
+  .installer pre, .demo pre { font-size: clamp(12px, 1.03vw, 14px); line-height: 24px; padding-block: 15px; color: var(--fg); }
+  .installer code::before, .demo pre code::before { content: '$ '; color: var(--signal); }
+  .actions, .primary, .secondary, .filename, .chapters a { display: flex; align-items: center; }
+  .actions { gap: 27px; margin-top: 25px; flex-wrap: wrap; }
+  .actions a, .secondary { gap: 12px; text-decoration: none; font-weight: 600; }
+  .primary { clip-path: polygon(0 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%); padding: 13px 24px; background: var(--signal); color: var(--deep); }
+  .primary:hover, .primary:focus-visible { background: var(--fg); color: var(--deep); }
+  .secondary { width: fit-content; }
+  .secondary :global(svg), .chapters a :global(svg) { color: var(--signal); }
+  .demo, .chapters { padding-block: clamp(64px, 7vw, 110px); }
+  .demo > div:first-child { max-width: 440px; }
+  .demo :global(.code-block) { margin-bottom: 26px; }
+  .sample :global(.code-block) { margin: 0; }
+  .filename { justify-content: space-between; color: var(--sub); background: var(--surface); border: 1px solid var(--rule); border-bottom: 0; padding: 11px 20px; font: 14px var(--mono); }
+  .filename span { font-size: 12px; letter-spacing: .09em; color: var(--muted); }
+  .chapters { align-items: start; border-top: 1px solid var(--rule); }
+  .chapters a { display: grid; gap: 4px 24px; grid-template-columns: 1fr auto; padding: 22px 0; text-decoration: none; }
+  .chapters a:first-child { padding-top: 0; }
+  .chapters a + a { border-top: 1px solid var(--rule); }
+  .chapters b { font-size: 22px; font-weight: 600; }
+  .chapters span { color: var(--muted); }
+  .chapters a :global(svg) { grid-column: 2; grid-row: 1/3; }
+  @media (max-width: 1090px) {
+    .hero-layout { grid-template-columns: 1fr 1fr; gap: 4%; }
+    .installer pre { padding-inline: 12px 0; font-size: 12px; }
+  }
+  @media (max-width: 940px) {
+    .hero-layout, .demo, .chapters { grid-template-columns: 1fr; gap: 48px; }
+    .hero-layout { padding-top: 44px; gap: 62px; }
+    .hero-layout :global(.map) { width: 100%; max-width: 640px; justify-self: center; }
+    h1 { font-size: clamp(68px, 13vw, 96px); }
+    .intro p { max-width: 46ch; }
+    .actions { gap: 22px; }
+    .primary { padding: 12px 18px; }
+    .actions a { gap: 8px; font-size: 15px; }
+    .installer pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+  }
+  @media (max-width: 450px) {
+    .installer pre { font-size: clamp(10px, 2.65vw, 12px); padding-inline: 10px 0; }
+    .installer :global(.clipboard) { right: 4px; top: 11px; }
+    .actions { gap: 14px; }
+  }
+</style>

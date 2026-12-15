@@ -1,0 +1,58 @@
+# Validate from the repository root: basedef -c docs/examples/basedef.yml manifest check
+# Replace addresses, repositories, build paths and secret sources before use.
+base: inference-demo
+sites:
+  cloud: {provider: example, region: eu-west}
+  lab: {region: on-premises}
+hosts:
+  edge: {address: deploy@edge.example.org, site: cloud, tags: [public]}
+  gpu: {address: deploy@gpu.example.org, site: lab, tags: [compute]}
+  data: {address: deploy@data.example.org, site: cloud}
+
+control:
+  transport: iroh
+wire:
+  transport: iroh
+boot:
+  limit: 1
+  wait: 2
+  drain: 5
+  stop_timeout: 15
+  retain: 3
+
+x-http: &http
+  health: {path: /health, timeout: 60, interval: 2}
+  logging:
+    driver: json-file
+    options: {max-size: "10m", max-file: "3"}
+
+services:
+  api:
+    <<: *http
+    hosts: [edge]
+    artifact: registry.example.org/team/api
+    builder: {context: ./api, dockerfile: ./api/Dockerfile}
+    port: 3000
+    env:
+      clear:
+        INFERENCE_URL: http://inference.wire:8000
+        REDIS_URL: redis://cache.wire:6379
+      secret: [SESSION_KEY]
+  inference:
+    <<: *http
+    hosts: [gpu]
+    artifact: registry.example.org/team/inference
+    builder: {context: ./inference, dockerfile: ./inference/Dockerfile}
+    port: 8000
+
+accessories:
+  redis:
+    hosts: [data]
+    callsign: cache
+    artifact: redis:7-alpine
+    port: 6379
+    volumes: [inference-demo-data:/data]
+
+aliases:
+  api-logs: [logs, api, --lines, "50"]
+  check-gpu: [status, inference, --tag, compute]

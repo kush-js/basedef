@@ -1,0 +1,16 @@
+# A destination is a recursive merge. Lists, including volumes, replace base lists.
+base: inference-prod
+hosts:
+  edge: {address: deploy@prod-edge.example.org}
+  gpu: {address: deploy@prod-gpu.example.org}
+  data: {address: deploy@prod-data.example.org}
+services:
+  api:
+    replicas: 2
+accessories:
+  redis:
+    volumes: [inference-prod-data:/data]
+ingress:
+  hosts: [edge]
+  routes: {api.example.org: api}
+  tunnel: dotenv://TUNNEL_TOKEN

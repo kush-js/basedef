@@ -1,0 +1,138 @@
+---
+import '@fontsource-variable/ibm-plex-sans/wght.css';
+import '@fontsource/barlow-condensed/latin-700.css';
+import '@fontsource/ibm-plex-mono/latin-400.css';
+import '../styles/base.css';
+import Icon from '../components/Icon.astro';
+
+const { title, description = 'Deploy to your own Linux Hosts with plain Docker. One Rust binary, a private network and a YAML Manifest.' } = Astro.props;
+const links = [['Documentation', '/docs/'], ['CLI reference', '/docs/commands/'], ['Examples', '/docs/examples/']];
+const github = 'https://github.com/kush-js/basedef';
+const current = Astro.url.pathname;
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title} · basedef</title>
+    <meta name="description" content={description} />
+    <meta name="theme-color" content="#0e100e" />
+    <link rel="icon" type="image/svg+xml" href="/mark.svg" />
+    <link rel="canonical" href={new URL(current, Astro.site)} />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="masthead">
+      <div class="wrap top">
+        <a class="brand" href="/"><img width="36" height="36" src="/mark.svg" alt="" />basedef</a>
+        <nav id="links" aria-label="Main">
+          {links.map(([name, path]) => <a href={path} aria-current={current === path ? 'page' : undefined}>{name}</a>)}
+        </nav>
+        <button class="search-trigger" aria-label="Search documentation" aria-keyshortcuts="Control+k Meta+k /">
+          <Icon name="search" /> <span>Search docs</span> <kbd>/</kbd>
+        </button>
+        <a class="repo" href={github}>GitHub <Icon name="external" size={15} /></a>
+        <button class="menu-toggle" aria-expanded="false" aria-label="Toggle navigation" aria-controls="links"><Icon name="menu" size={23} /></button>
+      </div>
+    </header>
+    <slot />
+    <footer class="wrap footer">
+      <a class="brand" href="/"><img width="26" height="26" src="/mark.svg" alt="" />basedef</a>
+      <a href="/docs/">Documentation</a>
+      <a href={github}>GitHub</a>
+      <a href={`${github}/blob/main/LICENSE`}>MIT license</a>
+    </footer>
+    <dialog aria-label="Search documentation" id="search">
+      <div class="search-field"><Icon name="search" size={22} />
+        <input type="search" autocomplete="off" placeholder="Search documentation" aria-label="Search documentation" autofocus />
+        <button aria-label="Close search"><Icon name="close" size={22} /></button>
+      </div>
+      <div class="results" aria-live="polite"></div>
+    </dialog>
+    <template id="clipboard"><button class="clipboard" aria-label="Copy code" title="Copy code"><Icon name="copy" /><Icon name="check" /></button></template>
+    <script>
+      const menu = document.querySelector<HTMLButtonElement>('.menu-toggle')!;
+      const links = document.querySelector<HTMLElement>('#links')!;
+      menu.onclick = () => menu.setAttribute('aria-expanded', String(links.classList.toggle('open')));
+      const dialog = document.querySelector<HTMLDialogElement>('#search')!;
+      const input = dialog.querySelector('input')!;
+      const results = dialog.querySelector<HTMLElement>('.results')!;
+      const open = () => {
+        dialog.showModal();
+        input.select();
+        if (!input.value) results.textContent = 'Search for a command, guide or configuration option.';
+      };
+      document.querySelector<HTMLButtonElement>('.search-trigger')!.onclick = open;
+      dialog.querySelector('button')!.onclick = () => dialog.close();
+      dialog.onclick = (event) => {
+        if (event.target === dialog || (event.target as Element).closest('a')) dialog.close();
+      };
+      document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape' && links.classList.contains('open')) menu.click();
+        if (event.key === '/' && !dialog.open || (event.metaKey || event.ctrlKey) && event.key === 'k') {
+          event.preventDefault();
+          open();
+        }
+      });
+      // Load the static Pagefind index only when someone actually searches.
+      const pagefind = '/pagefind/pagefind.js';
+      let generation = 0;
+      input.oninput = async () => {
+        const query = input.value.trim();
+        const id = ++generation;
+        results.textContent = query ? 'Searching…' : 'Search for a command, guide or configuration option.';
+        if (!query) return;
+        try {
+          const index = await import(/* @vite-ignore */ pagefind);
+          const matches = await index.search(query);
+          const data = await Promise.all(matches.results.slice(0, 8).map((match) => match.data()));
+          if (generation !== id) return;
+          results.textContent = data.length ? '' : 'No matches. Try a command name or a shorter phrase.';
+          for (const page of data) {
+            const exact = page.sub_results.find((part) =>
+              part.excerpt.replaceAll(/<\/?mark>/g, '').toLowerCase().includes(query.toLowerCase())
+            );
+            const hit = exact ?? page.sub_results[0] ?? page;
+            const link = document.createElement('a');
+            link.href = hit.url;
+            const title = document.createElement('strong');
+            title.textContent = hit.title && hit.title !== page.meta.title ? `${page.meta.title} / ${hit.title}` : page.meta.title;
+            const excerpt = document.createElement('span');
+            excerpt.innerHTML = hit.excerpt;
+            link.append(title, excerpt);
+            results.append(link);
+          }
+        } catch {
+          if (generation === id) results.textContent = 'Search index unavailable. Browse the documentation index instead.';
+        }
+      };
+      input.onkeydown = (event) => {
+        if (event.key === 'Enter') results.querySelector('a')?.click();
+        if (event.key === 'ArrowDown') results.querySelector('a')?.focus();
+      };
+      const template = document.querySelector<HTMLTemplateElement>('#clipboard')!;
+      for (const pre of document.querySelectorAll('pre')) {
+        const holder = document.createElement('div');
+        holder.className = 'code-block';
+        const button = template.content.firstElementChild!.cloneNode(true) as HTMLButtonElement;
+        pre.replaceWith(holder);
+        holder.append(pre, button);
+        button.onclick = async () => {
+          try {
+            await navigator.clipboard.writeText(pre.innerText.trimEnd());
+            button.classList.add('copied');
+            button.setAttribute('aria-label', 'Copied');
+            setTimeout(() => {
+              button.classList.remove('copied');
+              button.setAttribute('aria-label', 'Copy code');
+            }, 1800);
+          } catch {
+            window.getSelection()?.selectAllChildren(pre);
+            button.title = 'Copy the selected code manually';
+          }
+        };
+      }
+    </script>
+  </body>
+</html>

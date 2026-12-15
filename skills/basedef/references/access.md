@@ -1,0 +1,56 @@
+# Access, deployment credentials and secrets
+
+## Enrollment
+
+- For a new Debian/Ubuntu systemd Host without Docker, first verify the SSH destination, host fingerprint and admin privileges. Only with explicit approval, `basedef --host NAME host setup --yes` installs Docker and may grant the SSH account root-equivalent Docker group access. It enrolls the agent in a container but does not Apply or Deploy. Never run an installation script on the target to install a bare-host basedef daemon.
+
+- Use Linux Hosts with Docker Engine API 1.44+ and `/var/run/docker.sock`. `host bootstrap` uses the operator Docker CLI against its current context (`address: local`) or Docker over SSH (`address: deploy@host`). This grants Docker-level administrative access. Never expose Docker TCP to avoid SSH setup.
+- `basedef auth id` creates or reads a local signing key and prints its public ID. Only the public ID is shareable. `$HOME/.basedef/controller.key` is private. The installer becomes admin **in addition to** configured grants.
+- Review and commit `.basedef/<base>.pins.yml` after trusted bootstrap. It stores control and Wire public keys. Never commit key files, tokens or agent state. If keys change unexpectedly, stop and verify the actual target, Engine and state backup through a trusted channel. Don't delete pins or re-enroll on suspicion alone.
+- `manifest apply` approves runtime settings and installs scoped dotenv keys, not new controller policy. Update policy, agent version or agent environment with a separately approved `host bootstrap --replace`, including all required `--env NAME` flags again. Replacing the agent can interrupt routing. Preserve `bd-<base>-state` and companion volumes.
+
+## Control path and grants
+
+Default remote control is relay-based iroh. The explicit `local`, `ssh` and `tailscale` control modes use Docker access; the last is Docker over SSH to a tailnet destination, not automatic node enrollment. Those modes bypass reduced iroh permissions and cannot be used with CI credentials. Application `wire.transport` is independent.
+
+`control.policy.controllers` is a list of `{id, scopes, service?, expires?}`. Use an actual public ID, optional Service key and optional Unix expiry. A single grant must cover the requested action and Service. Use `read` for scoped Status, logs or history; an unscoped reader can inspect routes, audit, locks and secrets status. `exec` can see workload secrets. `deploy` permits registry pull and prebuilt rollout only. Administration, including `manifest apply`, rollback, pruning, changing locks, secret checks, pairing, ingress sync and `--local-image`, requires broader authority.
+
+### CI without SSH keys
+
+Only after enrollment, pins, Host pull access and approved configuration are in place:
+
+- **GitHub Actions:** set `permissions: {contents: read, id-token: write}` on a trusted job, specify a protected `environment`, and provide `BASEDEF_GITHUB_AUDIENCE` matching the enrolled grant. The CLI handles the token exchange and adds a per-connection binding. Never fetch or print an OIDC token yourself.
+- **Other CI:** use an operator-issued `BASEDEF_DEPLOY_TOKEN`, scoped to this Base and preferably one Service. `basedef auth token --service api --ttl 600` prints a secret. TTL range 1–3600 seconds. It's reusable while valid and the issuer remains authorized. Do not put a fresh token into a generated YAML file. Use only one credential method per process.
+- `basedef build push api --version "$GITHUB_SHA"` needs Buildx and builder push credentials. After approval use `basedef deploy api -P --version "$GITHUB_SHA"` with the same tag. The Deploy job can run without Docker or SSH. Do not follow it with Status commands under a Deploy-only grant. Use a client smoke test or a separate reader.
+
+Example policy fragment. Replace every identity and pin the exact workflow ref. Do not loosen claims for a failing job:
+
+```yaml
+control:
+  transport: iroh
+  policy:
+    github:
+      - repository: example/shop
+        repository_id: "123456789"
+        workflow_ref: example/shop/.github/workflows/deploy.yml@refs/heads/main
+        environment: production
+        audience: basedef:shop-prod
+        service: api
+```
+
+## Select secret sources
+
+No mandatory vault. Keep the Manifest reference-only. Use per-Service `env` rather than globals for limited credentials. Top-level `env` applies to Services, not accessories. `env.clear` holds non-secret strings only. `env.files` writes text to `/run/secrets/NAME` on a read-only Release volume (mode `0400`); set a numeric UID for non-root consumers. `env.secret` becomes Docker environment data, visible to Docker admins.
+
+| Source | Selection and refresh |
+| --- | --- |
+| Operator dotenv | `env.secret: [TOKEN, APP_KEY:SOURCE_KEY]` or a mapping such as `APP_KEY: dotenv://SOURCE_KEY`. Read `.basedef/secrets-common` then `.basedef/secrets` or `.basedef/secrets.<destination>` **instead** of the unsuffixed file. `secrets.env_file` overrides both with one exact path. Apply before Deploy to refresh the Host snapshot. Exclude files from Git **and** Docker builds. |
+| Agent environment | `env://NAME` means the agent's environment, not a variable in CI. Pass names only at bootstrap. Changing values requires an authorized agent replacement. |
+| Agent file | `file:///absolute/path` refers to an existing regular UTF-8 file **inside** the agent. No automatic transfer from the operator. |
+| Deadbolt | `deadbolt://vault/item/field`. A paired Host gets vault membership, not just one field. Scope the vault, not only the reference. |
+| 1Password Connect | `op://vault/item/field` or `op://vault/item/section/field`. Configure `secrets.onepassword.host` (HTTPS origin) and `.token` (`env://` or `file://`), or `OP_CONNECT_HOST` and `OP_CONNECT_TOKEN` on the agent. Disambiguate with IDs. |
+| Generic | `secret://...` requires explicit `secrets.provider: deadbolt` or `1password`. Never guess a manager for the user. |
+
+`basedef secrets init prod` invokes the operator's Deadbolt CLI only for explicit Deadbolt configuration. After Apply, have the operator generate a fresh invitation on a trusted device and supply it privately on stdin to `basedef --host edge secrets pair-host`. Do not handle the code in conversation. An infrastructure secret may require completing pairing then repeating the initial Apply. `secrets status` reports device state; `secrets check` tests installed references, not external API permissions.
+
+A rotation is incomplete until affected consumers have been recreated or the proxy has reloaded and application access has been checked. A Docker restart does not replace environment data. Never recommend a global prune or deleting a vault to fix a missing secret.

@@ -1,0 +1,67 @@
+---
+import type { MarkdownInstance } from 'astro';
+import Shell from '../../layouts/Shell.astro';
+import Icon from '../../components/Icon.astro';
+import { groups, pages, url } from '../../guides';
+import '../../styles/docs.css';
+
+export function getStaticPaths() {
+  const guides = import.meta.glob<MarkdownInstance<{}>>('../../../../docs/*.md', { eager: true });
+  return Object.entries(guides).map(([path, guide]) => {
+    const name = path.split('/').pop()!.slice(0, -3);
+    return { params: { slug: name === 'README' ? undefined : name }, props: { guide, name } };
+  });
+}
+const { name, guide } = Astro.props;
+const { Content, getHeadings } = guide;
+const [title, ...headings] = getHeadings();
+const contents = headings.filter((item) => item.depth === 2);
+const index = pages.findIndex(([slug]) => slug === name);
+if (index < 0) throw new Error(`Add ${name}.md to the documentation navigation`);
+const previous = pages[index - 1];
+const next = pages[index + 1];
+---
+<Shell title={title.text}>
+  <main id="main" class="wrap docs">
+    <aside class="guide-navigation">
+      <details open>
+        <summary>Browse guides <Icon name="down" /></summary>
+        <nav aria-label="Documentation">
+          {groups.map((group) => <section>
+            <h2>{group.title}</h2>
+            {group.pages.map(([slug, title]) => <a href={url(slug)} aria-current={name === slug ? 'page' : undefined}>{title}</a>)}
+          </section>)}
+        </nav>
+      </details>
+    </aside>
+    <div class="reading">
+      <article data-pagefind-body><Content /></article>
+      <a class="source" href={`https://github.com/kush-js/basedef/blob/main/docs/${name}.md`}>View Markdown <Icon name="external" size={14} /></a>
+      <nav class="continuation" aria-label="Adjacent guides">
+        {previous && <a rel="prev" href={url(previous[0])}><Icon name="back" />{previous[1]}</a>}
+        {next && <a rel="next" href={url(next[0])}>{next[1]}<Icon name="arrow" /></a>}
+      </nav>
+    </div>
+    {contents.length > 0 && <nav class="contents" aria-label="On this page">
+      <h2>On this page</h2>
+      {contents.map(({ slug, text }) => <a href={`#${slug}`}>{text}</a>)}
+    </nav>}
+  </main>
+  <script>
+    const navigation = document.querySelector<HTMLDetailsElement>('.guide-navigation details')!;
+    const compact = matchMedia('(max-width: 800px)');
+    navigation.open = !compact.matches;
+    compact.onchange = () => navigation.open = !compact.matches;
+    const links = document.querySelectorAll<HTMLAnchorElement>('.contents a');
+    const observer = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        for (const link of links) {
+          if (link.hash === `#${entry.target.id}`) link.setAttribute('aria-current', 'location');
+          else link.removeAttribute('aria-current');
+        }
+      }
+    }, { rootMargin: '-12% 0px -55% 0px' });
+    for (const heading of document.querySelectorAll('article h2')) observer.observe(heading);
+  </script>
+</Shell>

@@ -4,3 +4,10 @@
 .basedef/*.key
 .basedef/*.token
 .basedef/secrets*
+/site/.astro/
+/site/node_modules/
+/site/dist/
+/site/.wrangler/
+/.wrangler/
+/.cloudflare/
+/site/.cloudflare/

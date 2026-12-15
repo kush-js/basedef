@@ -1,0 +1,74 @@
+# Operating a Base
+
+[Docs](README.md) · [Commands](commands.md) · [Troubleshooting](troubleshooting.md)
+
+Start from a trusted checkout. Confirm `-c`, `-d`, `--site`, `--host` and `--tag` before touching a Host. The examples assume the [multi-Host Manifest](examples/basedef.yml) has been adapted and installed as `basedef.yml` in an application repository.
+
+## Check a Release
+
+```sh
+basedef status
+basedef --host edge status api
+basedef --host edge service releases api
+basedef --host edge switchboard routes
+basedef --host edge audit
+```
+
+`status` reports `healthy`, `degraded`, `stopped` or `not deployed`. A successful command can still report a degraded workload. Compare ready/desired replicas, Release and returned Host list. A missing Host response is not a health verdict. `service releases` prints the current and retained versions with image and container IDs. `audit` shows Host-local events, not a central transaction log or full proof of application availability.
+
+Verify the path users take. Check a private endpoint **from a caller container** and an HTTPS endpoint from outside if one is configured. A reachable proxy, a healthy tunnel or a resolved Callsign alone is insufficient.
+
+## Logs and non-interactive execution
+
+```sh
+basedef logs api --lines 50 --timestamps
+basedef --host edge service logs api --grep 'timeout' -f
+basedef --host data accessory logs redis -n 20
+basedef host logs --lines 30
+basedef ingress logs -f
+basedef ingress logs --tunnel -n 40
+basedef --host data accessory exec redis redis-cli ping
+```
+
+Use `--tunnel` only with Cloudflare Tunnel. `host logs` means the agent container, not the Host journal. Docker stdout and stderr from the current replicas are prefixed with Host and container. Following attaches to the containers selected at command start; reconnect after a rollout. Use bounded output before following. `--grep` is a case-sensitive substring filter, not a regex. Scrub private values before sharing logs.
+
+`exec` runs on the first current replica **on each selected Host**. It is non-interactive, returns stdout on success and reports failure status without forwarding stderr. Put basedef flags before the command; trailing arguments belong to the executable. Do not use `exec` to print secret values or run a one-time migration across all Hosts by mistake.
+
+## Pause changes
+
+```sh
+basedef --host edge lock status
+basedef --host edge lock acquire
+basedef --host edge lock status
+```
+
+This is a persistent, per-Host administrative lock. It blocks new Deploys, Apply, rollback, lifecycle changes, pruning, pairing and ingress sync on that Host. It does **not** freeze traffic, stop periodic reconciliation or prevent authorized `exec`. It is not a lock to acquire around your own Deploy. Concurrent work on other Hosts may proceed.
+
+Use `basedef --host edge lock release` only once you know why the lock was acquired and have approval to resume. If a multi-Host change fails, inspect lock status on each target: earlier changes are not undone automatically.
+
+## Recover a partial rollout
+
+1. Stop the deployment pipeline from starting another run. If the CLI disconnected, assume the agent may still finish the accepted request.
+2. Compare `status`, `service releases api` and `audit` per Host. Separate untouched Hosts, upgraded Hosts and the failing Host.
+3. Determine whether the error was before or after traffic switched. A failed post-deploy hook or pruning error is not evidence that the previous Release is live.
+4. Choose one healthy version. To retry just a failed Host, use `basedef --host edge deploy api -P --version v42`. To revert an upgraded Host, first verify the older version is retained, then use `basedef --host edge rollback v41 --service api`. Use the correct destination for both commands.
+5. Recheck each affected path. Record any Hosts still on a different version and any data migration requiring separate recovery.
+
+## Move or retire a workload
+
+For a stateless move, enroll the new Host first. Temporarily include both placements in the Manifest, apply to the affected agents, deploy only to the new Host and verify readiness and routing. Remove the old Host's local Releases **while it is still listed**. The agent rejects a placement removal with retained Releases, including stopped ones.
+
+```sh
+basedef --host old service releases api
+basedef --host old service remove api --yes
+```
+
+The second command is destructive: it stops the workload and removes all its retained containers and Release secret volumes on `old`. Only run it after checking traffic, recovery options and backups. Now remove `old` from the workload's `hosts` list and run `manifest apply` on every affected Host. A stateful move needs its own replication, backup, cutover and restore plan. Do not start two independent database writers against a shared data directory.
+
+To retire an entire machine, also remove its ingress placement while still reachable, revoke credentials and vault membership, and remove stale peer assignments. Verify the remaining peers. There is **no** `basedef host remove` or whole-Base teardown command. Review Docker resources by ownership before retiring them. Do not use a global system prune.
+
+## Retention and backups
+
+Automatic pruning uses `boot.retain`, including the current Release. `basedef prune api` applies the installed retention setting immediately. It is not a registry cleanup or a Docker-wide image prune. Removing retained containers can make local rollback impossible.
+
+Back up application data using application-aware snapshots, not container images. Protect the [agent and companion volumes](architecture.md#what-the-agent-retains) separately, including the enrollment identity, unlock keys and certificate state. Keep recoverable copies of public pins and the operator key in separate locations. Test restoration on an isolated network; never run two agents with the same identity simultaneously.

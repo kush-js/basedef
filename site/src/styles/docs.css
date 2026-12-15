@@ -1,0 +1,61 @@
+.docs { display: grid; grid-template-columns: 195px minmax(0, 1fr) 188px; column-gap: clamp(36px, 4vw, 72px); align-items: start; padding-block: 48px 72px; }
+.guide-navigation, .contents { position: sticky; top: 108px; max-height: calc(100dvh - 126px); overflow: auto; scrollbar-width: thin; font-size: 15px; }
+.guide-navigation summary { display: none; }
+.guide-navigation h2, .contents h2 { font: 12px/1.2 var(--mono); letter-spacing: .09em; text-transform: uppercase; color: var(--muted); margin: 0 0 10px; }
+.guide-navigation section + section { margin-top: 24px; }
+.guide-navigation a, .contents a { display: block; color: var(--sub); text-decoration: none; padding-block: 5px; line-height: 1.45; }
+.guide-navigation a { position: relative; padding-left: 16px; }
+.guide-navigation [aria-current]::before { content: ''; width: 6px; height: 6px; background: currentColor; position: absolute; left: 1px; top: 13px; }
+.contents a { padding: 7px 0; color: var(--muted); font-size: 14px; }
+.docs nav a:hover, .docs nav [aria-current] { color: var(--signal); }
+.reading { width: 100%; max-width: 76ch; margin-inline: auto; }
+article { color: var(--sub); font-size: 17px; line-height: 1.72; overflow-wrap: anywhere; }
+article h1 { color: var(--fg); font-size: clamp(46px, 5vw, 68px); margin: 0 0 26px; max-width: 23ch; }
+article h1 + p:has(> a:first-child[href='/docs/']) { margin-top: -5px; font-size: 14px; }
+article h2, article h3, article h4 { color: var(--fg); line-height: 1.22; font-weight: 600; letter-spacing: -.018em; }
+article h2 { margin: 2em 0 .64em; font-size: 30px; }
+article h3 { margin: 1.7em 0 .5em; font-size: 23px; }
+article :is(h2,h3):target { color: var(--signal); }
+article p, article ul, article ol, article .code-block, article pre, article table, .diagram { margin: 0 0 1.25em; }
+article pre { overflow-wrap: normal; }
+article li { margin-bottom: .5em; }
+article :is(ol,ul) { padding-left: 1.5em; }
+article li::marker { color: var(--signal); }
+article :is(a,strong) { color: var(--fg); font-weight: 600; }
+article a { color: var(--signal); font-weight: 450; }
+article a:hover { color: var(--fg); }
+article :not(pre) > code { font-size: .87em; color: var(--fg); background: #242921; padding: 1px .27em; border-radius: 2px; }
+article a code { color: inherit; }
+article table { border-collapse: collapse; width: 100%; font-size: 15px; line-height: 1.6; }
+article th, article td { text-align: left; vertical-align: top; padding: 12px 11px; border: 1px solid var(--rule); }
+article th { background: #20241e; font-weight: 600; color: var(--fg); }
+article th:first-child { min-width: 7em; }
+article tr:nth-child(even) td { background: #141613; }
+.diagram { border: 1px solid var(--rule); background: var(--surface); }
+.diagram label { display: flex; align-items: center; gap: 7px; width: fit-content; color: var(--sub); cursor: pointer; font-size: 14px; padding: 8px 12px; }
+.diagram > div { overflow: auto; max-height: 75vh; }
+.diagram img { display: block; margin: auto; max-width: 100%; }
+.diagram:has(:checked) img { max-width: none; }
+.source { font-size: 14px; color: var(--muted); text-decoration: none; }
+.continuation { border-top: 1px solid var(--rule); margin-top: 40px; display: flex; gap: 20px; justify-content: space-between; }
+.continuation a { display: flex; align-items: center; gap: 10px; padding: 20px 0; text-decoration: none; font-weight: 500; }
+.continuation [rel=next] { margin-left: auto; text-align: right; }
+.continuation svg { color: var(--signal); }
+@media (max-width: 1140px) {
+  .contents { display: none; }
+  .docs { grid-template-columns: 185px minmax(0, 1fr); }
+}
+@media (max-width: 800px) {
+  .docs { display: block; padding: 0 0 44px; }
+  .guide-navigation { position: static; max-height: none; border-bottom: 1px solid var(--rule); margin-bottom: 34px; }
+  .guide-navigation summary { display: flex; align-items: center; justify-content: space-between; color: var(--signal); padding: 13px 0; cursor: pointer; list-style: none; }
+  .guide-navigation [open] summary svg { transform: rotate(180deg); }
+  .guide-navigation nav { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; padding: 18px 0; }
+  .guide-navigation section + section { margin: 0; }
+  article { font-size: 16px; }
+  article h2 { font-size: 26px; }
+  article table { display: block; overflow: auto; font-size: 14px; }
+  article td { min-width: 9em; }
+  article td:last-child { min-width: 14em; }
+  article td, article th { padding: 9px; }
+}

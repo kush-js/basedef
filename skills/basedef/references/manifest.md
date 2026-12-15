@@ -1,0 +1,80 @@
+# Author and review a Manifest
+
+## Find the real application contract
+
+Inspect the Dockerfile, entrypoint, package scripts, documented ports, probe handlers, required secrets and persistent data. Confirm architecture and registry repository. Don't infer a working HTTP endpoint solely from `EXPOSE`. An application must bind a container-reachable address. Determine which jobs are portless, which processes can overlap, and which need exclusive access to a volume.
+
+Use a minimal private starting point for a disposable Linux Engine:
+
+```yaml
+base: demo
+hosts:
+  dev: {address: local}
+services:
+  web:
+    hosts: [dev]
+    artifact: nginx:alpine
+    port: 80
+    health: {path: /}
+```
+
+`basedef manifest check` is local. If a live demo is explicitly requested on a disposable target, `basedef setup web -P` pulls the tagged image and creates a privileged agent and private network. Verify with `basedef status web` and `basedef service exec web wget -qO- http://web.wire:80/`. No host port is published. The agent and volumes remain until intentionally removed.
+
+## Multi-Host pattern
+
+Adapt this shape. Addresses and repositories are examples; never run it unmodified.
+
+```yaml
+base: shop
+sites:
+  cloud: {region: east}
+  office: {}
+hosts:
+  edge: {address: deploy@edge.example.org, site: cloud}
+  gpu: {address: deploy@gpu.example.org, site: office, tags: [gpu]}
+  data: {address: deploy@data.example.org, site: cloud}
+services:
+  api:
+    hosts: [edge]
+    artifact: registry.example.org/team/api
+    builder: {context: ./api, dockerfile: ./api/Dockerfile}
+    replicas: 2
+    port: 3000
+    health: {path: /health, timeout: 30, interval: 1}
+    env:
+      clear:
+        INFERENCE_URL: http://inference.wire:8000
+        REDIS_URL: redis://cache.wire:6379
+      secret: [SESSION_KEY]
+  inference:
+    hosts: [gpu]
+    artifact: registry.example.org/team/inference
+    port: 8000
+    health: {path: /ready, timeout: 120, interval: 2}
+accessories:
+  redis:
+    hosts: [data]
+    callsign: cache
+    artifact: redis:7-alpine
+    port: 6379
+    volumes: [shop-data:/data]
+boot: {limit: 1, wait: 0, drain: 5, stop_timeout: 10, retain: 3}
+wire: {transport: iroh}
+```
+
+An actual database needs application-level authentication and a backup plan. A tag named `gpu` only filters Hosts; it does **not** grant device access. Do not assume a GPU runtime or flags are supported just from placement.
+
+## Field checklist
+
+- `base` is a lowercase DNS label up to 50 characters. Use distinct Bases and independent storage per environment. Hosts, workloads and Callsigns use lowercase DNS labels up to 63 characters. No duplicate workload names across `services` and `accessories`, duplicate Callsigns, `localhost` Callsign or `bd-<base>-` Callsign prefix.
+- Every workload needs unique, nonempty `hosts` and an `artifact`. A port enables TCP addressing; omit it for a worker. Specify `cmd` as a list, `volumes` as Docker bind strings, `labels` as string values outside `basedef.*`, numeric `cpus`, bytes in `memory`, Docker `user`, `logging.driver` and string `logging.options`. No arbitrary `docker run` option map.
+- `replicas` is per Host. Accessories have one per Host, no transparent replication. `health.path` requires `port` and an absolute, encoded path. No path means TCP when a port is set. In all cases Docker must report running and healthy if the image has a health check.
+- `builder` supports `context`, `dockerfile`, `platforms`, `args`, `target`, `remote` (existing Buildx builder name), `cache_from`, `cache_to`. Never put sensitive data in `args`. The operator controls the build; the installed Host Manifest controls the repository used for a pull.
+- `boot.limit` = parallel Hosts, not containers. `wait`, `drain`, `stop_timeout` are seconds. `retain` includes the current Release; `1` prevents local rollback.
+- `aliases` maps a name to argument strings. Use built-in commands rather than aliases when the expansion has not been reviewed. Hooks are executable files under `.basedef/hooks/` named `pre-build`, `pre-deploy`, `post-deploy` on the operator. Review for inherited credentials and side effects.
+
+## Destinations and changes
+
+`-c config/app.yml -d prod` reads `config/app.yml` then `config/app.prod.yml`. Maps merge recursively; lists and scalars replace. `x-` extension anchors work within one file. Paths for builds, pins, hooks and dotenv use the working directory. Check the final Base, registry, ingress routes, secrets references, named volumes and placement, not just the overlay. `-d` alone does not isolate anything.
+
+For migrations from Kamal: map `image` to `artifact`, `servers` to explicit Hosts plus per-Service `hosts`, role commands to distinct Services, `proxy` to `ingress`, and databases to separately managed `accessories`. Replace inline Ruby and shell expansion with static YAML and secret references. Do not copy unsupported fields. Flag missing functionality explicitly instead of inventing options or dropping constraints.

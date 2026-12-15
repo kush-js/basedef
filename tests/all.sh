@@ -4,6 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 cargo test --locked --all-targets
+tests/installer.sh
 
 # The agent and Rust Docker tests use this socket directly. Keep CLI fixtures
 # and their cleanup on the same Engine, regardless of the user's active context.

@@ -8,6 +8,7 @@ mod deploy;
 mod docker;
 mod host;
 mod ingress;
+mod init;
 mod manifest;
 mod rpc;
 mod secrets;

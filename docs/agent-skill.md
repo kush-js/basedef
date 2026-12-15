@@ -1,0 +1,54 @@
+# Using and distributing the basedef skill
+
+[Docs](README.md) · [Skill source](../skills/basedef/SKILL.md) · [Agent Skills specification](https://agentskills.io/specification)
+
+The skill teaches a coding agent to work with basedef Manifests, deployments, Wire, ingress, credentials and recovery. It is not the **Host agent**. Installing it neither installs the `basedef` binary nor authorizes a Deploy.
+
+## Install from GitHub
+
+Run this in the **application project** where the coding agent should use the skill. You need Node.js with `npx` and access to the public repository. Review the skill and choose your agent when prompted.
+
+```sh
+npx skills add kush-js/basedef --list
+npx skills add kush-js/basedef --skill basedef
+npx skills list
+```
+
+To target one agent explicitly use, for example, `npx skills add kush-js/basedef --skill basedef --agent codex --project`. Use `--global` instead of `--project` only for a user-wide installation. `npx skills update basedef` refreshes the installed skill. For the CLI itself, see [Getting started](getting-started.md).
+
+### Prompts to try
+
+- “Review this `basedef.yml` and its production overlay. Show the effective Host list, public listeners and missing secret references. Don't contact any Hosts.”
+- “We built API image `v42` separately. Give me a canary Deploy and rollback plan for `edge` without rebuilding it.”
+- “The orange-cloud endpoint returns 526. Separate edge and origin checks. Don't change the zone or print secret values.”
+
+A good response identifies the destination and target Hosts, separates read-only checks from changes, and states what would prove success. A plan is not a deployment.
+
+## Test a local checkout
+
+From the basedef repository root, list candidates without installing anything. To smoke-test the package itself, copy it into an empty disposable project. The example disables install telemetry for this local test.
+
+```sh
+npx skills add . --list --no-telemetry
+source_dir="$PWD"
+scratch="$(mktemp -d)"
+(
+  cd "$scratch"
+  npx skills add "$source_dir" --skill basedef --agent codex --project --copy --yes --no-telemetry
+  npx skills list
+)
+```
+
+Confirm the installed `SKILL.md` includes the `name` and `description` frontmatter and all the referenced files are present. The copied skill must work without a basedef source checkout. Its relative links stay inside `skills/basedef/`. The optional `skills-ref validate skills/basedef` command uses the [reference validator](https://agentskills.io/specification#validation).
+
+## Publish on skills.sh
+
+There is **no separate upload or npm package** for a public repository skill.
+
+1. Put the entry point at `skills/basedef/SKILL.md`. Keep `name: basedef` identical to the directory name, describe when to activate it and keep bundled references beneath that directory. Update the root README with usage and installation instructions.
+2. Review the files for credentials and unintended commands. Commit the skill directory, README and documentation and push them to the public repository's default branch. Here that's `kush-js/basedef`, branch `main`.
+3. Confirm GitHub discovery with `npx skills add kush-js/basedef --list`. The listing should name `basedef`. This checks discovery without installing it.
+4. Share `npx skills add kush-js/basedef --skill basedef` with users. According to the [skills.sh FAQ](https://skills.sh/docs/faq), real installations reported through the CLI's anonymous telemetry drive automatic listing and ranking. A push or `--list` alone is **not** a leaderboard submission. There is no guaranteed indexing time or rank.
+5. Check later with `npx skills find basedef --owner kush-js` or search [skills.sh](https://skills.sh/). Update the skill by pushing reviewed changes to the same path; existing users can run the update command above.
+
+The [Skills CLI documentation](https://skills.sh/docs/cli) describes telemetry and how users can opt out with `DISABLE_TELEMETRY=1`. A `skills.sh.json` file only [customizes a repository page](https://skills.sh/docs/customize); it isn't required for discovery.

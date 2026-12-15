@@ -1,0 +1,36 @@
+# Operator decision guide
+
+Use the actual `basedef <command> --help` for installed syntax. No shell or network access is implied by this skill. Commands below assume prior authorization for the target and operation. Replace example names; omit no selector by accident.
+
+## Preflight
+
+- Run in the application root. Carry `-c PATH`, `-d DEST`, `--host a,b`, `--site NAME` and `--tag NAME` through **every** step. The last three intersect. `--tag` is a Host filter, not an image version.
+- Verify the effective repository on both builder and Hosts. A push identity need not be a pull identity. `registry.server` is the exact image prefix including port, not a URL, and is not prepended. `registry login`/`logout` affect the operator Docker client. Protect Docker credentials and the agent's installed `registry.password` reference separately.
+- Check the intended Release and the previous retained version on every target before a risky operation. Confirm rollbacks are compatible with the current database and configuration. Inspect `boot.retain`, overlap capacity and writable volumes. Review executable hooks in `.basedef/hooks` before running them, including in CI.
+
+## Command choices
+
+| Task | Invocation and behavior |
+| --- | --- |
+| First installation | `basedef setup api` enrolls Hosts, applies the Manifest, boots **all matching accessories** first and deploys the named Service. For dependencies prefer `host bootstrap`, `manifest apply`, `secrets check`, `accessory boot redis`, `deploy inference`, then `deploy api`. Verify between steps. |
+| Local image build | `basedef build dev api --version test1` loads the builder's image store, not every Host. |
+| Build only for later deployment | `basedef build push api --version v42` pushes; `build deliver` also pulls on Hosts. `build pull` prefetches without activation. |
+| Single command | `basedef deploy api` builds, pushes, pulls and rolls out. `--no-cache` controls build cache. |
+| Prebuilt | `basedef deploy api -P --version v42` or `basedef redeploy api --version v42`. `-P` is `--skip-push`: skips build **and** push but still pulls. `--local-image` skips the pull too. Don't combine these flags. |
+| Check | `basedef status api`, `basedef service releases api`, `basedef audit`, `basedef switchboard routes`. `callsign api` is local only. |
+| Logs | `basedef logs api -n 50 -t --grep timeout`. `--since` takes epoch seconds; `--grep` is a case-sensitive substring. Limit output. `-f` follows the containers selected at start. Use `host logs` for the agent and `ingress logs [--tunnel]` for proxy or connector. |
+| Targeted command | `basedef --host data accessory exec redis redis-cli ping`. Non-interactive; first current replica per selected Host. Put basedef options before the executable. Never run migrations or commands across all Hosts implicitly. |
+| Manage existing containers | `basedef service start api`, `stop`, `restart` use the current containers. `boot` or `reboot` creates a new prebuilt Release. `accessory` has the same subcommands, but new Releases are stop-first. |
+| Revert | `basedef --host edge rollback v41 --service api` recreates using a retained image ID and **current** secrets and settings. Without a version the previous entry is chosen per Host; these may differ. |
+| Maintenance | `lock status` is read-only. `lock acquire` blocks new mutations including your own Deploy, not traffic or `exec`. Locks are per Host and persistent. Never auto-release. `prune api` deletes beyond retained history. `service remove api --yes` deletes **all** recorded Releases on selected Hosts. |
+
+Use an explicit immutable version in split builds. Without one, a prebuilt operation uses the pinned tag/digest or clean Git HEAD. Dirty builds append a random suffix. Dirty prebuilt operations refuse to guess. Do not replace a digest pin with a tag. `deploy` alone does not apply YAML changes or reboot accessories.
+
+## Failure triage
+
+1. **No Host contact:** check `manifest check`, destination paths, filters, Docker context for bootstrap and public pins. For a denied request check credentials, time, Service and action. Do not bypass the policy.
+2. **Pull or secret failure:** separate missing builder credentials, wrong image tag/platform and rejected Host pull. `secrets check` checks the approved Host references. Inspect the source type and rotation procedure without printing values.
+3. **Readiness failure:** every candidate replica must be running and healthy. Check listen address, target port, Docker health and whether the probe gets 2xx without redirects. A rejected candidate is often gone; `logs` can show the prior Release. Don't mask failure by removing a health check.
+4. **Mixed rollout:** `boot.limit` applies per batch; operations in a started batch can finish. Later batches stop on failure. Success on other Hosts is **not** rolled back. Compare Status and image IDs Host by Host. Don't retry blindly after a disconnect or failed `post-deploy` hook.
+5. **Recovery:** establish which Release is serving. With authorization retry the failed subset using the exact approved tag or roll back the upgraded subset to a known retained version. Test from a caller and check ingress. Rollback never undoes migrations or data loss.
+6. **Placement move:** enroll the new Host, add it alongside the old placement, apply and deploy, verify traffic, then obtain explicit approval to remove Releases on the old Host while it is still listed. Only then remove that placement and reapply. A database move needs a separate data migration and backup plan.

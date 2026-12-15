@@ -1,0 +1,52 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { defineConfig } from 'astro/config';
+import { unified } from '@astrojs/markdown-remark';
+import { renderMermaidSVG } from 'beautiful-mermaid';
+import { visit } from 'unist-util-visit';
+
+// Keep links usable in GitHub and the local checkout. Only the site rewrites them.
+function guides() {
+  return (tree, file) => {
+    visit(tree, 'link', (link) => {
+      const [path, hash] = link.url.split('#');
+      if (path === '../install.sh') link.url = '/install.sh';
+      else if (path.startsWith('../')) link.url = `https://github.com/kush-js/basedef/blob/main/${link.url.slice(3)}`;
+      else if (/^[\w-]+\.md$/.test(path)) {
+        const page = path === 'README.md' ? '' : `${path.slice(0, -3)}/`;
+        link.url = `/docs/${page}${hash ? `#${hash}` : ''}`;
+      } else if (path.startsWith('examples/')) link.url = `/docs/${path}`;
+    });
+    visit(tree, 'code', (block) => {
+      if (block.lang !== 'mermaid') return;
+      const svg = renderMermaidSVG(block.value, {
+        bg: '#151815', fg: '#e6e9df', accent: '#e3ff52', line: '#9ba48c',
+        font: 'sans-serif', transparent: true, padding: 18, nodeSpacing: 38,
+      });
+      const name = file.stem === 'architecture' ? 'Control and traffic paths' : 'Release rollout and rollback';
+      const data = Buffer.from(svg).toString('base64');
+      block.type = 'html';
+      block.value = `<figure class="diagram"><label><input type="checkbox"> Full size</label><div tabindex="0" aria-label="${name}"><img src="data:image/svg+xml;base64,${data}" alt="${name}"></div></figure>`;
+    });
+    // Expand the two download links here, rather than keeping copies of the YAML in Markdown.
+    if (file.stem === 'examples') {
+      visit(tree, 'paragraph', (node, index, parent) => {
+        const link = node.children[0];
+        if (link?.type !== 'link' || !link.url.startsWith('/docs/examples/')) return;
+        const source = new URL(`..${link.url}`, import.meta.url);
+        parent.children.splice(index + 1, 0, { type: 'code', lang: 'yaml', value: readFileSync(source, 'utf8').trimEnd() });
+      });
+    }
+  };
+}
+
+export default defineConfig({
+  site: 'https://basedef.sh',
+  output: 'static',
+  devToolbar: { enabled: false },
+  vite: { server: { fs: { allow: [fileURLToPath(new URL('..', import.meta.url))] } } },
+  markdown: {
+    processor: unified({ remarkPlugins: [guides], smartypants: false }),
+    shikiConfig: { theme: 'github-dark-default' },
+  },
+});

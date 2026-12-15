@@ -1,0 +1,109 @@
+# Access and CI
+
+[Docs](README.md) · [Enrollment](getting-started.md) · [Secret sources](secrets.md)
+
+Separate **who can deploy**, **who can pull an image**, and **what the Service can read**. An iroh Deploy credential does not log the builder into a registry or unlock a vault.
+
+## Control paths
+
+| `control.transport` | How commands reach the Host |
+| --- | --- |
+| Omitted | Local Docker for `address: local` without CI credentials; otherwise iroh. |
+| `iroh` | Authenticated, relay-based control RPC to the pinned Host endpoint. No public control listener or SSH key on the runner. |
+| `local` | Docker CLI on the current context. Requires `address: local`. |
+| `ssh` | Docker CLI over SSH to `hosts.<name>.address`. Requires a non-local address. |
+| `tailscale` | The same Docker-over-SSH path, using an SSH destination reachable over your tailnet. Does **not** join a tailnet, issue a key or perform native Tailscale RPC. |
+
+The local, SSH and Tailscale paths invoke the agent's private control socket via Docker exec. They have Host-admin privileges, **not** the reduced permissions of an iroh grant. Use `iroh` for scoped access. CI credential variables disable Docker-based control and bootstrap. `wire.transport` governs application traffic separately.
+
+## Enrollment and operator access
+
+`basedef auth id` creates or reads `$HOME/.basedef/controller.key` and prints its public ID. Keep the directory private and the key owner-only. On first bootstrap, the installer enrolls the current operator as admin in addition to the Manifest's policy. Subsequent `manifest apply` does **not** replace that policy. To add or revoke controllers, change `control.policy` and re-enroll affected Hosts with `host bootstrap --replace` from a trusted operator. Re-pass all required `--env NAME` flags.
+
+```yaml
+control:
+  transport: iroh
+  policy:
+    controllers:
+      - id: "<lowercase-hex-output-of-basedef-auth-id>"
+        scopes: [read]
+        service: api
+```
+
+Replace the example ID before checking the Manifest. `service` and `expires` (Unix epoch seconds) are optional. Omit `service` only if the grant should apply across the Base. Each request must be allowed by one live grant. A Service-bound grant does not authorize a Base-wide status call; use `basedef status api`.
+
+| Scope | Remote operations |
+| --- | --- |
+| `read` | Status, Release history, logs, routes, audit, secret status, lock status and Host identity |
+| `deploy` | Pull or deploy a registry version of an approved workload; no local-image selection |
+| `exec` | Execute a command inside the workload. Treat as access to all its secrets. |
+| `admin` | Includes the other scopes; unscoped admin is required for Apply, lock changes, lifecycle operations, rollback, pruning, pairing, secret checks, ingress sync and `--local-image`. |
+
+Only share the **public** `.basedef/<base>.pins.yml`. Record it for each destination. `endpoint` authenticates the control agent; `wire` authenticates its Wire peer. Never silence a mismatch by blindly deleting the file. Check the target Engine and restore the old state or verify a deliberate replacement out of band.
+
+## Short-lived Deploy tokens
+
+A trusted admin can issue a token for one Base and optionally one workload. `--ttl` is in seconds, default 600, range 1–3600. The command writes a **secret** to stdout. Send it directly to a secure credential store, not a terminal transcript. For a private shell with tracing off:
+
+```sh
+export BASEDEF_DEPLOY_TOKEN="$(basedef auth token --service api --ttl 300)"
+basedef deploy api -P --version v42
+unset BASEDEF_DEPLOY_TOKEN
+```
+
+The token is reusable until expiry while the issuer remains authorized. The token proof is bound to a specific connection. It cannot authorize `status`, `logs`, `rollback`, `exec` or `manifest apply`. Use a separately authorized reader to inspect the result. Do not configure a token and OIDC simultaneously.
+
+## GitHub Actions without SSH keys
+
+Use a protected GitHub environment and a trusted branch. The example assumes your application repository is `example/shop`, a previous build has pushed `registry.example.org/team/api:<commit SHA>`, and the application repository contains `basedef.yml` and the public pins. Update the sample names and numeric **repository** ID. The Host already needs registry pull access and an installed Manifest.
+
+**1. Enroll the trust policy** in the application Manifest before running CI:
+
+```yaml
+control:
+  transport: iroh
+  policy:
+    github:
+      - repository: example/shop
+        repository_id: "123456789"
+        workflow_ref: example/shop/.github/workflows/deploy.yml@refs/heads/main
+        environment: production
+        audience: basedef:shop-production
+        service: api
+```
+
+`repository_id` is optional but recommended; it prevents trusting a new repository with a reused name. `repository`, `workflow_ref`, `environment` and `audience` are required exact matches. Use a distinct audience per Base. Review workflow and environment protections before granting Deploy access. Apply the policy at bootstrap or with a deliberate agent replacement.
+
+**2. Save this workflow** as `.github/workflows/deploy.yml` in the application repository. This manual workflow deploys the selected `main` commit **after its image exists**. Pin the CLI revision you have reviewed and deployed to Hosts. The checkout below is pinned to [v7.0.1](https://github.com/actions/checkout/releases/tag/v7.0.1).
+
+```yaml
+name: Deploy API
+on: workflow_dispatch
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: shop-production-api
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install basedef
+        run: cargo install --locked --git https://github.com/kush-js/basedef.git --rev acda9d3e3760c6e4a7e63ea8a45ae5839483d628 basedef
+      - name: Deploy the prebuilt commit
+        env:
+          BASEDEF_GITHUB_AUDIENCE: basedef:shop-production
+        run: basedef deploy api -P --version "$GITHUB_SHA"
+```
+
+The runner needs a suitable Rust toolchain for source installation. A trusted prebuilt `basedef` binary on `PATH` can replace that step. If using `-d prod`, commit the overlay and corresponding pins, and pass the destination on the Deploy command too.
+
+**3. Verify the rollout.** GitHub supplies `ACTIONS_ID_TOKEN_REQUEST_URL` and `ACTIONS_ID_TOKEN_REQUEST_TOKEN` when [OIDC permissions](https://docs.github.com/en/actions/reference/security/oidc) are available. The CLI requests a job JWT whose audience includes the connection binding. The Host verifies GitHub's signature and claims. Ensure Host time, HTTPS access to the GitHub signing keys and iroh relay connectivity. No separate OIDC broker is required.
+
+`BASEDEF_GITHUB_AUDIENCE` enables Deploy-only access. Don't append `basedef status` to that job with the same credential. Inspect the job's rollout output and use an external application smoke check or a separate trusted operator. Anyone who controls the workflow, hooks or pushed Artifact may run code with application credentials. Never deploy from untrusted pull request code.

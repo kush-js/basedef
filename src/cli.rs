@@ -8,7 +8,7 @@ use crate::{
 };
 use anyhow::{Context as _, Result, bail, ensure};
 use clap::{Args, Parser, Subcommand};
-use std::{fs, io::Write, net::SocketAddr, path::PathBuf, process::Stdio};
+use std::{net::SocketAddr, path::PathBuf, process::Stdio};
 use tokio::process::Command as Process;
 
 #[derive(Parser)]
@@ -33,9 +33,9 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Command {
-    /// Write a starter Manifest (will not replace an existing file).
+    /// Create a starter Manifest, private secrets template, hook samples and ignore rules.
     Init,
-    /// Enroll Hosts, apply the Manifest, boot accessories and deploy.
+    /// Enroll Docker-ready Hosts, apply the Manifest, boot accessories and deploy.
     Setup {
         #[command(flatten)]
         deploy: Deploy,
@@ -149,15 +149,27 @@ enum Auth {
 }
 #[derive(Subcommand)]
 enum HostCmd {
-    /// Install the agent via Docker (local engine or SSH). Pass --env NAME, not a value.
-    Bootstrap {
+    /// Prepare Docker over SSH, then enroll the containerized agent. Does not deploy Services.
+    Setup {
+        /// Allow remote Docker installation and root-equivalent Docker group access.
         #[arg(long)]
-        env: Vec<String>,
-        #[arg(long)]
-        replace: bool,
+        yes: bool,
+        #[command(flatten)]
+        agent: Enrollment,
     },
+    /// Enroll the agent through an existing Docker Engine (local or SSH).
+    Bootstrap(Enrollment),
     Logs(Logs),
     Status,
+}
+#[derive(Args)]
+struct Enrollment {
+    /// Forward an exported variable to the agent by name. Repeat for multiple variables.
+    #[arg(long)]
+    env: Vec<String>,
+    /// Replace the agent container and enrollment policy, preserving its state volume.
+    #[arg(long)]
+    replace: bool,
 }
 #[derive(Subcommand)]
 enum Ingress {
@@ -233,7 +245,7 @@ struct Deploy {
 const STARTER: &str = r#"base: demo
 hosts:
   dev:
-    address: local
+    address: local  # Or deploy@server.example.org for Docker over SSH
 services:
   api:
     artifact: registry.example.com/team/api
@@ -397,12 +409,11 @@ pub async fn run() -> Result<()> {
         Command::DeadboltJoin => return secrets::deadbolt_join().await,
         Command::WireForward { listen, ref target } => return wire::forward(listen, target).await,
         Command::Init => {
-            fs::OpenOptions::new()
-                .create_new(true)
-                .write(true)
-                .open(&cli.manifest)?
-                .write_all(STARTER.as_bytes())?;
-            println!("Created {}", cli.manifest.display());
+            crate::init::init(&cli.manifest, STARTER)?;
+            println!(
+                "Created {}. Review .basedef/secrets, .basedef/hooks and the ignore rules.",
+                cli.manifest.display()
+            );
             return Ok(());
         }
         Command::Auth(Auth::Id) => {
@@ -468,8 +479,18 @@ pub async fn run() -> Result<()> {
             let files = secrets::dotenv::prepare(&m, &hosts, cli.destination.as_deref())?;
             return host::apply(&m, &hosts, files).await;
         }
-        Command::Host(HostCmd::Bootstrap { env, replace }) => {
-            return host::bootstrap(&mut m, &hosts, &env, replace).await;
+        Command::Host(HostCmd::Setup { yes, agent }) => {
+            ensure!(
+                yes || hosts
+                    .iter()
+                    .all(|h| m.hosts[h].address.as_deref() == Some("local")),
+                "host setup on {} requires --yes to install Docker and grant root-equivalent Docker access over SSH",
+                hosts.join(", ")
+            );
+            return host::setup(&mut m, &hosts, &agent.env, agent.replace).await;
+        }
+        Command::Host(HostCmd::Bootstrap(agent)) => {
+            return host::bootstrap(&mut m, &hosts, &agent.env, agent.replace).await;
         }
         Command::Host(HostCmd::Logs(options)) => Request::Logs {
             service: "@agent".into(),

@@ -1,0 +1,99 @@
+# Development and verification
+
+[Docs](README.md) · [Architecture](architecture.md) · [Agent skill](agent-skill.md)
+
+## Build and run from a checkout
+
+Use a current stable Rust toolchain with Cargo, `rustfmt`, a C compiler and Git on Linux. `Cargo.lock` is committed. See [installation](getting-started.md#build-the-cli) for static builds.
+
+```sh
+cargo build --locked
+./target/debug/basedef --help
+./target/debug/basedef -c docs/examples/basedef.yml manifest check
+./target/debug/basedef -c docs/examples/basedef.yml -d prod manifest check
+```
+
+For custom test Manifests, work in a separate directory so `.basedef/` files, hooks and build paths cannot accidentally point at a real application. Do not use a production Docker Engine as a test fixture.
+
+## Build the static docs
+
+Use Node.js 24 and npm. The Astro project lives in `site/`. Edit the Markdown in `docs/`, not the generated HTML. For a new guide, also add its filename and navigation label to `site/src/guides.ts`. Keep the YAML under `docs/examples/`; the website renders and serves those same files.
+
+```sh
+cd site
+npm ci
+npm run build
+npm run preview
+```
+
+The build generates HTML, diagrams, a Pagefind search index, the installer and downloadable examples in `site/dist/`. No server, Pages Functions or Worker is needed. Use `npm run dev` while writing and the production preview to test search.
+
+## Publish the website and CLI
+
+The public installer needs **both** static Linux builds. Use native musl toolchains or configure a C compiler and linker for each target. Keep `default_version` in `install.sh` aligned with `Cargo.toml`. From the repository root:
+
+```sh
+rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl
+cargo build --release --locked --target x86_64-unknown-linux-musl --target aarch64-unknown-linux-musl
+npm --prefix site ci
+npm --prefix site run release
+```
+
+`release` builds the static site and packages the two executables and SHA-256 files under `dist/downloads/v<version>/`. Run the installer tests and verify both builds report the expected version on their target architectures. The distribution uses Cloudflare Pages Direct Upload. Only a maintainer authorized to replace production should run this from the repository root with an authenticated Wrangler CLI:
+
+```sh
+npx wrangler pages deploy site/dist --project-name basedef --branch main
+```
+
+Deploy the **release** output, not a docs-only build: a Pages deployment replaces the whole site, including installer downloads. The public URL is [basedef.sh](https://basedef.sh).
+
+## Fast checks
+
+```sh
+cargo fmt --check
+cargo test --locked --all-targets
+./tests/installer.sh
+```
+
+After Cargo dependencies are cached, the ordinary suite needs no live cloud account or Docker daemon. It exercises local files, CLI subprocesses and loopback networking. Docker-dependent Rust tests are explicitly ignored in this run. To narrow a change:
+
+```sh
+cargo test --locked --test cli
+cargo test --locked --bin basedef secrets::
+cargo test --locked --bin basedef control::
+cargo test --locked --bin basedef wire::
+cargo test --locked --bin basedef tls::
+```
+
+## Docker checks
+
+Use a disposable local Linux Engine at `/var/run/docker.sock`. The agent mounts that socket. The integration runner targets that socket even if a different context is active. You need Bash, Docker CLI and Buildx, `jq`, OpenSSL, `timeout`, `ldd`, tar and ordinary Linux core utilities. Allow image pulls if not cached. The scripts use private networks and ephemeral loopback ports and create real images, containers and volumes.
+
+```sh
+./tests/all.sh
+```
+
+The runner executes the regular tests and the opt-in checks below. Do not run all ignored tests with one bare `--ignored`: the ACME tests need their harness and isolated CA.
+
+| Entry point | What it demonstrates |
+| --- | --- |
+| `tests/cli.rs` | Project scaffolding, remote setup approval, CLI parsing, destinations and aliases, hook failures, secret redaction and denied access. |
+| `tests/installer.sh` | Offline installation using local test archives, checksum and version failures, and preservation of an existing executable. Requires Bash, a C compiler, curl, gzip and sha256sum. |
+| `cargo test --locked --bin basedef -- --ignored --exact ingress::tests::docker_haproxy ingress::docker_tests::docker_proxy_switch` | Real proxy configuration, SNI, ALPN and forwarding, reload, certificate swap, engine handoff, rollback and private connector-origin behavior. Have both proxy images available. |
+| `./tests/acme.sh` | Let's Encrypt's Pebble test CA, not the public service. Exercises the agent challenge responder and Caddy issuance, storage reuse and renewal. |
+| `./tests/docker.sh` | Registry push and prebuilt pull, private DNS, secrets, health gating, lock refusal, rollback, pruning, Host replacement and accessory lifecycle. Requires the built debug CLI and the nginx and Redis images. `BASEDEF_BIN` can select another Linux build when running this script directly. |
+
+On interruption, inspect resources from that run and remove only what it created. Do not use `docker system prune`. Local tests do not establish public DNS reachability, a working Cloudflare account, live GitHub OIDC issuance, a real vault sync or connectivity between physical sites. Verify those in an isolated environment before a production rollout.
+
+## Source map
+
+| Topic | Entry points |
+| --- | --- |
+| CLI and Manifest | [cli.rs](../src/cli.rs), [manifest.rs](../src/manifest.rs) |
+| Bootstrap, control and permissions | [host.rs](../src/host.rs), [control.rs](../src/control.rs), [auth.rs](../src/control/auth.rs), [github.rs](../src/control/github.rs), [rpc.rs](../src/rpc.rs) |
+| Agent state and Releases | [agent.rs](../src/agent.rs), [deploy.rs](../src/deploy.rs), [docker.rs](../src/docker.rs), [build.rs](../src/build.rs) |
+| Wire and Switchboard | [wire.rs](../src/wire.rs), [router.rs](../src/wire/router.rs), [sidecars.rs](../src/wire/sidecars.rs), [peer TLS](../src/wire/tls.rs) |
+| Ingress and ACME | [ingress.rs](../src/ingress.rs), [Caddy](../src/ingress/caddy.rs), [tls.rs](../src/tls.rs) |
+| Secret adapters | [secrets.rs](../src/secrets.rs), [dotenv](../src/secrets/dotenv.rs), [Deadbolt](../src/secrets/deadbolt.rs), [1Password](../src/secrets/onepassword.rs) |
+
+For changes to commands or configuration, update the [CLI reference](commands.md), [Manifest reference](manifest.md), affected examples and the [installable skill](../skills/basedef/SKILL.md). Keep credentials, generated pins for test Hosts and builds out of the commit.

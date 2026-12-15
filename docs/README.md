@@ -1,0 +1,56 @@
+# basedef documentation
+
+These guides describe the CLI in this checkout. Use `basedef --version` and `basedef <command> --help` to check an installed binary. The [original design](../DESIGN.md) also discusses proposals that aren't commands.
+
+## Start here
+
+1. [Install and enroll](getting-started.md) — local demo, remote access, identity pins and upgrades.
+2. [Write a Manifest](manifest.md) — fields, defaults, overlays, selectors and validation.
+3. [Ship a Release](deployments.md) — builds, registries, hooks, health checks and rollback.
+4. [Operate a Base](operations.md) — Status, logs, execution, maintenance, placement and backups.
+
+## Reference and guides
+
+| Topic | What it covers |
+| --- | --- |
+| [CLI](commands.md) | All public commands, aliases, arguments, flags and exit behavior |
+| [Architecture](architecture.md) | Control and traffic paths, permissions, persistence and failure boundaries |
+| [Wire](networking.md) | Callsigns, Switchboard, iroh, WireGuard and both Tailscale modes |
+| [Ingress](ingress.md) | Direct HTTPS, Cloudflare proxy, custom certificates, Tunnel and dedicated load balancers |
+| [Secrets](secrets.md) | Host vs operator resolution, rotation and provider setup |
+| [Control and CI](control-and-ci.md) | Enrollment policy, scopes, tokens and GitHub Actions OIDC |
+| [Troubleshooting](troubleshooting.md) | Failure symptoms, non-destructive checks and recovery |
+| [Development](development.md) | Build, test suites and where to change behavior |
+| [Agent skill](agent-skill.md) | Install, test, update and distribute the skill through GitHub and skills.sh |
+
+## Vocabulary
+
+| Term | Meaning |
+| --- | --- |
+| Base | An environment named by `base`. Use distinct names for separate environments. |
+| Site | A named grouping by provider, region or location. It does not provision machines. |
+| Host | A Linux machine with a Docker Engine and an enrolled basedef agent. |
+| Manifest | The YAML desired state, merged with an optional destination overlay. |
+| Service | A deployed application or worker. An accessory is a separately managed supporting workload. |
+| Artifact | The container image, identified by repository and tag or digest. |
+| Release | A version installed on a Host. The journal records the image ID, container IDs and any secret volume. |
+| Deploy | Create a Release and switch traffic to the ready replicas. |
+| Status | Host reachability and the readiness of deployed workloads. |
+| Wire | Private TCP connectivity between Hosts. |
+| Callsign | Stable workload name, independent of its current addresses. |
+| Switchboard | Each agent's directory of Callsigns, placements and live endpoints. |
+
+## Example project
+
+[Run a local demo and explore a three-Host deployment](examples.md).
+
+[Base Manifest](examples/basedef.yml) · [Production overlay](examples/basedef.prod.yml)
+
+```sh
+basedef -c docs/examples/basedef.yml manifest check
+basedef -c docs/examples/basedef.yml -d prod manifest check
+```
+
+These commands only validate configuration. The example uses reserved domains, sample image paths and secret references. Substitute your own before provisioning. The overlay changes the Base name, Host addresses and Redis volume explicitly; `-d` alone does not isolate environments.
+
+[Back to the repository](../README.md)

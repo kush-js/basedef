@@ -79,8 +79,12 @@ accessories:
 EOF
 printf 'FROM nginx:alpine\nCOPY version /usr/share/nginx/html/health\n' > Dockerfile
 echo v1 >version
-"$bin" host bootstrap --env DEMO_VALUE
+"$bin" host setup --env DEMO_VALUE
 cp ".basedef/$base.pins.yml" enrolled.yml
+agent_id=$(docker inspect -f '{{.Id}}' "$prefix-agent")
+"$bin" host setup
+test "$agent_id" = "$(docker inspect -f '{{.Id}}' "$prefix-agent")"
+cmp enrolled.yml ".basedef/$base.pins.yml"
 printf 'SHARED=shared\nORIGIN_KEY=common\n' >.basedef/secrets-common
 printf 'ORIGIN_KEY="private value=one"\nUNRELATED=not-for-this-service\n' >.basedef/secrets
 printf '.basedef/secrets*\n' >.dockerignore

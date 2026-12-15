@@ -48,6 +48,201 @@ fn init_creates_a_usable_manifest_and_never_overwrites_local_edits() {
 }
 
 #[test]
+fn init_in_home_keeps_the_operator_key_directory_private() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    ok(basedef(root).arg("init"));
+    assert_eq!(
+        fs::metadata(root.join(".basedef"))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777,
+        0o700
+    );
+    let identity = ok(basedef(root).args(["auth", "id"]));
+    assert_eq!(ok(basedef(root).args(["auth", "id"])), identity);
+}
+
+#[test]
+fn init_scaffolds_private_secrets_inactive_hooks_and_ignore_entries() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    ok(basedef(root).arg("init"));
+
+    let secrets = fs::read_to_string(root.join(".basedef/secrets")).unwrap();
+    assert!(
+        secrets
+            .lines()
+            .any(|line| line.trim_start().starts_with("# DATABASE_URL="))
+    );
+    assert!(
+        secrets
+            .lines()
+            .any(|line| line.trim_start().starts_with("# API_KEY="))
+    );
+    assert!(
+        secrets
+            .lines()
+            .filter(|line| !line.trim().is_empty())
+            .all(|line| line.trim_start().starts_with('#')),
+        "{secrets}"
+    );
+    assert!(!root.join(".env").exists());
+    assert_eq!(
+        fs::metadata(root.join(".basedef/secrets"))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777,
+        0o600
+    );
+
+    for name in ["pre-build", "pre-deploy", "post-deploy"] {
+        let sample = root.join(format!(".basedef/hooks/{name}.sample"));
+        assert!(!root.join(format!(".basedef/hooks/{name}")).exists());
+        let output = ok(Command::new(sample)
+            .env_clear()
+            .current_dir(root)
+            .env("BASEDEF_BASE", "demo")
+            .env("BASEDEF_SERVICE", "api")
+            .env("BASEDEF_RELEASE", "v1"));
+        assert_eq!(output, format!("{name}: demo api v1\n"));
+    }
+
+    for name in [".gitignore", ".dockerignore"] {
+        let text = fs::read_to_string(root.join(name)).unwrap();
+        for pattern in [".env", ".env.*", ".basedef/secrets*", "*.token", "*.key"] {
+            assert_eq!(
+                text.lines().filter(|line| line.trim() == pattern).count(),
+                1,
+                "{name}: {text}"
+            );
+        }
+        // A public pin must remain committable: `.basedef` is not ignored as
+        // a whole, only the secret and key names above.
+        assert!(!text.contains(".pins"));
+        assert!(!text.lines().any(|line| {
+            matches!(
+                line.trim(),
+                ".basedef" | ".basedef/" | ".basedef/*" | ".basedef/**"
+            )
+        }));
+    }
+}
+
+#[test]
+fn init_preserves_existing_local_assets_and_appends_only_missing_ignores() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    fs::create_dir_all(root.join(".basedef/hooks")).unwrap();
+    let secrets = root.join(".basedef/secrets");
+    fs::write(&secrets, "EXISTING=kept\n").unwrap();
+    fs::set_permissions(&secrets, fs::Permissions::from_mode(0o640)).unwrap();
+    fs::write(
+        root.join(".basedef/hooks/pre-build.sample"),
+        "custom sample\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join(".basedef/hooks/pre-deploy"),
+        "#!/bin/sh\nexit 0\n",
+    )
+    .unwrap();
+    fs::write(root.join(".gitignore"), "/target/\n.env\n").unwrap();
+    fs::write(
+        root.join(".dockerignore"),
+        "# build context\n.basedef/secrets*",
+    )
+    .unwrap();
+
+    ok(basedef(root).arg("init"));
+
+    assert_eq!(fs::read_to_string(&secrets).unwrap(), "EXISTING=kept\n");
+    assert_eq!(
+        fs::metadata(&secrets).unwrap().permissions().mode() & 0o777,
+        0o640
+    );
+    assert_eq!(
+        fs::read_to_string(root.join(".basedef/hooks/pre-build.sample")).unwrap(),
+        "custom sample\n"
+    );
+    assert_eq!(
+        fs::read_to_string(root.join(".basedef/hooks/pre-deploy")).unwrap(),
+        "#!/bin/sh\nexit 0\n"
+    );
+    assert_eq!(
+        fs::read_to_string(root.join(".gitignore")).unwrap(),
+        "/target/\n.env\n.env.*\n.basedef/secrets*\n*.token\n*.key\n"
+    );
+    assert_eq!(
+        fs::read_to_string(root.join(".dockerignore")).unwrap(),
+        "# build context\n.basedef/secrets*\n.env\n.env.*\n*.token\n*.key\n"
+    );
+
+    // The other samples are filled in without touching the custom one.
+    assert!(root.join(".basedef/hooks/post-deploy.sample").is_file());
+}
+
+#[test]
+fn init_keeps_auxiliary_assets_at_the_project_root_for_nested_manifests() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    ok(basedef(root).args(["init", "-c", "config/deploy/project.yml"]));
+
+    assert!(root.join("config/deploy/project.yml").is_file());
+    assert!(root.join(".basedef/secrets").is_file());
+    assert!(root.join(".basedef/hooks/pre-build.sample").is_file());
+    assert!(root.join(".gitignore").is_file());
+    assert!(root.join(".dockerignore").is_file());
+    assert!(!root.join("config/.basedef").exists());
+    assert!(!root.join("config/deploy/.basedef").exists());
+    assert!(!root.join("config/.gitignore").exists());
+    ok(basedef(root).args(["-c", "config/deploy/project.yml", "manifest", "check"]));
+}
+
+#[test]
+fn init_refuses_an_existing_manifest_before_creating_any_assets() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    fs::write(root.join("basedef.yml"), "base: kept\n").unwrap();
+    fs::write(root.join(".gitignore"), "already\n").unwrap();
+
+    rejected(basedef(root).arg("init"), "File exists");
+
+    assert_eq!(
+        fs::read_to_string(root.join("basedef.yml")).unwrap(),
+        "base: kept\n"
+    );
+    assert_eq!(
+        fs::read_to_string(root.join(".gitignore")).unwrap(),
+        "already\n"
+    );
+    assert!(!root.join(".basedef").exists());
+    assert!(!root.join(".dockerignore").exists());
+}
+
+#[test]
+fn init_rejects_auxiliary_symlinks_before_writing_anywhere() {
+    let project = tempdir().unwrap();
+    let outside = tempdir().unwrap();
+    std::os::unix::fs::symlink(outside.path(), project.path().join(".basedef")).unwrap();
+    rejected(basedef(project.path()).arg("init"), "symlink");
+    assert!(!outside.path().join("secrets").exists());
+    assert!(!outside.path().join("hooks").exists());
+    assert!(!project.path().join("basedef.yml").exists());
+
+    let project = tempdir().unwrap();
+    let outside = tempdir().unwrap();
+    let target = outside.path().join("gitignore");
+    fs::write(&target, "keep\n").unwrap();
+    std::os::unix::fs::symlink(&target, project.path().join(".gitignore")).unwrap();
+    rejected(basedef(project.path()).arg("init"), "symlink");
+    assert_eq!(fs::read_to_string(&target).unwrap(), "keep\n");
+    assert!(!project.path().join("basedef.yml").exists());
+}
+
+#[test]
 fn overlays_merge_anchors_replace_placement_and_preserve_secret_references() {
     let dir = tempdir().unwrap();
     let cli = || basedef(dir.path());
@@ -251,6 +446,20 @@ aliases:
 }
 
 #[test]
+fn host_setup_requires_approval_for_the_selected_remote_hosts() {
+    let dir = tempdir().unwrap();
+    fs::write(
+        dir.path().join("basedef.yml"),
+        "base: prod\nhosts:\n  edge: {address: deploy@edge.example.org}\n  db: {address: deploy@db.example.org}\n",
+    )
+    .unwrap();
+    rejected(
+        basedef(dir.path()).args(["--host", "edge", "host", "setup"]),
+        "host setup on edge requires --yes",
+    );
+}
+
+#[test]
 fn ci_credentials_do_not_fall_back_to_local_docker_or_ssh() {
     let dir = tempdir().unwrap();
     for (mode, address) in [("local", "local"), ("ssh", "user@example.test")] {
@@ -260,6 +469,12 @@ fn ci_credentials_do_not_fall_back_to_local_docker_or_ssh() {
             rejected(
                 cli.env(variable, "test-only").arg("status"),
                 "cannot use the bootstrap/admin channel",
+            );
+            rejected(
+                basedef(dir.path())
+                    .env(variable, "test-only")
+                    .args(["host", "setup", "--yes"]),
+                "CI Deploy credentials cannot use host setup",
             );
         }
     }

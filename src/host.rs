@@ -1,5 +1,8 @@
 //! One-time enrollment via Docker on the local machine or an SSH Docker context.
 
+mod provision;
+pub(crate) use provision::setup;
+
 use crate::{
     agent::{Enrollment, save},
     control, docker,
@@ -110,6 +113,17 @@ fn package(binary: &Path) -> Result<Vec<u8>> {
     Ok(tar.into_inner()?)
 }
 
+fn validate_env(env: &[String]) -> Result<()> {
+    for key in env {
+        ensure!(
+            key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+                && std::env::var_os(key).is_some(),
+            "--env expects a set variable name, not its value"
+        );
+    }
+    Ok(())
+}
+
 fn install(m: &Manifest, name: &str, host: &Host, env: &[String], replace: bool) -> Result<()> {
     let prefix = format!("bd-{}", m.base);
     let agent = format!("{prefix}-agent");
@@ -201,15 +215,7 @@ fn install(m: &Manifest, name: &str, host: &Host, env: &[String], replace: bool)
             "refusing to reuse unrelated network {prefix}"
         );
     }
-    let mut flags = Vec::new();
-    for key in env {
-        ensure!(
-            key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
-                && std::env::var_os(key).is_some(),
-            "--env expects a set variable name, not its value"
-        );
-        flags.extend(["--env", key.as_str()]);
-    }
+    validate_env(env)?;
     if current {
         let sidecar = format!("{prefix}-wire-transport");
         if exists(&sidecar)?
@@ -250,7 +256,9 @@ fn install(m: &Manifest, name: &str, host: &Host, env: &[String], replace: bool)
         "-v",
         &volume,
     ];
-    args.extend(flags);
+    for key in env {
+        args.extend(["--env", key.as_str()]);
+    }
     args.extend([image.as_str(), "/basedef", "agent"]);
     execute(host, &args, None)?;
     execute(host, &["cp", "-", &format!("{agent}:/state")], Some(&tar))?;
