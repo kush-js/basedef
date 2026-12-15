@@ -1,6 +1,6 @@
 # basedef documentation
 
-[basedef v0.3.0](https://github.com/kush-js/basedef/releases/tag/v0.3.0) deploys Docker services across Linux hosts and connects them by name on a private Wire. Start with the [private nginx demo](examples.md#run-a-private-web-server) or [upgrade existing Hosts](getting-started.md#change-or-upgrade).
+[basedef v0.3.1](https://github.com/kush-js/basedef/releases/tag/v0.3.1) deploys Docker services across Linux hosts and connects them by name on a private Wire. Start with the [private nginx demo](examples.md#run-a-private-web-server) or [upgrade existing Hosts](getting-started.md#change-or-upgrade).
 
 Use `basedef --version` and `basedef <command> --help` to check your installed CLI. The [original design](../DESIGN.md) also discusses proposals that aren't commands.
 

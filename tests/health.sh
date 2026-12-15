@@ -84,12 +84,25 @@ recovered() {
         bd audit | grep -w "$1" | grep -w "$3"
 }
 
+# The selected Host owns only an accessory, although the Base has Services.
+cat >basedef/basedef.data.yml <<'EOF'
+hosts: {edge: {}}
+services:
+  api: {hosts: [edge]}
+  web: {hosts: [edge]}
+  observe: {hosts: [edge]}
+EOF
+bd -d data --host dev setup --local-image
+cache=$(running cache)
+cache_start=$(started "$cache")
+[[ $(body "$cache") == v1 && -z $(running api) ]]
+bd -d data --host dev setup --local-image
+[[ $(running cache) == "$cache" && $(started "$cache") == "$cache_start" ]]
+
 bd setup --local-image
 web=$(running web)
 previous=$(image "$web")
 [[ $(body "$web") == v1 ]]
-cache=$(running cache)
-cache_start=$(started "$cache")
 break_probe "$cache"
 
 # Repeating setup must not replace a long-lived dependency, even when degraded.

@@ -2,7 +2,7 @@
 
 use crate::{
     agent, build, control, host,
-    manifest::Manifest,
+    manifest::{Manifest, Service},
     rpc::{Logs, Request},
     secrets, wire,
 };
@@ -560,13 +560,20 @@ pub async fn run() -> Result<()> {
         },
         Command::Host(HostCmd::Status) => Request::Status(None),
         Command::Setup { deploy, env } => {
+            let placed = |s: &Service| s.hosts.iter().any(|h| hosts.contains(h));
+            // An explicit target must match before enrollment or Apply. With no
+            // target, a data-only Host can finish setup without a Service Deploy.
+            if let Some(name) = &deploy.service {
+                let service = m
+                    .services
+                    .get(name)
+                    .with_context(|| format!("unknown Service {name}"))?;
+                ensure!(placed(service), "{name}: no matching Hosts");
+            }
             let files = secrets::dotenv::prepare(&m, &hosts, cli.destination.as_deref())?;
             host::bootstrap(&mut m, &hosts, &env, false).await?;
             host::apply(&m, &hosts, files).await?;
-            if m.accessories
-                .values()
-                .any(|s| s.hosts.iter().any(|h| hosts.contains(h)))
-            {
+            if m.accessories.values().any(placed) {
                 let opt = Deploy {
                     service: None,
                     version: None,
@@ -576,10 +583,10 @@ pub async fn run() -> Result<()> {
                 };
                 deliver(&m, &hosts, &opt, Flow::SetupAccessory).await?;
             }
-            if m.services.is_empty() {
-                return Ok(());
+            if m.services.values().any(placed) {
+                deliver(&m, &hosts, &deploy, Flow::Deploy).await?;
             }
-            return deliver(&m, &hosts, &deploy, Flow::Deploy).await;
+            return Ok(());
         }
         Command::Deploy(opts) => return deliver(&m, &hosts, &opts, Flow::Deploy).await,
         Command::Redeploy(mut opts) => {

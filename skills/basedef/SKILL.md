@@ -2,10 +2,10 @@
 name: basedef
 description: Configure, deploy and troubleshoot Linux Docker Services with basedef. Use for basedef/basedef.yml Manifests, Host enrollment and upgrades, Kamal migrations, CI Deploys, Caddy or HAProxy, Cloudflare DNS-01 or Tunnel, Wire networking over iroh, WireGuard, Tailscale or Headscale, Callsigns, secret rotation, readiness failures and rollback. Distinguish review from authorization to change a live Base.
 license: MIT
-compatibility: Targets basedef 0.3.0 on Linux. Local review needs project files. Validation needs the CLI. Bootstrap and builds require Docker access. Remote operations need authorized Host access.
+compatibility: Targets basedef 0.3.1 on Linux. Local review needs project files. Validation needs the CLI. Bootstrap and builds require Docker access. Remote operations need authorized Host access.
 metadata:
   author: kush-js
-  version: "1.3.0"
+  version: "1.3.1"
 ---
 
 # Operate basedef

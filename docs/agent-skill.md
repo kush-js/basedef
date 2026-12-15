@@ -2,7 +2,7 @@
 
 [Docs](README.md) · [Skill source](../skills/basedef/SKILL.md) · [Agent Skills specification](https://agentskills.io/specification)
 
-The skill teaches a coding agent to work with basedef Manifests, deployments, Wire, ingress, credentials and recovery. It targets [basedef v0.3.0](getting-started.md#install-basedef). It is not the **Host agent**. Installing or updating the skill neither installs the `basedef` binary nor authorizes a Deploy.
+The skill teaches a coding agent to work with basedef Manifests, deployments, Wire, ingress, credentials and recovery. It targets [basedef v0.3.1](getting-started.md#install-basedef). It is not the **Host agent**. Installing or updating the skill neither installs the `basedef` binary nor authorizes a Deploy.
 
 ## Install from GitHub
 

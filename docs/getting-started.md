@@ -25,7 +25,7 @@ BASEDEF_INSTALL_DIR="$HOME/bin" sh install.sh
 The script downloads the static binary for your architecture from the [latest stable GitHub Release](https://github.com/kush-js/basedef/releases/latest). To pin a particular release, pass the tag to the installer:
 
 ```sh
-curl -fsSL https://basedef.sh/install.sh | BASEDEF_VERSION=v0.3.0 sh
+curl -fsSL https://basedef.sh/install.sh | BASEDEF_VERSION=v0.3.1 sh
 ```
 
 The installer checks the compressed archive's SHA-256 and the binary's reported version before replacing an existing installation. The checksum comes from the same release, so it detects corruption, not a compromised publisher. You can also build from source below.
@@ -141,7 +141,7 @@ Enroll all Hosts before applying a multi-Host Wire. `manifest apply` installs th
 
 Replacement interrupts agent-managed traffic. Preserve the state volume and verify the returned pins. A new bootstrap operator becomes an admin; include other intended controllers in the enrollment policy. Never replace the agent just to restart an application. See [access](control-and-ci.md) and [operations](operations.md) before changing a production Host.
 
-### Upgrade from v0.2.x to v0.3.0
+### Upgrade from v0.2.x to v0.3.1
 
 [Migrate project files](project-layout.md#migrate-an-existing-project) before using the new CLI. [Upgrade agents one at a time](upgrading.md) and review the default [Service recovery policy](health.md). Keep the operator key, Host identities and data volumes in place.
 

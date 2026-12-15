@@ -14,6 +14,7 @@ Use the actual `basedef <command> --help` for installed syntax. No shell or netw
 | Task | Invocation and behavior |
 | --- | --- |
 | First installation | `basedef setup api` enrolls Hosts, applies the Manifest, boots **only missing accessories on matching Hosts** first and deploys the named Service. For dependencies prefer `host bootstrap`, `manifest apply`, `secrets check`, `accessory boot redis`, `deploy inference`, then `deploy api`. Verify between steps. |
+| Accessory-only Host | Use `basedef --host data setup` without a Service name. v0.3.1 skips the Service step. On v0.3.0 inspect Status before retrying a `no matching workloads` error; setup may already have booted the accessories. An explicit Service must exist on at least one selected Host. |
 | Local image build | `basedef build dev api --version test1` uses Buildx `--load` into the selected Docker client's image store, not every Host. |
 | Build only for later deployment | `basedef build push api --version v42` pushes; `build deliver` also pulls on Hosts. `build pull` prefetches without activation. |
 | Single command | `basedef deploy api` builds, pushes, pulls and rolls out. `--no-cache` controls build cache. |

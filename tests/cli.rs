@@ -541,6 +541,33 @@ aliases:
 }
 
 #[test]
+fn setup_rejects_an_unplaced_or_unknown_service_before_reading_secrets_or_enrolling() {
+    let dir = tempdir().unwrap();
+    fs::write(
+        manifest_path(dir.path()),
+        "base: shop
+hosts: {edge: {}, data: {}}
+services:
+  api: {hosts: [edge], artifact: api}
+accessories:
+  postgres: {hosts: [data], artifact: 'postgres:17', env: {secret: [POSTGRES_PASSWORD]}}
+",
+    )
+    .unwrap();
+    for (name, reason) in [
+        ("api", "api: no matching Hosts"),
+        ("typo", "unknown Service typo"),
+        ("postgres", "unknown Service postgres"),
+    ] {
+        rejected(
+            basedef(dir.path()).args(["--host", "data", "setup", name]),
+            reason,
+        );
+    }
+    assert!(!dir.path().join(".basedef/controller.key").exists());
+}
+
+#[test]
 fn host_setup_requires_approval_for_the_selected_remote_hosts() {
     let dir = tempdir().unwrap();
     fs::write(

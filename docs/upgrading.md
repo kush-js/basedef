@@ -31,12 +31,16 @@ Check for a safe maintenance window. Replacing an agent interrupts that Host's D
 To reproduce the current guide's Linux CLI version:
 
 ```sh
-curl -fsSL https://basedef.sh/install.sh | BASEDEF_VERSION=v0.3.0 sh
+curl -fsSL https://basedef.sh/install.sh | BASEDEF_VERSION=v0.3.1 sh
 export PATH="$HOME/.local/bin:$PATH"
 basedef --version
 ```
 
 The installer selects the operator's architecture. Bootstrap packages that running binary by default. For mixed architectures, supply a verified **static Linux** `BASEDEF_AGENT_BINARY` matching each target and run separate bootstrap commands per architecture. Check that an old override in CI won't silently deploy the wrong agent. See [installation and verification](getting-started.md#build-the-cli).
+
+## From v0.3.0 to v0.3.1
+
+Update the operator and CI binary. No Host agent replacement is required for this patch. `basedef --host data setup` now finishes successfully when `data` only hosts accessories but other Hosts run Services. If v0.3.0 reported `no matching workloads` at the end of setup, check `basedef --host data status` before retrying: enrollment, Apply and the accessory step may have succeeded. Naming a missing or unplaced Service now fails **before** those steps.
 
 ## From v0.2.x to v0.3.0
 
