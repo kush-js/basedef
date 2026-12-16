@@ -98,6 +98,8 @@ deadbolt -v prod devices add \
 
 Enter the code only once. Terminal 1 should confirm the join. `deadbolt -v prod devices` lists `bd-<base>-edge`. For each additional Host that needs the vault, request a **fresh** invitation and change `--host edge` to its Host key. Don't share the laptop passphrase or copy device volumes.
 
+For automation, `basedef --non-interactive --host edge secrets pair-host` accepts the same code through a pipe from a trusted secret source. It rejects a terminal or an empty code instead of prompting. Never put the code in argv or a job log. `secrets init` remains interactive.
+
 ## Verify and deploy
 
 ```sh

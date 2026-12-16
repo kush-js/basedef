@@ -128,9 +128,12 @@ mv basedef/secrets saved-env
 mv saved-env basedef/secrets
 "$bin" service stop docs
 "$bin" status docs | grep -F 'docs stopped 0/1'
+"$bin" --json status docs | jq -e '.ok and any(.results[]; .event == "status" and .host == "dev" and .service == "docs" and .state == "stopped" and .ready == 0 and .replicas == 1)'
 "$bin" switchboard routes | grep -F 'docs.wire:80 -> unavailable'
 "$bin" service start docs
 "$bin" status docs | grep -F 'docs healthy 1/1'
+"$bin" --jsonl status docs | jq -se 'any(.[]; .event == "status" and .state == "healthy" and .ready == .replicas) and last.ok'
+"$bin" --json service exec docs echo 'not deployed' | jq -e '.ok and any(.results[]; .event == "exec" and .line == "not deployed")'
 
 "$bin" deploy api --version v1
 "$bin" secrets check
@@ -162,6 +165,7 @@ test -n "$africa_ip"
 [[ -z $(docker ps -aq --filter "name=^/$prefix-call-") ]]
 test "$(docker ps --filter "label=basedef.base=$base" --filter "label=basedef.component=agent" -q | wc -l)" = 1
 "$bin" switchboard routes >routes
+"$bin" --json switchboard routes | jq -e '.ok and any(.results[]; .event == "route" and .address == "api.wire:80" and .target != "unavailable")'
 grep -F 'api.wire:80' routes
 grep -F 'redis.dev.wire:6379' routes
 grep -F 'switchboard.wire:53' routes
@@ -212,6 +216,7 @@ reject 'failed readiness' deploy api --version bad
 # A failed rollback must not stop the serving replicas.
 reject 'no matching retained Release' rollback unknown --service api
 "$bin" service releases api | grep -F 'current v2 '
+"$bin" --json service releases api | jq -e '.ok and any(.results[]; .event == "release" and .state == "current" and .version == "v2" and (.containers | length) == 2)'
 "$bin" rollback v1 --service api
 "$bin" service exec api wget -qO- http://api.wire/health | grep -F v1
 [[ -z $(docker ps --filter "network=$prefix" --format '{{.Ports}}' | grep -- '->' || :) ]]

@@ -2,7 +2,7 @@
 
 [Docs](README.md) · [Skill source](../skills/basedef/SKILL.md) · [Agent Skills specification](https://agentskills.io/specification)
 
-The skill teaches a coding agent to work with basedef Manifests, deployments, Wire, ingress, credentials, OpenTelemetry log export and recovery. Skill v1.8.0 targets [basedef v0.8.0](getting-started.md#install-basedef). It is not the **Host agent**. Installing or updating the skill neither installs the `basedef` binary nor authorizes a Deploy.
+Skill **v1.9.0** targets [basedef v0.9.0](getting-started.md#install-basedef). It teaches coding agents to preview Deploys locally, interpret JSON and JSONL results, and troubleshoot Services, Wire, ingress, credentials and logs. It is not the **Host agent**. Installing or updating the skill neither installs the `basedef` binary nor authorizes a Deploy.
 
 ## Install from GitHub
 
@@ -24,7 +24,7 @@ npx skills update basedef
 basedef --version
 ```
 
-The first two commands check installed skills and refresh just `basedef`. The last checks the operator CLI separately. For v0.8.0, ask the agent to choose native commands for the workstation OS and Linux commands for the target container. For Deploys, ask it to distinguish a full configuration Apply from a code-only `deploy --skip-apply`. For existing Bases, [migrate project files](project-layout.md#migrate-an-existing-project) and [upgrade the agents](upgrading.md) before using automatic health recovery.
+The first two commands check installed skills and refresh just `basedef`. The last checks the operator CLI separately. If the installed CLI lacks `--dry-run`, the agent should validate the Manifest and review placement manually, never run a live Deploy in its place. [Upgrading from v0.8.x](upgrading.md#from-v08x-to-v090) doesn't require replacing Host agents.
 
 ## Prompts to try
 
@@ -33,6 +33,17 @@ The first two commands check installed skills and refresh just `basedef`. The la
 - “The orange-cloud endpoint returns 526. Separate edge and origin checks. Don't change the zone or print secret values.”
 
 A good response identifies the destination and target Hosts, separates read-only checks from changes, and states what would prove success. A plan is not a deployment.
+
+## Give an agent a local preflight
+
+First confirm `basedef --help` and `basedef deploy --help` list the flags. These two commands need no Host connection:
+
+```sh
+basedef --json manifest check
+basedef --json --host edge deploy api -P --version v42 --skip-apply --dry-run
+```
+
+Ask the agent to report the Base, Service, image, Release targets and Apply targets. Never convert a plan into a Deploy without permission. For approved live reads, use `--json status api` and bounded logs. [Event fields, exit codes and live streams](commands.md#automation-and-internal-entry-points)
 
 ## Test a local checkout
 

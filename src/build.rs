@@ -35,7 +35,7 @@ pub async fn hook(name: &str, base: &str, service: &str, version: &str) -> Resul
         path
     };
     if path.try_exists()? {
-        output::note(format_args!("{service}: hook {name}"));
+        output::stage(format_args!("{service}: hook {name}"));
         #[cfg(windows)]
         let mut command = if path.extension().is_some_and(|ext| ext == "ps1") {
             let mut shell = Command::new("powershell.exe");
@@ -136,7 +136,9 @@ pub async fn login(m: &Manifest, destination: Option<&str>) -> Result<()> {
         )?;
         std::env::var(name).with_context(|| format!("set {name} for builder authentication"))?
     };
-    let mut child = Command::new("docker")
+    let mut login = Command::new("docker");
+    output::child(login.as_std_mut());
+    let mut child = login
         .args([
             "login",
             "--username",
@@ -165,10 +167,6 @@ pub async fn build(
 ) -> Result<()> {
     let svc = m.workload(name)?;
     let image = artifact(svc, version)?;
-    ensure!(
-        !image.contains('@'),
-        "digest-pinned Artifacts require --skip-push"
-    );
     hook("pre-build", &m.base, name, version).await?;
     if push
         && let Some(registry) = &m.registry
@@ -208,7 +206,7 @@ pub async fn build(
     for (key, value) in &b.args {
         cmd.arg("--build-arg").arg(format!("{key}={value}"));
     }
-    output::note(format_args!("{name}: building {image}"));
+    output::stage(format_args!("{name}: building {image}"));
     run(cmd.arg("--").arg(b.context.as_deref().unwrap_or("."))).await?;
     output::progress(format_args!("{name}: built {image}"));
     Ok(())

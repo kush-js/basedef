@@ -89,6 +89,7 @@ After Cargo dependencies are cached, the ordinary suite needs no live cloud acco
 
 ```sh
 cargo test --locked --test cli
+cargo test --locked --test automation --test output
 cargo test --locked --bin basedef secrets::
 cargo test --locked --bin basedef control::
 cargo test --locked --bin basedef wire::
@@ -109,6 +110,7 @@ The runner executes the regular tests and the opt-in checks below. Do not run al
 | Entry point | What it demonstrates |
 | --- | --- |
 | `tests/cli.rs` | Project scaffolding, remote setup approval, CLI parsing, destinations and aliases, hook failures, secret redaction and denied access. |
+| `cargo test --locked --test automation` | JSON and JSONL framing, local plans, aliases, validation, approval and stdin handling with no live Hosts. |
 | `cargo test --locked --test output` | CLI output files, failures and OTLP transport with isolated local credentials. |
 | `cargo test --locked --test telemetry -- --ignored` | Application stdout/stderr, Docker log reads and driver options, credential rotation, opt-out, replica replacement and agent restart against a private OTLP receiver. Requires cached `nginx:alpine`. |
 | `tests/installer.sh` | Offline installation using local test archives, checksum and version failures, and preservation of an existing executable. Requires Bash, a C compiler, curl, gzip and `sha256sum` or `shasum`. |

@@ -81,6 +81,8 @@ The API uses rotated Docker files plus remote export. Redis uses its Engine's de
 
 ## Keep Deploy output on the operator
 
+[Machine output](commands.md#result-and-event-formats) is independent of these sinks. `--json` and `--jsonl` change stdout, not the records captured in files or sent to OTLP. basedef's terminal animations are never recorded. `deploy --dry-run` opens neither sink.
+
 For files only, no backend or credentials are required:
 
 ```yaml

@@ -86,6 +86,8 @@ These are alternatives, not a script. Examples use the [API and inference Base](
 
 - `--manifest PATH` (`-c`) reads a complete file. `--destination prod` (`-d prod`) merges a sibling overlay instead of selecting it alone. [Examples](project-layout.md)
 - `--host edge,gpu`, `--site east` and `--tag compute` narrow the target Hosts. Combined filters must all match. They never change placement or permissions.
+- `deploy api -P --version v42 --dry-run` previews the Release targets and the separate Apply scope locally. It doesn't test Host access.
+- `--json` returns a single command result. `--jsonl` streams events, including followed logs. Both imply `--non-interactive`, which by itself keeps text output. [Automation reference](commands.md#automation-and-internal-entry-points)
 - `deploy --skip-apply` keeps installed settings and secrets. Deploy tokens and GitHub OIDC skip Apply automatically. A Service name alone does not narrow the Hosts receiving Apply.
 - `-P` (`--skip-push`) skips build **and** push. Hosts still pull. `--local-image` skips the pull as well and requires the image on every selected Engine.
 - `--version` at the top level prints the CLI version. `deploy api --version api-v43` selects an image tag.

@@ -113,7 +113,7 @@ jobs:
             # Don't require a separate Visual C++ Redistributable installation.
             export RUSTFLAGS="-C target-feature=+crt-static"
           fi
-          cargo test --locked --release --target "$TARGET" --features bundled-agents --bin basedef --test cli --test output
+          cargo test --locked --release --target "$TARGET" --features bundled-agents --bin basedef --test cli --test output --test automation
           binary="target/$TARGET/release/basedef"
           if [[ "$RUNNER_OS" == Windows ]]; then binary+=.exe; fi
           version=$("$binary" --version | tr -d '\r')

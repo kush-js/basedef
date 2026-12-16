@@ -34,6 +34,9 @@ basedef [GLOBAL OPTIONS] COMMAND [SUBCOMMAND] [ARGUMENTS] [OPTIONS]
 | `--host NAME[,NAME…]` | Restrict to named Hosts. May be repeated. Unknown names fail. |
 | `--site NAME` | Select Hosts assigned to this Site. |
 | `--tag NAME` | Select Hosts carrying this tag. **Not** an image tag. |
+| `--non-interactive` | No prompts or terminal styling. Does **not** imply `--yes` or `--replace`. |
+| `--json` | Emit one result object on stdout. Implies `--non-interactive`. |
+| `--jsonl` | Flush one JSON event per line. Implies `--non-interactive`. Use this for `--follow`. |
 | `-h, --help` | Show help for the current command. |
 | `-V, --version` | At the top level, print the CLI version. On a build or Deploy command, `--version TAG` selects an Artifact instead. |
 
@@ -82,6 +85,7 @@ Use `--skip-apply` for a code-only change. Deploy tokens and GitHub OIDC skip Ap
 
 | Deploy option | Meaning |
 | --- | --- |
+| `--dry-run` | `deploy` only. Validate locally and [preview the selected Hosts and Artifacts](deployments.md#preview-a-deploy) without making changes. |
 | `--skip-apply` | `deploy` only. Use installed runtime settings and dotenv values. Still validate the local Manifest and use its selection, build settings and hooks. |
 | `--version TAG` | Explicit Release tag. Without it, use a pinned prebuilt reference when skipping the build, otherwise derive from Git. `setup` does not pass a Service tag override to accessories. |
 | `-P, --skip-push` | Skip **both** build and push. `setup`/`deploy` still pull. Already implicit for `redeploy`, workload `boot`/`reboot` and `build pull`. |
@@ -234,11 +238,62 @@ For example, `basedef --host edge tail-api --grep timeout` selects the same Host
 
 ## Automation and internal entry points
 
-Command failures return a nonzero exit code. Failed batches do not undo Hosts that already succeeded. There is no general dry-run, `--json` output flag, interactive shell, whole-Base `remove` or universal `--force` option. Use `manifest check` for structural validation and inspect actual Status before acting on failures.
+These flags require **basedef v0.9.0 or later** on the workstation or runner. Check `basedef --help` and `basedef deploy --help` there. [Upgrading from v0.8.x](upgrading.md#from-v08x-to-v090) doesn't require changing the Manifest or restarting a Host agent.
 
-### Read output before automating
+```sh
+basedef --json manifest check
+basedef --json --host edge deploy api -P --version v42 --skip-apply --dry-run
+basedef --json --host edge status api
+basedef --jsonl --host edge logs api -n 20 --follow
+```
 
-For a two-replica API, a successful Status query might print:
+**Separate stdout and stderr.** Choose one machine format and put it before the command, especially for `exec` and aliases. Only stdout is the protocol. External build tools, SSH, hooks and diagnostics can write to stderr. Don't merge streams with `2>&1`. Use `--non-interactive` alone for a plain human transcript. All three modes close ordinary child stdin; they preserve deliberate inputs such as the Docker login password pipe. Use non-prompting hooks and provision access first.
+
+`secrets init` requires an interactive run. For `secrets pair-host`, select one Host and pipe one fresh code on stdin. A terminal, blank input or EOF fails in unattended mode. Neither output format supplies a confirmation, changes credentials nor broadens permissions. Treat `auth token` results as secrets and logs, `exec`, clear environment values and hook output as potentially sensitive.
+
+### Result and event formats
+
+`--json` produces a single object, including for validation failures. For example, `basedef --json manifest check` in a Base called `demo` returns:
+
+```json
+{"results":[{"event":"check","base":"demo","valid":true}],"ok":true,"exit_code":0,"error":null}
+```
+
+`--jsonl` emits events immediately, then a `result` record on normal completion. For example, `basedef --jsonl --host edge status api` could print:
+
+```jsonl
+{"host":"edge","event":"host","base":"inference-prod"}
+{"host":"edge","event":"status","service":"api","state":"healthy","ready":2,"replicas":2,"release":"v42"}
+{"event":"result","ok":true,"exit_code":0,"error":null}
+```
+
+| Event | Fields to use |
+| --- | --- |
+| `check`, `manifest`, `init` | `base` and `valid` on successful validation, the merged `manifest` object, or the new `path`. |
+| `plan` | One per matched Service: `base`, `service`, `version`, `artifact`, `build`, `pull`, `hosts`, `apply_hosts`. |
+| `host`, `status` | Responding `host` with `base`, then workload rows with `service`, `state`, `ready`, `replicas`, `release`. Counts and Release are null for `not deployed`. |
+| `route`, `release` | `host` with `address` and `target`, or `state`, `version`, `image` and a `containers` array. |
+| `callsign`, `identity`, `token` | `service` and `address` per endpoint, public `id`, or secret `token` respectively. |
+| `start`, `operation` | Batched changes: `host`, `action`, nullable `service`. `start` is JSONL-only. `operation` includes that Host's `ok`. |
+| `log`, `exec`, `audit` | `host` and `line`. A line is data, not another basedef event. |
+| `progress`, `message` | Descriptive `message`; Host messages include `host`. Unrecognized Host lines are preserved here. |
+| `help`, `version` | Help `text` or the CLI `version`. |
+
+Check both process status and the final result. `0` means the command completed, `1` an operational or validation failure and `2` a command-line parsing error. On failure `ok` is false, `error` is a diagnostic string and earlier events can still be present. Don't match error wording. Interrupted streams may have no final record. Failed batches do not undo Hosts that already succeeded. Events from different Hosts can interleave.
+
+### Check readiness, not just command success
+
+Use a read-authorized controller, not a Deploy token. This single-Host check fails for an absent, stopped or degraded Service, or a different Release:
+
+```sh
+basedef --json --host edge status api |
+  jq -e '
+  .ok and any(.results[];
+    .event == "status" and .host == "edge" and .service == "api" and
+    .state == "healthy" and .ready == .replicas and .release == "v42")'
+```
+
+Check **each** expected Host for a multi-Host rollout. For people, interactive output uses color, spinners and counters that advance on completed Host operations. Redirected streams, `CI`, `NO_COLOR` and `TERM=dumb` turn off basedef styling. Plain Status output for a two-replica API looks like this:
 
 ```text
 [edge] Host edge online; Base inference-prod

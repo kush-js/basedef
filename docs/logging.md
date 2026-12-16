@@ -46,6 +46,8 @@ basedef --host gpu logs inference -f -n 20 --grep 'request_id='
 
 `--follow` / `-f` attaches to the current containers. Use `-n 0` for new output only. Interrupt with Ctrl-C. Reconnect after a Deploy, connection loss or grant expiry; a running follow doesn't discover replacement replicas.
 
+For automation, `basedef --json logs api -n 50` returns a bounded result. Use `basedef --jsonl logs api -n 0 -f` for a live stream. Each `log` event carries the `host` and `line` separately, including the component or container prefix in the line. `--json` rejects `--follow` because the stream may never end. [Framing, error handling and examples](commands.md#result-and-event-formats)
+
 ## Isolate a replica or an ingress failure
 
 The [production overlay](examples/basedef.prod.yml) uses two API replicas and Cloudflare Tunnel on `edge`. Use the same destination on every command:

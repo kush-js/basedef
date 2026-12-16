@@ -45,7 +45,7 @@ The [shell](install.sh) and [PowerShell](install.ps1) installers fetch the lates
 
 The same release publishes a [multi-architecture agent](https://github.com/kush-js/basedef/pkgs/container/basedef) for Linux AMD64 and ARM64. Bootstrap pulls the tag matching your CLI, not `latest`. For a registry-free agent install, use `basedef host bootstrap --offline`. The macOS and Windows executables include both Linux architectures. No separate agent download, WSL or Linux CLI installation is required. To update an enrolled Host without changing its policy or environment, [upgrade one Host at a time](docs/upgrading.md#upgrade-an-enrolled-host) with `basedef --host edge host upgrade`.
 
-**Upgrading to v0.7.0?** `deploy` now applies the Manifest before rollout. For code-only automation, [review the upgrade notes](docs/upgrading.md#from-v06x-to-v070) and use `--skip-apply`.
+**New in [v0.9.0](https://github.com/kush-js/basedef/releases/tag/v0.9.0):** preview a Deploy locally, watch live Host progress or stream structured events to CI. [Upgrade the CLI](docs/upgrading.md#from-v08x-to-v090) on your workstation and runners. No Host restart or Manifest change is required for these features.
 
 **Upgrading from v0.2.x?** [Move your project files](docs/project-layout.md#migrate-an-existing-project) before using the new CLI. Installing it leaves existing Host agents untouched. Follow the [upgrade guide](docs/getting-started.md#change-or-upgrade) to update agents without losing their identities.
 
@@ -159,6 +159,19 @@ basedef service releases api
 basedef rollback v41 --service api  # only if v41 is retained
 ```
 
+## CLI for people and agents
+
+In a terminal, basedef shows live Host progress, elapsed time and color-coded readiness. Pipes, `CI` and `NO_COLOR` keep basedef output plain. For unattended runs, choose an output contract instead of parsing terminal text:
+
+```sh
+basedef --non-interactive manifest check
+basedef --json deploy api -P --version v42 --dry-run
+basedef --json --host edge status api
+basedef --jsonl logs api --follow --lines 20
+```
+
+`--dry-run` is local: compare `apply_hosts` (configuration changes) with `hosts` (Release targets). `--json` returns one result; `--jsonl` streams events. Both disable prompts, **not** approval checks. [Event fields, errors and readiness checks](docs/commands.md#automation-and-internal-entry-points).
+
 ## Secrets
 
 Like Kamal, basedef reads named secrets from a dotenv file by default. Put `DATABASE_URL` in the private `basedef/secrets` file created by `basedef init`, then list it under your Service's `env.secret: [DATABASE_URL]`. With `-d prod`, use `basedef/secrets.prod` instead. Both read `basedef/secrets-common` first. **Deadbolt and 1Password are opt-in.** [How to apply and rotate secrets](docs/secrets.md).
@@ -202,7 +215,7 @@ npx skills add kush-js/basedef --skill basedef
 
 Already installed? Run `npx skills update basedef` in the application project. The skill supplies instructions, not the binary or credentials. [Skill installation and validation](docs/agent-skill.md).
 
-Try: “Review `basedef/basedef.yml` for accidental public ports and show me how to deploy the existing API image. Don't contact any Hosts.”
+Try: “Preview `api` at tag `v42` with `-P` and `--dry-run`. Show me which Hosts would receive configuration and which would receive the Release. Don't contact any Hosts.”
 
 ## License
 

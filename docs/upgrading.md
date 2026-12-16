@@ -31,12 +31,28 @@ Check for a safe maintenance window. Replacing an agent interrupts that Host's D
 To reproduce the current guide's Linux or macOS CLI version:
 
 ```sh
-curl -fsSL https://basedef.sh/install.sh | BASEDEF_VERSION=v0.8.0 sh
+curl -fsSL https://basedef.sh/install.sh | BASEDEF_VERSION=v0.9.0 sh
 export PATH="$HOME/.local/bin:$PATH"
 basedef --version
 ```
 
-The installer selects the operator's architecture. **Installing the CLI never upgrades a Host.** New enrollments and upgrades ask each target Engine to pull the corresponding Linux AMD64 or ARM64 image, for example `ghcr.io/kush-js/basedef:v0.8.0`. The tag is the CLI version, not your application's version or `latest`. The CLI checks the executable's reported version before granting it access to the Docker socket. Use only trusted releases.
+The installer selects the operator's architecture. **Installing the CLI never upgrades a Host.** New enrollments and upgrades ask each target Engine to pull the corresponding Linux AMD64 or ARM64 image, for example `ghcr.io/kush-js/basedef:v0.9.0`. The tag is the CLI version, not your application's version or `latest`. The CLI checks the executable's reported version before granting it access to the Docker socket. Use only trusted releases.
+
+## From v0.8.x to v0.9.0
+
+Upgrade the **operator CLI only** for colored Status, Host progress, `deploy --dry-run` and structured output. The Host protocol and Manifest format are unchanged. Keep existing agents and pins. Update CI version pins and the corresponding archive checksums together.
+
+From the application root, check the new CLI locally before changing a pipeline:
+
+```sh
+basedef --version
+basedef --json manifest check
+basedef --json deploy api -P --version v42 --dry-run
+```
+
+Use a real Service name and intended image tag. Check `apply_hosts` as well as `hosts`: specifying `api` alone does not limit Manifest Apply. No Host is contacted. The plan cannot prove that an image exists or a Host will authorize the Deploy.
+
+Redirected text stays plain. For automation, [parse stdout](commands.md#result-and-event-formats) instead of scraping terminal text. Keep stderr separate. `--json` and `--jsonl` imply `--non-interactive`: hooks must work with closed stdin and approvals such as `--yes` are still required. For followed logs use `--jsonl`. [Update the coding agent skill](agent-skill.md#update-an-existing-installation) separately.
 
 ## From v0.7.x to v0.8.0
 

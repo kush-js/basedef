@@ -4,7 +4,9 @@
 use crate::{
     manifest::Manifest,
     otel::{Exporter, KeyValue, LogRecord, Otel, attr, now, record},
-    state,
+    report,
+    rpc::Request,
+    state, terminal,
 };
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
@@ -379,19 +381,54 @@ pub(crate) fn note(message: fmt::Arguments<'_>) {
     capture(|s| s.write(message.to_string(), Event::Progress));
 }
 
+// Describe long-running local steps without inserting new lines into plain
+// transcripts. Docker/Buildx can manage its own live display while it runs.
+pub(crate) fn stage(message: fmt::Arguments<'_>) {
+    if report::streaming() || terminal::enabled() {
+        progress(message);
+    } else {
+        note(message);
+    }
+}
+
 pub(crate) fn progress(message: fmt::Arguments<'_>) {
-    println!("{message}");
+    if report::machine() {
+        report::emit(serde_json::json!({"event":"progress","message":message.to_string()}));
+    } else {
+        terminal::progress(message);
+    }
     note(message);
 }
 
-pub(crate) fn host(name: &str, line: &str) {
-    println!("[{name}] {line}");
+pub(crate) fn host(name: &str, req: &Request, line: &str) {
+    if report::machine() {
+        report::host(name, req, line);
+    } else {
+        terminal::host(name, req, line);
+    }
     // A Host control frame can be much larger than a Deploy log record.
     let line = if line.len() > MAX_LINE { OMITTED } else { line };
     note(format_args!("[{name}] {line}"));
 }
 
+// Only the CLI writes to machine stdout. Set before any intentional stdin
+// pipes (Docker RPC, login and the SSH setup script).
+pub(crate) fn child(cmd: &mut std::process::Command) {
+    if report::unattended() {
+        cmd.stdin(Stdio::null())
+            .env("NO_COLOR", "1")
+            .env("BUILDKIT_PROGRESS", "plain")
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .env("SSH_ASKPASS_REQUIRE", "force")
+            .env("SSH_ASKPASS", "");
+    }
+    if report::machine() {
+        cmd.stdout(io::stderr());
+    }
+}
+
 pub(crate) async fn status(cmd: &mut Command) -> io::Result<ExitStatus> {
+    child(cmd.as_std_mut());
     if !active() {
         return cmd.status().await;
     }
@@ -402,7 +439,11 @@ pub(crate) async fn status(cmd: &mut Command) -> io::Result<ExitStatus> {
         .spawn()?;
     let stdout = child.stdout.take().unwrap();
     wait(&mut child, async {
-        tee(stdout, io::stdout(), "stdout").await;
+        if report::machine() {
+            tee(stdout, io::stderr(), "stdout").await;
+        } else {
+            tee(stdout, io::stdout(), "stdout").await;
+        }
         Ok(())
     })
     .await

@@ -19,14 +19,18 @@ use tokio::sync::mpsc::Sender;
 #[derive(Serialize, Deserialize, Clone, clap::Args)]
 #[group(id = "log_options")]
 pub struct Logs {
+    /// Stream new lines. Use --jsonl for structured output.
     #[arg(short, long)]
     pub follow: bool,
+    /// Number of recent lines per container.
     #[arg(short = 'n', long, default_value_t = 100)]
     pub lines: usize,
+    /// Include Docker timestamps.
     #[arg(short, long)]
     pub timestamps: bool,
     #[arg(long, help = "Unix epoch seconds")]
     pub since: Option<u64>,
+    /// Keep lines containing this exact substring.
     #[arg(long)]
     pub grep: Option<String>,
 }

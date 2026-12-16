@@ -9,10 +9,11 @@ pub(crate) use provision::setup;
 use crate::{
     control,
     manifest::{Host, Manifest, Transport},
-    output,
+    output, report,
     rpc::Request,
     save,
     secrets::dotenv,
+    terminal::{self, Activity},
     wire,
 };
 use anyhow::{Context as _, Result, bail, ensure};
@@ -74,6 +75,7 @@ fn docker(host: &Host) -> Result<Command> {
         .as_deref()
         .context("bootstrap requires address: local or an SSH destination")?;
     let mut cmd = Command::new("docker");
+    output::child(&mut cmd);
     if address != "local" {
         cmd.arg("--host")
             .arg(format!("ssh://{}", address.trim_start_matches("ssh://")));
@@ -169,7 +171,9 @@ fn agent_image(host: &Host, base: &str, offline: bool) -> Result<String> {
 
 pub(crate) fn upgrade_agents(m: &Manifest, hosts: &[String], offline: bool) -> Result<()> {
     ensure!(!ci_auth(), "CI Deploy credentials cannot use host upgrade");
+    let activity = Activity::new("Upgrade", Some(hosts.len()));
     for name in hosts {
+        activity.detail(format_args!("{name}"));
         let host = &m.hosts[name];
         let (Some(endpoint), Some(wire)) = (host.endpoint.as_ref(), m.wire.peers.get(name)) else {
             bail!(
@@ -208,6 +212,7 @@ pub(crate) fn upgrade_agents(m: &Manifest, hosts: &[String], offline: bool) -> R
         )
         .with_context(|| format!("{name}: upgrade agent"))?;
         output::progress(format_args!("[{name}] {result}"));
+        activity.advance();
     }
     Ok(())
 }
@@ -471,7 +476,9 @@ pub async fn bootstrap(
     offline: bool,
 ) -> Result<()> {
     let mut pins = load_pins(m)?;
+    let activity = Activity::new("Enroll", Some(hosts.len()));
     for name in hosts {
+        activity.detail(format_args!("{name}"));
         let host = &m.hosts[name];
         output::note(format_args!("[{name}] enrolling Host"));
         install(m, name, host, env, replace, offline)
@@ -501,6 +508,7 @@ pub async fn bootstrap(
             "[{name}] enrolled; public keys saved to {}",
             pins_path(m).display()
         ));
+        activity.advance();
     }
     hydrate(m)?;
     m.validate()
@@ -544,7 +552,7 @@ async fn local(m: &Manifest, name: &str, req: &Request, mut emit: impl FnMut(&st
 
 pub async fn call(m: &Manifest, name: &str, req: &Request) -> Result<()> {
     let host = &m.hosts[name];
-    let emit = |line: &str| output::host(name, line);
+    let emit = |line: &str| output::host(name, req, line);
     match req {
         Request::Apply { .. } => output::note(format_args!("[{name}] applying Manifest")),
         Request::Pull { service, .. } => output::note(format_args!("[{name}] pulling {service}")),
@@ -592,7 +600,7 @@ pub(crate) async fn apply(
 ) -> Result<()> {
     output::protect(files.values().flat_map(|values| values.values()));
     let manifest = std::sync::Arc::new(m.clone());
-    batches(m, hosts, true, |name| {
+    batches(m, hosts, true, Phase::Change("Apply", None), |name| {
         let req = Request::Apply {
             manifest: manifest.clone(),
             dotenv: files.remove(name).expect("preflighted every selected Host"),
@@ -602,7 +610,40 @@ pub(crate) async fn apply(
     .await
 }
 
+#[derive(Clone, Copy)]
+enum Phase<'a> {
+    Change(&'a str, Option<&'a str>),
+    Query(&'static str),
+    Stream,
+}
+
 pub async fn batch(m: &Manifest, hosts: &[String], req: Request) -> Result<()> {
+    if let Request::Logs { options, .. } = &req {
+        ensure!(
+            !options.follow || !report::machine() || report::streaming(),
+            "use --jsonl instead of --json to follow logs"
+        );
+    }
+    let phase = match &req {
+        Request::Deploy { service, .. } | Request::Accessory { service, .. } => {
+            Phase::Change("Deploy", Some(service))
+        }
+        Request::Rollback { service, .. } => Phase::Change("Rollback", Some(service)),
+        Request::Pull { service, .. } => Phase::Change("Pull", Some(service)),
+        Request::Prune(service) => Phase::Change("Prune", Some(service)),
+        Request::Lifecycle { action, service } => Phase::Change(action, Some(service)),
+        Request::Ingress => Phase::Change("Sync ingress", None),
+        Request::Pair(_) => Phase::Change("Pair Host", None),
+        Request::Lock(Some(true)) => Phase::Change("Lock", None),
+        Request::Lock(Some(false)) => Phase::Change("Unlock", None),
+        Request::Status(_) => Phase::Query("Status"),
+        Request::Routes => Phase::Query("Switchboard"),
+        Request::History(_) => Phase::Query("Releases"),
+        Request::SecretsCheck => Phase::Query("Check secrets"),
+        Request::SecretsStatus => Phase::Query("Secrets"),
+        Request::Lock(None) => Phase::Query("Locks"),
+        _ => Phase::Stream,
+    };
     let rolling = matches!(
         req,
         Request::Deploy { .. }
@@ -610,25 +651,57 @@ pub async fn batch(m: &Manifest, hosts: &[String], req: Request) -> Result<()> {
             | Request::Rollback { .. }
             | Request::Lifecycle { .. }
     );
-    batches(m, hosts, rolling, |name| call(m, name, &req)).await
+    batches(m, hosts, rolling, phase, |name| call(m, name, &req)).await
 }
 
 async fn batches<'a, F: Future<Output = Result<()>>>(
     m: &Manifest,
     hosts: &'a [String],
     rolling: bool,
+    phase: Phase<'_>,
     mut dispatch: impl FnMut(&'a str) -> F,
 ) -> Result<()> {
     if hosts.is_empty() {
         bail!("no matching Hosts");
     }
     let size = if rolling { m.boot.limit } else { hosts.len() };
+    let activity = match phase {
+        Phase::Change(label, _) => Activity::new(label, Some(hosts.len())),
+        Phase::Query(label) => {
+            terminal::heading(label, &m.base);
+            Activity::new(label, None)
+        }
+        Phase::Stream => Activity::new("", None),
+    };
     for (index, group) in hosts.chunks(size).enumerate() {
         if rolling && index > 0 {
+            activity.detail(format_args!("Next batch in {}s", m.boot.wait));
             tokio::time::sleep(Duration::from_secs(m.boot.wait)).await;
         }
+        if let [name] = group {
+            activity.detail(format_args!("{name}"));
+        } else {
+            activity.detail(format_args!("{} Hosts", group.len()));
+        }
+        let jobs = group.iter().map(|name| {
+            let task = dispatch(name);
+            let activity = &activity;
+            async move {
+                if let Phase::Change(action, service) = phase && report::streaming() {
+                    report::emit(serde_json::json!({"event":"start", "host":name, "action":action, "service":service}));
+                }
+                let result = task.await;
+                if result.is_ok() {
+                    activity.advance();
+                }
+                if let Phase::Change(action, service) = phase && report::machine() {
+                    report::emit(serde_json::json!({"event":"operation", "host":name, "action":action, "service":service, "ok":result.is_ok()}));
+                }
+                result
+            }
+        });
         // Let all members finish before propagating failure; never start the next batch on failure.
-        let results = futures_util::future::join_all(group.iter().map(|name| dispatch(name))).await;
+        let results = futures_util::future::join_all(jobs).await;
         for result in results {
             result?;
         }

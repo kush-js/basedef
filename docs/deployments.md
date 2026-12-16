@@ -41,6 +41,19 @@ With `BASEDEF_DEPLOY_TOKEN` or `BASEDEF_GITHUB_AUDIENCE`, `deploy` automatically
 
 For [Wire changes](networking.md), include all affected Hosts in Apply, including callers. A caller needs Wire membership, not its own listening port. If you're [upgrading from v0.1.0](getting-started.md#change-or-upgrade), replace agents first, apply and recreate **all** workloads. Restarting an old container doesn't add the internal bridge or DNS configuration.
 
+## Preview a Deploy
+
+Use the exact Manifest, destination, filters, image flags and credentials planned for the actual command. Add `--dry-run` to `deploy`:
+
+```sh
+basedef --json -d prod deploy api -P --version v42 --dry-run
+basedef --json -d prod --host edge deploy api -P --version v42 --skip-apply --dry-run
+```
+
+Read each `plan` in `results`. `hosts` lists the Hosts receiving the Service Release. `apply_hosts` lists the Hosts receiving the **same single Apply** across all plans. The first command can include a database Host in `apply_hosts` even if `api` runs only on `edge`. The second has `apply_hosts: []`. `build` includes the push; `pull` says whether Hosts will fetch the image.
+
+This is a local selection check, not a diff against installed state. It reads the Manifest, overlays and local pins, validates them and resolves the image tag. It doesn't contact Hosts or registries, load secret values, start Deploy output sinks, run hooks, build, push or pull. A dirty Git build can generate a different tag on the real run; pass an explicit `--version` for a reproducible plan. Verify access, available images and readiness separately. Only remove `--dry-run` when the change is authorized.
+
 ## Build once and deploy the same tag
 
 ```sh

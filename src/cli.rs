@@ -5,34 +5,50 @@ use crate::agent;
 use crate::{
     build, control, host,
     manifest::{Manifest, Service},
-    output,
+    output, report,
     rpc::{Logs, Request},
-    secrets, wire,
+    secrets, terminal, wire,
 };
 use anyhow::{Context as _, Result, bail, ensure};
 use clap::{Args, Parser, Subcommand};
-use std::{path::PathBuf, process::Stdio};
+use std::{io::IsTerminal, path::PathBuf, process::Stdio, time::Instant};
 use tokio::process::Command as Process;
 
 #[derive(Parser)]
 #[command(
     name = "basedef",
     version,
-    about = "Deploy Services to Linux Hosts using plain Docker"
+    about = "Deploy Services to Linux Hosts using plain Docker",
+    styles = terminal::styles(),
+    color = if terminal::enabled() { clap::ColorChoice::Auto } else { clap::ColorChoice::Never },
+    max_term_width = 104,
+    after_help = "Quick start:\n  basedef init\n  basedef manifest check\n  basedef deploy api --dry-run\n\nAutomation:\n  basedef --json status api\n  basedef --jsonl logs api --follow"
 )]
 struct Cli {
     /// Read this Manifest directly, relative to the project root unless absolute.
-    #[arg(short = 'c', long, global = true, default_value = crate::init::DEFAULT_MANIFEST)]
+    #[arg(short = 'c', long, global = true, default_value = crate::init::DEFAULT_MANIFEST, help_heading = "Target")]
     manifest: PathBuf,
     /// Merge a sibling destination overlay and select its dotenv file.
-    #[arg(short = 'd', long, global = true)]
+    #[arg(short = 'd', long, global = true, help_heading = "Target")]
     destination: Option<String>,
-    #[arg(long, global = true, value_delimiter = ',')]
+    /// Select Hosts by name, separated by commas.
+    #[arg(long, global = true, value_delimiter = ',', help_heading = "Target")]
     host: Vec<String>,
-    #[arg(long, global = true)]
+    /// Limit operations to a Site.
+    #[arg(long, global = true, help_heading = "Target")]
     site: Option<String>,
-    #[arg(long, global = true)]
+    /// Filter Hosts by tag, not image version.
+    #[arg(long, global = true, help_heading = "Target")]
     tag: Option<String>,
+    /// One JSON result on stdout. Implies --non-interactive.
+    #[arg(long, global = true, conflicts_with = "jsonl", help_heading = "Output")]
+    json: bool,
+    /// Stream JSON events, one per line. Implies --non-interactive.
+    #[arg(long, global = true, help_heading = "Output")]
+    jsonl: bool,
+    /// Plain output, no prompts. Never implies --yes.
+    #[arg(long, global = true, help_heading = "Output")]
+    non_interactive: bool,
     #[command(subcommand)]
     cmd: Command,
 }
@@ -44,6 +60,7 @@ enum Command {
     Setup {
         #[command(flatten)]
         deploy: Deploy,
+        /// Forward an exported variable to the agent by name. Repeat for multiple variables.
         #[arg(long)]
         env: Vec<String>,
         #[command(flatten)]
@@ -56,6 +73,9 @@ enum Command {
         /// Use installed settings and secrets. Automatic with Deploy tokens or GitHub OIDC.
         #[arg(long)]
         skip_apply: bool,
+        /// Preview image, Apply scope and rollout targets without contacting Hosts or running hooks.
+        #[arg(long)]
+        dry_run: bool,
     },
     /// Roll out a prebuilt Artifact without rebuilding.
     Redeploy(Deploy),
@@ -65,6 +85,7 @@ enum Command {
         #[arg(long)]
         service: Option<String>,
     },
+    /// Build, publish or prefetch an Artifact.
     #[command(subcommand)]
     Build(Build),
     /// Validate and print the merged Manifest, or apply it as an administrator.
@@ -72,23 +93,28 @@ enum Command {
         #[command(subcommand)]
         action: Option<ManifestAction>,
     },
+    /// Show Host health, ready replicas and active Releases.
     #[command(alias = "details")]
-    Status {
-        service: Option<String>,
-    },
+    Status { service: Option<String> },
+    /// Read or follow a workload's Docker logs.
     Logs {
         service: String,
         #[command(flatten)]
         options: Logs,
     },
+    /// Manage Services, inspect Releases or run a command.
     #[command(subcommand, alias = "app")]
     Service(Workload),
+    /// Manage databases, caches and other dependencies.
     #[command(subcommand)]
     Accessory(Workload),
+    /// Prepare Docker, enroll Hosts and upgrade agents.
     #[command(subcommand)]
     Host(HostCmd),
+    /// Sync public routing and TLS or inspect proxy logs.
     #[command(subcommand, alias = "proxy")]
     Ingress(Ingress),
+    /// Inspect the installed Wire routing directory.
     #[command(subcommand)]
     Switchboard(Switchboard),
     /// Print a private address. Use --host to target a specific placement.
@@ -98,18 +124,22 @@ enum Command {
         #[arg(long)]
         wire: Option<String>,
     },
+    /// Verify secret references or pair a vault.
     #[command(subcommand)]
     Secrets(Secrets),
+    /// Manage the builder's Docker login.
     #[command(subcommand)]
     Registry(Registry),
+    /// Inspect, acquire or release maintenance locks.
     #[command(subcommand)]
     Lock(Lock),
+    /// Print your controller ID or issue a Deploy token.
     #[command(subcommand)]
     Auth(Auth),
+    /// Read the selected Hosts' operation journals.
     Audit,
-    Prune {
-        service: Option<String>,
-    },
+    /// Remove Releases beyond the retention limit.
+    Prune { service: Option<String> },
     #[cfg(target_os = "linux")]
     #[command(hide = true)]
     Agent,
@@ -137,7 +167,7 @@ impl Command {
     fn deploy_command(&self) -> Option<&'static str> {
         Some(match self {
             Self::Setup { .. } => "setup",
-            Self::Deploy { .. } => "deploy",
+            Self::Deploy { dry_run: false, .. } => "deploy",
             Self::Redeploy(_) => "redeploy",
             Self::Rollback { .. } => "rollback",
             Self::Build(Build::Dev(_)) => "build dev",
@@ -157,40 +187,53 @@ impl Command {
 }
 #[derive(Subcommand)]
 enum ManifestAction {
+    /// Validate the merged Manifest locally.
     Check,
+    /// Install configuration and reconcile infrastructure on selected Hosts.
     Apply,
 }
 #[derive(Subcommand)]
 enum Switchboard {
+    /// Show private addresses, local targets and remote peers.
     Routes,
 }
 #[derive(Subcommand)]
 enum Lock {
+    /// Check whether changes are blocked.
     Status,
+    /// Block new changes on selected Hosts.
     Acquire,
+    /// Allow changes on selected Hosts again.
     Release,
 }
 #[derive(Subcommand)]
 enum Registry {
+    /// Authenticate the local builder using the configured registry.
     Login,
+    /// Remove the local registry login.
     Logout,
 }
 #[derive(Subcommand)]
 enum Secrets {
+    /// Show secret sources or pairing state without values.
     Status,
+    /// Resolve installed references on each selected Host.
     Check,
+    /// Read a pairing code from stdin for one Host.
     PairHost,
     /// Initialize the explicitly configured Deadbolt adapter on this workstation.
-    Init {
-        vault: String,
-    },
+    Init { vault: String },
 }
 #[derive(Subcommand)]
 enum Auth {
+    /// Print the public controller identity.
     Id,
+    /// Issue a short-lived credential. Output is secret.
     Token {
+        /// Restrict the credential to this workload.
         #[arg(long)]
         service: Option<String>,
+        /// Lifetime in seconds.
         #[arg(long, default_value_t = 600)]
         ttl: u64,
     },
@@ -209,7 +252,9 @@ enum HostCmd {
     Bootstrap(Enrollment),
     /// Upgrade enrolled agents to this CLI version without changing enrollment or environment.
     Upgrade(AgentSource),
+    /// Read the agent container logs.
     Logs(Logs),
+    /// Show the Host and its workloads.
     Status,
 }
 #[derive(Args)]
@@ -231,8 +276,11 @@ struct Enrollment {
 }
 #[derive(Subcommand)]
 enum Ingress {
+    /// Reconcile installed routes, certificates, DNS and tunnels.
     Sync,
+    /// Read proxy or tunnel connector logs.
     Logs {
+        /// Read cloudflared instead of the reverse proxy.
         #[arg(long)]
         tunnel: bool,
         #[command(flatten)]
@@ -241,47 +289,52 @@ enum Ingress {
 }
 #[derive(Subcommand)]
 enum Build {
+    /// Build and push to the registry.
     Push(Deploy),
+    /// Build, push and prefetch on target Hosts.
     Deliver(Deploy),
+    /// Prefetch an Artifact without switching traffic.
     Pull(Deploy),
+    /// Build and load into the local Docker Engine.
     Dev(Deploy),
 }
 #[derive(Subcommand)]
 enum Workload {
+    /// Create a Release from a prebuilt image.
     Boot(Deploy),
+    /// Recreate from a prebuilt image and installed settings.
     Reboot(Deploy),
-    Start {
-        service: String,
-    },
-    Stop {
-        service: String,
-    },
-    Restart {
-        service: String,
-    },
+    /// Start the existing containers.
+    Start { service: String },
+    /// Drain traffic and stop, retaining containers.
+    Stop { service: String },
+    /// Restart the current containers without changing settings.
+    Restart { service: String },
+    /// Delete all Releases of this workload. Requires --yes.
     Remove {
         service: String,
+        /// Confirm removal of every Release on the selected Hosts.
         #[arg(long, required = true)]
         yes: bool,
     },
+    /// Read or follow the active containers' Docker logs.
     Logs {
         service: String,
         #[command(flatten)]
         options: Logs,
     },
+    /// Run a command in the first replica on each selected Host.
     Exec {
         service: String,
         #[arg(required = true, trailing_var_arg = true, allow_hyphen_values = true)]
         argv: Vec<String>,
     },
+    /// Inspect this workload's health and active Release.
     #[command(alias = "details")]
-    Status {
-        service: String,
-    },
+    Status { service: String },
+    /// List the active and retained Releases.
     #[command(alias = "containers", alias = "artifacts")]
-    Releases {
-        service: String,
-    },
+    Releases { service: String },
 }
 #[derive(Args)]
 #[group(id = "DeployOptions")]
@@ -294,6 +347,7 @@ struct Deploy {
     /// Use an Artifact already present on each Host. Skip build, push and pull.
     #[arg(long, conflicts_with = "skip_push")]
     local_image: bool,
+    /// Build without reusing the Docker build cache.
     #[arg(long,conflicts_with_all=["skip_push","local_image"])]
     no_cache: bool,
     /// Release tag (default: Git HEAD, or the tag of a pinned prebuilt Artifact).
@@ -339,6 +393,7 @@ fn selected(m: &Manifest, hosts: &[String], service: &str) -> Result<Vec<String>
 #[derive(PartialEq, Clone, Copy)]
 enum Flow<'a> {
     ApplyAndDeploy { destination: Option<&'a str> },
+    Plan { apply: bool },
     Deploy,
     Push,
     Deliver,
@@ -383,6 +438,41 @@ async fn deliver(m: &Manifest, hosts: &[String], opts: &Deploy, flow: Flow<'_>) 
         let svc = &services[name];
         let version = build::version(svc, opts.version.as_deref(), skip).await?;
         let image = build::artifact(svc, &version)?;
+        ensure!(
+            skip || !image.contains('@'),
+            "digest-pinned Artifacts require --skip-push"
+        );
+        if let Flow::Plan { apply } = flow {
+            let apply_hosts = if apply { hosts } else { &[] };
+            if report::machine() {
+                report::emit(serde_json::json!({
+                    "event":"plan", "base":m.base, "service":name, "artifact":image, "version":version,
+                    "hosts":target, "apply_hosts":apply_hosts, "build":!skip, "pull":!opts.local_image
+                }));
+            } else {
+                if !matched {
+                    let scope = if apply {
+                        hosts.join(", ")
+                    } else {
+                        "skipped".to_owned()
+                    };
+                    terminal::progress(format_args!("Manifest Apply: {scope}"));
+                }
+                let steps = if opts.local_image {
+                    "local image"
+                } else if skip {
+                    "pull"
+                } else {
+                    "build, push, pull"
+                };
+                terminal::progress(format_args!(
+                    "{name}: {image} ({steps}) → {}",
+                    target.join(", ")
+                ));
+            }
+            matched = true;
+            continue;
+        }
         // Apply once, only after finding an actual rollout. The Service narrows
         // Releases, not the Hosts that need the full Wire and ingress config.
         if !matched && let Flow::ApplyAndDeploy { destination } = flow {
@@ -398,7 +488,7 @@ async fn deliver(m: &Manifest, hosts: &[String], opts: &Deploy, flow: Flow<'_>) 
             build::build(m, name, &version, opts.no_cache, flow != Flow::Dev).await?;
         }
         match flow {
-            Flow::Push | Flow::Dev => {}
+            Flow::Push | Flow::Dev | Flow::Plan { .. } => {}
             Flow::Deliver | Flow::Pull => {
                 host::batch(
                     m,
@@ -553,7 +643,7 @@ fn resolve_alias(cli: Cli) -> Result<(Cli, Manifest)> {
         .aliases
         .get(&args[0])
         .with_context(|| format!("unknown command {}", args[0]))?;
-    let expanded = expand(command).unwrap_or_else(|err| err.exit());
+    let expanded = expand(command)?;
     if expanded.manifest != manifest || expanded.destination.as_deref() != destination {
         // An expansion can supply a destination of its own.
         m = Manifest::load(&expanded.manifest, expanded.destination.as_deref())?;
@@ -562,7 +652,20 @@ fn resolve_alias(cli: Cli) -> Result<(Cli, Manifest)> {
 }
 
 pub async fn run() -> Result<()> {
-    let cli = Cli::parse();
+    // Clap can return help, version or a usage error before producing a Cli.
+    // Only use this early selection for diagnostics; parsed flags win for exec.
+    let (mut json, mut jsonl, mut plain) = (false, false, false);
+    for arg in std::env::args_os().skip(1).take_while(|a| a != "--") {
+        json |= arg == "--json";
+        jsonl |= arg == "--jsonl";
+        plain |= arg == "--non-interactive";
+    }
+    report::configure(json, jsonl && !json, plain);
+    let cli = Cli::try_parse()?;
+    let alias = matches!(cli.cmd, Command::Alias(_));
+    if !alias {
+        report::configure(cli.json, cli.jsonl, cli.non_interactive);
+    }
     match cli.cmd {
         #[cfg(target_os = "linux")]
         Command::Agent => return agent::serve().await,
@@ -582,31 +685,53 @@ pub async fn run() -> Result<()> {
         Command::DeadboltJoin => return secrets::deadbolt_join().await,
         Command::Init => {
             crate::init::init(&cli.manifest, STARTER)?;
-            println!(
-                "Created {}. Review basedef/secrets, basedef/hooks and the ignore rules.",
-                cli.manifest.display()
-            );
+            if report::machine() {
+                report::emit(serde_json::json!({"event":"init","path":cli.manifest}));
+            } else {
+                terminal::progress(format_args!(
+                    "Created {}. Review basedef/secrets, basedef/hooks and the ignore rules.",
+                    cli.manifest.display()
+                ));
+            }
             return Ok(());
         }
         Command::Auth(Auth::Id) => {
-            println!("{}", control::controller_id()?);
+            let id = control::controller_id()?;
+            if report::machine() {
+                report::emit(serde_json::json!({"event":"identity","id":id}));
+            } else {
+                println!("{id}");
+            }
             return Ok(());
         }
         _ => {}
     }
     let (cli, mut m) = resolve_alias(cli)?;
+    if alias {
+        report::configure(cli.json, cli.jsonl, cli.non_interactive);
+    }
     ensure!(crate::manifest::label(&m.base), "invalid Base name");
     host::hydrate(&mut m)?;
     m.validate()?;
     // Only the operator uses output. Neither Apply nor setup's subsequent
     // validation and Apply should have access to this configuration.
-    if let Some(command) = cli.cmd.deploy_command()
-        && let Some(config) = m.output.take()
-        && let Some(session) = config.start(&m, command, cli.destination.as_deref())
-    {
-        return session.run(dispatch(cli, m)).await;
+    let Some(command) = cli.cmd.deploy_command() else {
+        return dispatch(cli, m).await;
+    };
+    let session = m
+        .output
+        .take()
+        .and_then(|config| config.start(&m, command, cli.destination.as_deref()));
+    let start = Instant::now();
+    terminal::heading(command, &m.base);
+    let operation = dispatch(cli, m);
+    if let Some(session) = session {
+        session.run(operation).await?;
+    } else {
+        operation.await?;
     }
-    dispatch(cli, m).await
+    terminal::complete(command, start);
+    Ok(())
 }
 
 async fn dispatch(cli: Cli, mut m: Manifest) -> Result<()> {
@@ -626,19 +751,37 @@ async fn dispatch(cli: Cli, mut m: Manifest) -> Result<()> {
     ensure!(!hosts.is_empty(), "no matching Hosts");
     let request = match cli.cmd {
         Command::Manifest { action: None } => {
-            print!("{}", serde_yaml_ng::to_string(&m)?);
+            if report::machine() {
+                report::emit(serde_json::json!({"event":"manifest","manifest":m}));
+            } else {
+                print!("{}", serde_yaml_ng::to_string(&m)?);
+            }
             return Ok(());
         }
         Command::Manifest {
             action: Some(ManifestAction::Check),
         } => {
-            println!("{}: valid Manifest", m.base);
+            if report::machine() {
+                report::emit(serde_json::json!({"event":"check","base":m.base,"valid":true}));
+            } else if terminal::enabled() {
+                terminal::heading("manifest check", &m.base);
+                println!(
+                    "  {}  Valid Manifest  ·  Hosts {}  ·  Services {}  ·  Accessories {}",
+                    console::style("✓").green().bright(),
+                    m.hosts.len(),
+                    m.services.len(),
+                    m.accessories.len()
+                );
+            } else {
+                println!("{}: valid Manifest", m.base);
+            }
             return Ok(());
         }
         Command::Manifest {
             action: Some(ManifestAction::Apply),
         } => return apply_manifest(&m, &hosts, cli.destination.as_deref()).await,
         Command::Host(HostCmd::Setup { yes, agent }) => {
+            terminal::heading("host setup", &m.base);
             ensure!(
                 yes || hosts
                     .iter()
@@ -656,10 +799,12 @@ async fn dispatch(cli: Cli, mut m: Manifest) -> Result<()> {
             .await;
         }
         Command::Host(HostCmd::Bootstrap(opts)) => {
+            terminal::heading("host bootstrap", &m.base);
             return host::bootstrap(&mut m, &hosts, &opts.env, opts.replace, opts.source.offline)
                 .await;
         }
         Command::Host(HostCmd::Upgrade(source)) => {
+            terminal::heading("host upgrade", &m.base);
             return host::upgrade_agents(&m, &hosts, source.offline);
         }
         Command::Host(HostCmd::Logs(options)) => Request::Logs {
@@ -699,13 +844,18 @@ async fn dispatch(cli: Cli, mut m: Manifest) -> Result<()> {
         Command::Deploy {
             options,
             skip_apply,
+            dry_run,
         } => {
-            let flow = if skip_apply || host::ci_auth() {
-                Flow::Deploy
-            } else {
+            let apply = !skip_apply && !host::ci_auth();
+            let flow = if dry_run {
+                terminal::heading("deploy plan", &m.base);
+                Flow::Plan { apply }
+            } else if apply {
                 Flow::ApplyAndDeploy {
                     destination: cli.destination.as_deref(),
                 }
+            } else {
+                Flow::Deploy
             };
             return deliver(&m, &hosts, &options, flow).await;
         }
@@ -799,9 +949,18 @@ async fn dispatch(cli: Cli, mut m: Manifest) -> Result<()> {
                     );
                 }
             }
+            let address = |value: std::fmt::Arguments<'_>| {
+                if report::machine() {
+                    report::emit(
+                        serde_json::json!({"event":"callsign","service":service,"address":value.to_string()}),
+                    );
+                } else {
+                    println!("{value}");
+                }
+            };
             let Some(port) = svc.port else {
                 ensure!(cli.host.is_empty(), "workload has no Wire port");
-                println!("{callsign}");
+                address(format_args!("{callsign}"));
                 return Ok(());
             };
             for scope in svc
@@ -811,10 +970,10 @@ async fn dispatch(cli: Cli, mut m: Manifest) -> Result<()> {
             {
                 let suffix = wire::suffix(scope);
                 if cli.host.is_empty() {
-                    println!("{callsign}.{suffix}:{port}");
+                    address(format_args!("{callsign}.{suffix}:{port}"));
                 } else {
                     for host in &hosts {
-                        println!("{callsign}.{host}.{suffix}:{port}");
+                        address(format_args!("{callsign}.{host}.{suffix}:{port}"));
                     }
                 }
             }
@@ -822,15 +981,30 @@ async fn dispatch(cli: Cli, mut m: Manifest) -> Result<()> {
         }
         Command::Secrets(Secrets::PairHost) => {
             ensure!(hosts.len() == 1, "select one Host with --host");
-            eprintln!("Deadbolt pairing code (stdin):");
+            if report::unattended() {
+                ensure!(
+                    !std::io::stdin().is_terminal(),
+                    "pipe the Deadbolt pairing code on stdin"
+                );
+            } else {
+                eprintln!("Deadbolt pairing code (stdin):");
+            }
             let mut code = String::new();
             std::io::stdin().read_line(&mut code)?;
+            ensure!(
+                !code.trim().is_empty(),
+                "missing Deadbolt pairing code on stdin"
+            );
             Request::Pair(code.trim().into())
         }
         Command::Secrets(Secrets::Init { vault }) => {
             ensure!(
                 secrets::deadbolt_configured(&m),
                 "secrets init requires a deadbolt:// reference or secrets.provider: deadbolt"
+            );
+            ensure!(
+                !report::unattended(),
+                "secrets init requires an interactive terminal"
             );
             return build::run(
                 Process::new("deadbolt")
@@ -846,7 +1020,12 @@ async fn dispatch(cli: Cli, mut m: Manifest) -> Result<()> {
             if let Some(s) = &service {
                 m.workload(s)?;
             }
-            println!("{}", control::token(&m.base, service.as_deref(), ttl)?);
+            let token = control::token(&m.base, service.as_deref(), ttl)?;
+            if report::machine() {
+                report::emit(serde_json::json!({"event":"token","token":token}));
+            } else {
+                println!("{token}");
+            }
             return Ok(());
         }
         Command::Lock(op) => Request::Lock(match op {

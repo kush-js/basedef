@@ -234,6 +234,30 @@ fn operation_selection_covers_rollouts_and_builds_without_logging_registry_sessi
 }
 
 #[test]
+fn machine_output_survives_hook_stdout_and_closed_stdin() {
+    for capture in ["  file: {path: logs}", "  {}"] {
+        let dir = project(capture);
+        let root = dir.path();
+        executable(
+            &root.join("basedef/hooks/pre-deploy"),
+            "if read -r line; then exit 17; fi\necho 'hook output, not a JSON record'",
+        );
+        let output = cli(root, &["--json", "deploy", "api", "-P", "--skip-apply"])
+            .stdin(fs::File::open(root.join("basedef/basedef.yml")).unwrap())
+            .output()
+            .unwrap();
+        let data: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(data["ok"], true, "{data}");
+        assert!(String::from_utf8_lossy(&output.stderr).contains("hook output, not a JSON record"));
+        if capture.contains("file") {
+            let log = fs::read_to_string(&logs(&root.join("logs"))[0]).unwrap();
+            assert!(log.contains("hook output, not a JSON record"));
+            assert!(!log.contains('\x1b'));
+        }
+    }
+}
+
+#[test]
 fn build_output_does_not_change_git_selection_or_enter_the_build_context() {
     let dir = project("  file: {path: journal}");
     let root = dir.path();

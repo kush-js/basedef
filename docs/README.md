@@ -1,6 +1,8 @@
 # basedef documentation
 
-[basedef v0.8.0](https://github.com/kush-js/basedef/releases/tag/v0.8.0) runs on Linux, macOS and Windows. It deploys Docker services across Linux hosts and connects them by name on a private Wire. Start with the [private nginx demo](examples.md#run-a-private-web-server) or [upgrade existing Hosts](getting-started.md#change-or-upgrade).
+[basedef v0.9.0](https://github.com/kush-js/basedef/releases/tag/v0.9.0) runs on Linux, macOS and Windows. It deploys Docker services across Linux hosts and connects them by name on a private Wire. Start with the [private nginx demo](examples.md#run-a-private-web-server) or [upgrade an existing installation](getting-started.md#change-or-upgrade).
+
+**New in v0.9.0:** [Preview a Deploy](deployments.md#preview-a-deploy) without connecting to a Host. Use [JSON results and live event streams](commands.md#result-and-event-formats) in CI and coding agents. These features only require updating the CLI.
 
 New to the terminology? Start with the [CLI quick reference](quick-reference.md). For the exact syntax in your version, use `basedef --version` and `basedef <command> --help`. The [original design](../DESIGN.md) also discusses proposals that aren't commands.
 

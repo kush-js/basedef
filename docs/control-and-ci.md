@@ -111,7 +111,7 @@ jobs:
           persist-credentials: false
       - name: Install basedef
         env:
-          BASEDEF_VERSION: v0.8.0
+          BASEDEF_VERSION: v0.9.0
         run: |
           curl -fsSL "https://raw.githubusercontent.com/kush-js/basedef/$BASEDEF_VERSION/install.sh" -o "$RUNNER_TEMP/install.sh"
           sh "$RUNNER_TEMP/install.sh"
@@ -119,7 +119,7 @@ jobs:
       - name: Deploy the prebuilt commit
         env:
           BASEDEF_GITHUB_AUDIENCE: basedef:shop-production
-        run: basedef deploy api -P --version "$GITHUB_SHA"
+        run: basedef --jsonl deploy api -P --version "$GITHUB_SHA"
 ```
 
 The installer and binary come from the same tag. No Rust toolchain is needed. If using `-d prod`, commit the overlay and corresponding pins, and pass the destination on the Deploy command too.

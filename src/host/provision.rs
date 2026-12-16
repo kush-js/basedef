@@ -1,7 +1,7 @@
 //! Provision Docker over OpenSSH, then use the normal container enrollment path.
 
 use super::{bootstrap, ci_auth, execute};
-use crate::manifest::Manifest;
+use crate::{manifest::Manifest, output};
 use anyhow::{Context as _, Result, ensure};
 use std::{io::Write, process::Command, process::Stdio};
 
@@ -24,7 +24,9 @@ fn ssh_uri(address: &str) -> Result<String> {
 }
 
 fn provision(uri: &str) -> Result<()> {
-    let mut child = Command::new("ssh")
+    let mut ssh = Command::new("ssh");
+    output::child(&mut ssh);
+    let mut child = ssh
         .args([
             "-T",
             "-oBatchMode=yes",
@@ -84,8 +86,10 @@ pub(crate) async fn setup(
             ));
         }
     }
+    let mut docker = Command::new("docker");
+    output::child(&mut docker);
     ensure!(
-        Command::new("docker")
+        docker
             .arg("--version")
             .status()
             .context("install the Docker CLI on the operator")?
@@ -93,7 +97,7 @@ pub(crate) async fn setup(
         "Docker CLI is unavailable"
     );
     for (name, uri) in remote {
-        println!("[{name}] preparing Docker on {uri}");
+        output::progress(format_args!("[{name}] preparing Docker on {uri}"));
         provision(&uri).with_context(|| format!("provision {name}"))?;
     }
     for name in hosts {

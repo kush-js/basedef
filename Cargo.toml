@@ -1,6 +1,6 @@
 [package]
 name = "basedef"
-version = "0.8.0"
+version = "0.9.0"
 edition = "2024"
 description = "Deploy containerized services on Linux hosts with plain Docker"
 license = "MIT"
@@ -14,11 +14,13 @@ bundled-agents = []
 anyhow = "1"
 base64 = "0.22"
 bytes = "1"
-clap = { version = "4.5", features = ["derive", "env"] }
+clap = { version = "4.5", features = ["derive", "env", "wrap_help"] }
+console = "0.16"
 dotenvy = "0.15.7"
 futures-util = "0.3"
 hex = "0.4"
 http = "1"
+indicatif = "0.18"
 ipnet = "2"
 iroh = { version = "1.7", default-features = false, features = ["tls-ring-ml-kem"] }
 opentelemetry-proto = { version = "0.33.1", default-features = false, features = ["gen-tonic-messages", "logs"] }

@@ -1,0 +1,340 @@
+//! Exercise the operator's automation contract without credentials or a reachable Host.
+
+use serde_json::{Value, json};
+use std::{
+    fs,
+    path::Path,
+    process::{Command, Output, Stdio},
+    time::Duration,
+};
+use tempfile::{TempDir, tempdir};
+
+fn basedef(root: &Path) -> Command {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_basedef"));
+    cmd.current_dir(root)
+        .env_clear()
+        .env("HOME", root)
+        .env("PATH", root)
+        .stdin(Stdio::null());
+    #[cfg(windows)]
+    {
+        cmd.env("USERPROFILE", root)
+            .env("TEMP", root)
+            .env("TMP", root);
+        for name in ["SystemRoot", "WINDIR"] {
+            if let Some(value) = std::env::var_os(name) {
+                cmd.env(name, value);
+            }
+        }
+    }
+    cmd
+}
+
+fn project(manifest: &str) -> TempDir {
+    let dir = tempdir().unwrap();
+    fs::create_dir(dir.path().join("basedef")).unwrap();
+    fs::write(dir.path().join("basedef/basedef.yml"), manifest).unwrap();
+    dir
+}
+
+// Normalize the stream only after checking its framing and terminal event.
+fn report(output: Output, jsonl: bool, code: i32) -> Value {
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert_eq!(output.status.code(), Some(code), "{stdout}\n{stderr}");
+    assert!(stderr.is_empty(), "{stderr}");
+    assert!(
+        !stdout.contains('\x1b') && !stdout.contains("\\u001b"),
+        "{stdout}"
+    );
+
+    let mut lines = stdout
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap());
+    let mut result = lines.next_back().expect("missing command result");
+    if jsonl {
+        assert!(stdout.ends_with('\n'));
+        assert_eq!(result["event"], "result");
+        result["results"] = Value::Array(lines.collect());
+    } else {
+        assert!(lines.next().is_none(), "expected a single JSON object");
+    }
+    for event in result["results"].as_array().unwrap() {
+        assert!(event["event"].is_string());
+        assert_ne!(event["event"], "result", "duplicate terminal event");
+    }
+    assert_eq!(result["exit_code"], code);
+    assert_eq!(result["ok"], code == 0);
+    if code == 0 {
+        assert_eq!(result.get("error"), Some(&Value::Null));
+    } else {
+        assert!(!result["error"].as_str().unwrap().trim().is_empty());
+    }
+    result
+}
+
+fn machine(root: &Path, args: &[&str], code: i32) -> Value {
+    let output = basedef(root).args(args).output().unwrap();
+    report(output, args.contains(&"--jsonl"), code)
+}
+
+#[test]
+fn init_and_check_report_the_written_manifest() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let path = "project file.yml";
+    let init = machine(root, &["--json", "init", "-c", path], 0);
+    assert_eq!(init["results"], json!([{"event": "init", "path": path}]));
+    let written: Value = serde_yaml_ng::from_slice(&fs::read(root.join(path)).unwrap()).unwrap();
+    let check = machine(root, &["manifest", "check", "--jsonl", "-c", path], 0);
+    assert_eq!(
+        check["results"],
+        json!([{"event": "check", "base": written["base"], "valid": true}])
+    );
+}
+
+#[test]
+fn validation_and_usage_failures_have_distinct_exit_codes() {
+    let dir = project(
+        "base: lab\nhosts: {edge: {}}\nservices: {api: {hosts: [absent], artifact: app}}\n",
+    );
+    for mode in ["--json", "--jsonl"] {
+        let invalid = machine(dir.path(), &[mode, "manifest", "check"], 1);
+        assert!(
+            !invalid["results"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|event| event["valid"] == true)
+        );
+        machine(dir.path(), &[mode, "--bad-flag"], 2);
+    }
+}
+
+#[test]
+fn help_version_and_follow_are_safe_for_machine_consumers() {
+    let dir =
+        project("base: lab\nhosts: {edge: {}}\nservices: {api: {hosts: [edge], artifact: app}}\n");
+    let root = dir.path();
+    for mode in ["--json", "--jsonl"] {
+        let help = machine(root, &[mode, "deploy", "--help"], 0);
+        assert!(
+            help["results"][0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("--dry-run")
+        );
+        let version = machine(root, &[mode, "--version"], 0);
+        assert_eq!(version["results"][0]["version"], env!("CARGO_PKG_VERSION"));
+    }
+    let follow = machine(root, &["--json", "logs", "api", "-f"], 1);
+    assert!(follow["error"].as_str().unwrap().contains("--jsonl"));
+    let stream = machine(root, &["--jsonl", "service", "logs", "api", "-f"], 1);
+    assert!(
+        stream["error"]
+            .as_str()
+            .unwrap()
+            .contains("no pinned endpoint")
+    );
+}
+
+#[test]
+fn plans_respect_aliases_and_deploy_only_credentials() {
+    let dir = project(
+        "base: lab\nhosts: {edge: {}}\nservices: {api: {hosts: [edge], artifact: api:v1}}\naliases: {ship: [deploy, api]}\n",
+    );
+    let root = dir.path();
+    let local = machine(
+        root,
+        &[
+            "ship",
+            "--dry-run",
+            "--json",
+            "--local-image",
+            "--skip-apply",
+        ],
+        0,
+    );
+    let plan = &local["results"][0];
+    assert_eq!(plan["apply_hosts"], json!([]));
+    assert_eq!(plan["pull"], false);
+    assert_eq!(plan["artifact"], "api:v1");
+    for auth in ["BASEDEF_DEPLOY_TOKEN", "BASEDEF_GITHUB_AUDIENCE"] {
+        let output = basedef(root)
+            .env(auth, "not-an-actual-credential")
+            .args(["--jsonl", "deploy", "api", "--dry-run", "--version", "next"])
+            .output()
+            .unwrap();
+        let data = report(output, true, 0);
+        let plan = &data["results"][0];
+        assert_eq!(plan["apply_hosts"], json!([]));
+        assert_eq!(plan["artifact"], "api:next");
+        assert_eq!(plan["build"], true);
+        assert_eq!(plan["pull"], true);
+    }
+}
+
+#[test]
+fn merged_manifest_round_trips_escaped_text_and_only_secret_references() {
+    let dir = project(
+        r#"
+base: lab
+hosts: {dev: {}, edge: {}}
+x-app: &app
+  hosts: [dev]
+  artifact: app
+  env:
+    clear:
+      BANNER: |-
+        first "line"\path
+        second line
+    secret: [TOKEN:API_KEY]
+services:
+  api: {<<: *app}
+"#,
+    );
+    let root = dir.path();
+    fs::write(
+        root.join("basedef/basedef.prod.yml"),
+        "base: prod\nservices: {api: {hosts: [edge]}}\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("basedef/secrets.prod"),
+        "API_KEY=never-print-this\n",
+    )
+    .unwrap();
+    for mode in ["--json", "--jsonl"] {
+        let output = basedef(root)
+            .args(["manifest", "-d", "prod", mode])
+            .output()
+            .unwrap();
+        assert!(!String::from_utf8_lossy(&output.stdout).contains("never-print-this"));
+        let result = report(output, mode == "--jsonl", 0);
+        let event = &result["results"][0];
+        assert_eq!(event["event"], "manifest");
+        let manifest = &event["manifest"];
+        assert_eq!(manifest["base"], "prod");
+        assert!(manifest.get("x-app").is_none());
+        let api = &manifest["services"]["api"];
+        assert_eq!(api["hosts"], json!(["edge"]));
+        assert_eq!(
+            api["env"]["clear"]["BANNER"],
+            "first \"line\"\\path\nsecond line"
+        );
+        assert_eq!(api["env"]["secret"]["TOKEN"], "dotenv://API_KEY");
+    }
+}
+
+#[test]
+fn each_wire_gets_a_callsign_event_but_plain_output_stays_plain() {
+    let dir = project(
+        r#"
+base: lab
+hosts: {edge: {}}
+wires: {asia: {}}
+services:
+  api: {hosts: [edge], artifact: app, callsign: web, port: 8080, wires: [default, asia]}
+"#,
+    );
+    let expected = json!([
+        {"event": "callsign", "service": "api", "address": "web.wire:8080"},
+        {"event": "callsign", "service": "api", "address": "web.asia.wire:8080"}
+    ]);
+    for args in [
+        ["--json", "callsign", "api"],
+        ["callsign", "api", "--jsonl"],
+    ] {
+        assert_eq!(machine(dir.path(), &args, 0)["results"], expected);
+    }
+    let plain = basedef(dir.path())
+        .args(["callsign", "api", "--non-interactive"])
+        .output()
+        .unwrap();
+    assert!(plain.status.success() && plain.stderr.is_empty());
+    assert!(
+        String::from_utf8(plain.stdout)
+            .unwrap()
+            .lines()
+            .eq(["web.wire:8080", "web.asia.wire:8080"])
+    );
+}
+
+#[test]
+fn automation_never_approves_removal() {
+    let dir =
+        project("base: lab\nhosts: {edge: {}}\nservices: {api: {hosts: [edge], artifact: app}}\n");
+    let plain = basedef(dir.path())
+        .args(["--non-interactive", "service", "remove", "api"])
+        .output()
+        .unwrap();
+    assert!(!plain.status.success());
+    assert!(String::from_utf8_lossy(&plain.stderr).contains("--yes"));
+    for mode in ["--json", "--jsonl"] {
+        let result = machine(
+            dir.path(),
+            &["service", "remove", "api", mode],
+            plain.status.code().unwrap(),
+        );
+        assert!(result["error"].as_str().unwrap().contains("--yes"));
+    }
+}
+
+#[tokio::test]
+async fn pairing_with_eof_fails_without_a_prompt_or_a_host_request() {
+    let dir = project("base: lab\nhosts: {edge: {}}\nsecrets: {provider: deadbolt}\n");
+    for mode in ["--non-interactive", "--json", "--jsonl"] {
+        let mut cmd = tokio::process::Command::from(basedef(dir.path()));
+        cmd.args(["secrets", "pair-host", mode]).kill_on_drop(true);
+        let output = tokio::time::timeout(Duration::from_secs(10), cmd.output())
+            .await
+            .expect("pairing waited for input after EOF")
+            .unwrap();
+        if mode == "--non-interactive" {
+            assert_eq!(output.status.code(), Some(1));
+            assert!(output.stdout.is_empty());
+            let error = String::from_utf8(output.stderr).unwrap();
+            assert_eq!(error.lines().count(), 1, "unexpected prompt: {error}");
+            assert!(error.contains("code"), "{error}");
+        } else {
+            let result = report(output, mode == "--jsonl", 1);
+            assert!(result["error"].as_str().unwrap().contains("code"));
+        }
+    }
+}
+
+#[test]
+fn dry_run_distinguishes_release_targets_from_apply_hosts_without_secrets_or_logs() {
+    let dir = project(
+        r#"
+base: lab
+hosts: {db: {}, edge: {}, worker: {}}
+services:
+  api: {hosts: [edge], artifact: app, env: {secret: [MISSING]}}
+  jobs: {hosts: [worker], artifact: jobs}
+output: {file: {path: logs}}
+"#,
+    );
+    let result = machine(
+        dir.path(),
+        &[
+            "--json",
+            "deploy",
+            "--dry-run",
+            "-P",
+            "--version",
+            "v42",
+            "--host",
+            "db,edge",
+        ],
+        0,
+    );
+    assert_eq!(
+        result["results"],
+        json!([{
+            "event": "plan", "base": "lab", "service": "api", "artifact": "app:v42", "version": "v42",
+            "hosts": ["edge"], "apply_hosts": ["db", "edge"], "build": false, "pull": true
+        }])
+    );
+    assert!(!dir.path().join("logs").exists());
+}

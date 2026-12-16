@@ -46,7 +46,7 @@ Run these as the administrator, not in CI. Resolve a lock with its owner. `secre
 
 ## Publish and deploy with GitHub Actions
 
-Save as `.github/workflows/ship-api.yml` on the default branch. Set the repository variable `BASEDEF_V080_SHA256` to the independently reviewed 64-digit checksum of the compressed Linux x86-64 asset from that Release. An unset or incorrect checksum fails installation. Dispatch from `main`. The [checkout revision](https://github.com/actions/checkout/releases/tag/v7.0.1) and compressed [v0.8.0 Linux x86-64 binary](https://github.com/kush-js/basedef/releases/tag/v0.8.0) are pinned. The YAML aliases repeat those steps on a **fresh** runner, not the previous runner's Docker login.
+Save as `.github/workflows/ship-api.yml` on the default branch. Set the repository variable `BASEDEF_V090_SHA256` to the independently reviewed 64-digit checksum of the compressed Linux x86-64 asset from that Release. An unset or incorrect checksum fails installation. Dispatch from `main`. The [checkout revision](https://github.com/actions/checkout/releases/tag/v7.0.1) and compressed [v0.9.0 Linux x86-64 binary](https://github.com/kush-js/basedef/releases/tag/v0.9.0) are pinned. The YAML aliases repeat those steps on a **fresh** runner, not the previous runner's Docker login.
 
 ```yaml
 name: Ship API
@@ -57,8 +57,8 @@ concurrency:
   group: inference-demo-api
   cancel-in-progress: false
 env:
-  CLI_URL: https://github.com/kush-js/basedef/releases/download/v0.8.0/basedef-x86_64-unknown-linux-musl.gz
-  CLI_SHA256: ${{ vars.BASEDEF_V080_SHA256 }}
+  CLI_URL: https://github.com/kush-js/basedef/releases/download/v0.9.0/basedef-x86_64-unknown-linux-musl.gz
+  CLI_SHA256: ${{ vars.BASEDEF_V090_SHA256 }}
 jobs:
   publish:
     if: github.ref == 'refs/heads/main'
@@ -80,7 +80,7 @@ jobs:
           gzip -dc basedef.gz > bd-bin/basedef
           chmod 700 bd-bin/basedef
           echo "$RUNNER_TEMP/bd-bin" >> "$GITHUB_PATH"
-      - run: basedef manifest check
+      - run: basedef --json manifest check
       - name: Push the commit image
         shell: bash
         env:
@@ -108,7 +108,7 @@ jobs:
       - name: Deploy the approved commit
         env:
           BASEDEF_GITHUB_AUDIENCE: basedef:inference-demo
-        run: basedef deploy api -P --version "$GITHUB_SHA"
+        run: basedef --jsonl deploy api -P --version "$GITHUB_SHA"
 ```
 
 `build push` uses Buildx and local Docker authentication; it never pulls on a Host. `-P` skips both build and push **but still runs Deploy hooks**. Every step in the Deploy job can potentially request a GitHub identity token. Don't run untrusted code there or print the environment. Review the build's registry digest before approving. If Deploy fails, inspect the live Release before rerunning only the failed job; don't overwrite an existing tag.
@@ -138,6 +138,16 @@ unset token
 ```
 
 Destroy the job's secret mount on exit. Token creation is local; success doesn't prove authority. Each Host requires a live issuer admin grant covering the token's scope, the same Base, and `issued ≤ now < expires`. Tokens are reusable until expiry. Mint just before dispatch, not before a long build or approval queue.
+
+## Preview the exact job
+
+On a CLI that lists the [automation flags](commands.md#automation-and-internal-entry-points), run a local plan with the job's selectors and explicit image tag:
+
+```sh
+basedef --json --host edge deploy api -P --version "$APPROVED_SHA" --skip-apply --dry-run
+```
+
+Require `ok: true`, the expected Base, repository, version and target list, and `apply_hosts: []` for a code-only job. A plan doesn't prove access. Run the authorized command separately with `--jsonl` instead of `--json` and without `--dry-run` for live progress. Preserve the process exit code and keep stderr separate. Never retry a failed rollout just because stdout was interrupted.
 
 ## Verify from a separate reader
 
