@@ -6,7 +6,7 @@ use crate::{
     manifest::{Manifest, Service},
     output, secrets,
 };
-use anyhow::{Context as _, Result, bail, ensure};
+use anyhow::{Context as _, Result, ensure};
 #[cfg(target_os = "linux")]
 use base64::{Engine, engine::general_purpose::URL_SAFE};
 #[cfg(target_os = "linux")]
@@ -237,7 +237,7 @@ pub async fn pull(
     }
     match ctx.docker.image_id(&image).await? {
         Some(id) => Ok(id),
-        None => bail!("{image} is not available on {}", ctx.host),
+        None => anyhow::bail!("{image} is not available on {}", ctx.host),
     }
 }
 
