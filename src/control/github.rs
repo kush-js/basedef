@@ -1,18 +1,22 @@
-use std::{
-    env,
-    time::{Duration, Instant},
-};
+#[cfg(any(target_os = "linux", test))]
+use std::time::Instant;
+use std::{env, time::Duration};
 
 use anyhow::{Context as _, Result, anyhow, ensure};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use reqwest::{Client, RequestBuilder, Url, redirect};
+#[cfg(any(target_os = "linux", test))]
 use ring::signature::{RSA_PKCS1_2048_8192_SHA256, RsaPublicKeyComponents};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
+#[cfg(any(target_os = "linux", test))]
 use tokio::sync::Mutex;
 
+#[cfg(any(target_os = "linux", test))]
 use super::auth::{covers, now};
 
+#[cfg(any(target_os = "linux", test))]
 const ISSUER: &str = "https://token.actions.githubusercontent.com";
+#[cfg(any(target_os = "linux", test))]
 const JWKS: &str = "https://token.actions.githubusercontent.com/.well-known/jwks";
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -115,6 +119,7 @@ pub(super) async fn request(name: &str, channel: &[u8; 32]) -> Result<String> {
     Ok(response.value)
 }
 
+#[cfg(any(target_os = "linux", test))]
 #[derive(Deserialize)]
 struct Header {
     alg: String,
@@ -125,11 +130,13 @@ struct Header {
     b64: Option<bool>,
 }
 
+#[cfg(any(target_os = "linux", test))]
 #[derive(Deserialize)]
 struct Keys {
     keys: Vec<Key>,
 }
 
+#[cfg(any(target_os = "linux", test))]
 #[derive(Deserialize)]
 struct Key {
     kid: String,
@@ -141,6 +148,7 @@ struct Key {
     e: String,
 }
 
+#[cfg(any(target_os = "linux", test))]
 #[derive(Deserialize)]
 struct Claims {
     iss: String,
@@ -155,6 +163,7 @@ struct Claims {
     run_id: String,
 }
 
+#[cfg(any(target_os = "linux", test))]
 impl Claims {
     fn allows(
         &self,
@@ -183,9 +192,11 @@ impl Claims {
 
 // Single-flight, short cache including misses: untrusted kids cannot force
 // unbounded requests to GitHub. Signing keys are never taken from the JWT.
+#[cfg(any(target_os = "linux", test))]
 #[derive(Default)]
 pub(super) struct Verifier(Mutex<Option<(Instant, Vec<Key>)>>);
 
+#[cfg(any(target_os = "linux", test))]
 impl Verifier {
     async fn verify(&self, kid: &str, message: &[u8], signature: &[u8]) -> Result<()> {
         let mut cache = self.0.lock().await;

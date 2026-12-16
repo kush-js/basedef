@@ -1,4 +1,5 @@
 //! Real application logs, with no Deploy output sink, registry, or published port.
+#![cfg(target_os = "linux")]
 
 use anyhow::{Context, Result, bail, ensure};
 use opentelemetry_proto::tonic::{

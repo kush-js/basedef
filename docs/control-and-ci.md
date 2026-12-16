@@ -26,7 +26,7 @@ Separately, configure public DNS at your provider or opt into [Cloudflare addres
 
 ## Enrollment and operator access
 
-`basedef auth id` creates or reads `$HOME/.basedef/controller.key` and prints its public ID. Keep the directory private and the key owner-only. Installing the CLI grants no access. Creating an agent or re-enrolling with `host bootstrap --replace` enrolls the current operator as admin in addition to the Manifest's policy. Neither `manifest apply` nor a code-only [host upgrade](upgrading.md#upgrade-an-enrolled-host) changes that policy. To add or revoke controllers, change `control.policy` and re-enroll affected Hosts with `host bootstrap --replace` from a trusted operator. Re-pass all required `--env NAME` flags.
+`basedef auth id` creates or reads `$HOME/.basedef/controller.key` (Windows: `%USERPROFILE%\.basedef\controller.key`) and prints its public ID. Keep the directory private and the key owner-only. Installing the CLI grants no access. Creating an agent or re-enrolling with `host bootstrap --replace` enrolls the current operator as admin in addition to the Manifest's policy. Neither `manifest apply` nor a code-only [host upgrade](upgrading.md#upgrade-an-enrolled-host) changes that policy. To add or revoke controllers, change `control.policy` and re-enroll affected Hosts with `host bootstrap --replace` from a trusted operator. Re-pass all required `--env NAME` flags.
 
 ```yaml
 control:
@@ -111,7 +111,7 @@ jobs:
           persist-credentials: false
       - name: Install basedef
         env:
-          BASEDEF_VERSION: v0.7.0
+          BASEDEF_VERSION: v0.8.0
         run: |
           curl -fsSL "https://raw.githubusercontent.com/kush-js/basedef/$BASEDEF_VERSION/install.sh" -o "$RUNNER_TEMP/install.sh"
           sh "$RUNNER_TEMP/install.sh"

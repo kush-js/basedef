@@ -1,10 +1,10 @@
 # basedef documentation
 
-[basedef v0.7.0](https://github.com/kush-js/basedef/releases/tag/v0.7.0) deploys Docker services across Linux hosts and connects them by name on a private Wire. Start with the [private nginx demo](examples.md#run-a-private-web-server) or [upgrade existing Hosts](getting-started.md#change-or-upgrade).
+[basedef v0.8.0](https://github.com/kush-js/basedef/releases/tag/v0.8.0) runs on Linux, macOS and Windows. It deploys Docker services across Linux hosts and connects them by name on a private Wire. Start with the [private nginx demo](examples.md#run-a-private-web-server) or [upgrade existing Hosts](getting-started.md#change-or-upgrade).
 
 New to the terminology? Start with the [CLI quick reference](quick-reference.md). For the exact syntax in your version, use `basedef --version` and `basedef <command> --help`. The [original design](../DESIGN.md) also discusses proposals that aren't commands.
 
-**Upgrading to v0.7.0?** `deploy` now applies the Manifest on selected Hosts before rolling out Services. [Review the change](upgrading.md#from-v06x-to-v070) before running existing scripts. Use `--skip-apply` for an image-only rollout.
+**Coming from v0.6.x?** `deploy` now applies the Manifest on selected Hosts before rolling out Services. [Review the change](upgrading.md#from-v06x-to-v070) before running existing scripts. Use `--skip-apply` for an image-only rollout.
 
 ## Start here
 

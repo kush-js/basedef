@@ -1,12 +1,15 @@
 //! Buildx runs on the developer/CI machine. Hosts pull using their own credentials.
 
+#[cfg(target_os = "linux")]
+use crate::Context;
 use crate::{
-    Context,
     manifest::{Manifest, Service},
     output, secrets,
 };
 use anyhow::{Context as _, Result, bail, ensure};
+#[cfg(target_os = "linux")]
 use base64::{Engine, engine::general_purpose::URL_SAFE};
+#[cfg(target_os = "linux")]
 use serde_json::json;
 use std::{path::Path, process::Stdio};
 use tokio::{io::AsyncWriteExt, process::Command};
@@ -23,9 +26,31 @@ pub async fn run(cmd: &mut Command) -> Result<()> {
 
 pub async fn hook(name: &str, base: &str, service: &str, version: &str) -> Result<()> {
     let path = Path::new(crate::init::HOOKS_DIR).join(name);
+    #[cfg(windows)]
+    let powershell = path.with_extension("ps1");
+    #[cfg(windows)]
+    let path = if powershell.try_exists()? {
+        powershell
+    } else {
+        path
+    };
     if path.try_exists()? {
         output::note(format_args!("{service}: hook {name}"));
-        run(Command::new(&path)
+        #[cfg(windows)]
+        let mut command = if path.extension().is_some_and(|ext| ext == "ps1") {
+            let mut shell = Command::new("powershell.exe");
+            shell
+                .args(["-NoProfile", "-NonInteractive", "-File"])
+                .arg(&path);
+            shell
+        } else {
+            let mut shell = Command::new("sh");
+            shell.arg(&path);
+            shell
+        };
+        #[cfg(not(windows))]
+        let mut command = Command::new(&path);
+        run(command
             .env("BASEDEF_BASE", base)
             .env("BASEDEF_SERVICE", service)
             .env("BASEDEF_RELEASE", version))
@@ -189,6 +214,7 @@ pub async fn build(
     Ok(())
 }
 
+#[cfg(target_os = "linux")]
 pub async fn pull(
     ctx: &Context,
     m: &Manifest,

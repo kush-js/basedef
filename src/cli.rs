@@ -1,7 +1,9 @@
 //! Commands shared by operator workstations, CI runners, and the agent image.
 
+#[cfg(target_os = "linux")]
+use crate::agent;
 use crate::{
-    agent, build, control, host,
+    build, control, host,
     manifest::{Manifest, Service},
     output,
     rpc::{Logs, Request},
@@ -108,10 +110,13 @@ enum Command {
     Prune {
         service: Option<String>,
     },
+    #[cfg(target_os = "linux")]
     #[command(hide = true)]
     Agent,
+    #[cfg(target_os = "linux")]
     #[command(hide = true)]
     InternalRpc,
+    #[cfg(target_os = "linux")]
     #[command(hide = true)]
     InternalUpgrade {
         base: String,
@@ -120,6 +125,7 @@ enum Command {
         wire: String,
         image: String,
     },
+    #[cfg(target_os = "linux")]
     #[command(hide = true)]
     DeadboltJoin,
     #[command(external_subcommand)]
@@ -208,7 +214,7 @@ enum HostCmd {
 }
 #[derive(Args)]
 struct AgentSource {
-    /// Package the local Linux binary instead of pulling the agent from GHCR.
+    /// Use the bundled Linux executable instead of pulling the agent from GHCR.
     #[arg(long)]
     offline: bool,
 }
@@ -558,8 +564,11 @@ fn resolve_alias(cli: Cli) -> Result<(Cli, Manifest)> {
 pub async fn run() -> Result<()> {
     let cli = Cli::parse();
     match cli.cmd {
+        #[cfg(target_os = "linux")]
         Command::Agent => return agent::serve().await,
+        #[cfg(target_os = "linux")]
         Command::InternalRpc => return agent::proxy().await,
+        #[cfg(target_os = "linux")]
         Command::InternalUpgrade {
             base,
             name,
@@ -569,6 +578,7 @@ pub async fn run() -> Result<()> {
         } => {
             return host::upgrade::replace(&base, &name, &endpoint, &wire, &image).await;
         }
+        #[cfg(target_os = "linux")]
         Command::DeadboltJoin => return secrets::deadbolt_join().await,
         Command::Init => {
             crate::init::init(&cli.manifest, STARTER)?;

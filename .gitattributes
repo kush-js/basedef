@@ -1,0 +1,2 @@
+# The Windows CLI streams these scripts to Linux over SSH.
+*.sh text eol=lf

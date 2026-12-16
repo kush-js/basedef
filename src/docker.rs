@@ -16,21 +16,7 @@ async fn checked(req: RequestBuilder) -> Result<Response> {
     Ok(response.error_for_status()?)
 }
 
-pub fn append_file<W: std::io::Write>(
-    builder: &mut tar::Builder<W>,
-    name: &Path,
-    data: &[u8],
-    mode: u32,
-    uid: u64,
-) -> Result<()> {
-    let mut header = tar::Header::new_gnu();
-    header.set_size(data.len() as u64);
-    header.set_mode(mode);
-    header.set_uid(uid);
-    header.set_cksum();
-    builder.append_data(&mut header, name, data)?;
-    Ok(())
-}
+use crate::host::archive::append_file;
 
 fn frame_size(header: &[u8]) -> Result<usize> {
     ensure!(

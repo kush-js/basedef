@@ -27,33 +27,6 @@ const SOCKET: &str = "/run/deadbolt/daemon.sock";
 static LIFECYCLE: Mutex<()> = Mutex::const_new(());
 static PAIRING: Mutex<()> = Mutex::const_new(());
 
-pub(super) fn validate_path(path: &str) -> Result<()> {
-    const EXPECTED: &str =
-        "expected deadbolt://[vault/]item/field, with / and % in names percent-encoded";
-    ensure!(matches!(path.split('/').count(), 2 | 3), EXPECTED);
-    for name in path.split('/') {
-        ensure!(!name.trim().is_empty(), EXPECTED);
-        if !name.contains('%') {
-            continue;
-        }
-        let mut parts = name.split('%');
-        let mut bytes = Vec::with_capacity(name.len());
-        bytes.extend_from_slice(parts.next().unwrap_or_default().as_bytes());
-        for escaped in parts {
-            let (digits, rest) = escaped.split_at_checked(2).context(EXPECTED)?;
-            ensure!(digits.bytes().all(|d| d.is_ascii_hexdigit()), EXPECTED);
-            bytes.push(u8::from_str_radix(digits, 16)?);
-            bytes.extend_from_slice(rest.as_bytes());
-        }
-        let decoded = std::str::from_utf8(&bytes).map_err(|_| anyhow!(EXPECTED))?;
-        ensure!(
-            !decoded.trim().is_empty() && !decoded.chars().any(char::is_control),
-            EXPECTED
-        );
-    }
-    Ok(())
-}
-
 struct Release {
     arch: &'static str,
     sha256: &'static str,

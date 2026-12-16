@@ -28,15 +28,21 @@ Check for a safe maintenance window. Replacing an agent interrupts that Host's D
 
 ## Install a specific CLI release
 
-To reproduce the current guide's Linux CLI version:
+To reproduce the current guide's Linux or macOS CLI version:
 
 ```sh
-curl -fsSL https://basedef.sh/install.sh | BASEDEF_VERSION=v0.7.0 sh
+curl -fsSL https://basedef.sh/install.sh | BASEDEF_VERSION=v0.8.0 sh
 export PATH="$HOME/.local/bin:$PATH"
 basedef --version
 ```
 
-The installer selects the operator's architecture. **Installing the CLI never upgrades a Host.** New enrollments and upgrades ask each target Engine to pull the corresponding Linux AMD64 or ARM64 image, for example `ghcr.io/kush-js/basedef:v0.7.0`. The tag is the CLI version, not your application's version or `latest`. The CLI checks the executable's reported version before granting it access to the Docker socket. Use only trusted releases.
+The installer selects the operator's architecture. **Installing the CLI never upgrades a Host.** New enrollments and upgrades ask each target Engine to pull the corresponding Linux AMD64 or ARM64 image, for example `ghcr.io/kush-js/basedef:v0.8.0`. The tag is the CLI version, not your application's version or `latest`. The CLI checks the executable's reported version before granting it access to the Docker socket. Use only trusted releases.
+
+## From v0.7.x to v0.8.0
+
+Native [Windows and macOS installers](getting-started.md#install-basedef) join the existing Linux installer. Only the CLI changes for this upgrade. Linux remains the Docker Host platform. There are no new Manifest fields and installing the CLI never changes enrolled agents.
+
+A new workstation is a new operator unless it has the existing private controller identity. Keep the public pins with your project. Run `basedef auth id` on the new machine, verify the public ID through a trusted channel, then ask the existing administrator to [authorize the new controller](access-policy.md). Do not regenerate Host keys, copy credentials into Git or treat a public pins file as a credential. On Windows, use an ACL-capable local filesystem for the operator profile.
 
 ## From v0.6.x to v0.7.0
 
@@ -70,17 +76,17 @@ To **change** the enrolled policy, agent environment or Host Tailscale binding, 
 
 ### Without a registry pull
 
-If GHCR is unavailable, basedef reports the failed pull and tries to package its running executable. To bypass GHCR from the outset, choose the relevant command:
+If GHCR is unavailable, basedef reports the failed pull and uses the running Linux executable or an embedded Linux Docker import on macOS and Windows. To bypass GHCR from the outset, choose the relevant command:
 
 ```sh
-# Existing enrolled Host, same architecture as the operator
+# Existing Host, matching Linux operator or either desktop release
 basedef --host edge host upgrade --offline
 
-# New Docker-ready ARM64 Host, different architecture from the operator
+# Linux x86-64 operator targeting an ARM64 Host offline
 BASEDEF_AGENT_BINARY=./basedef-arm64 basedef --host gpu host bootstrap --offline
 ```
 
-The override must be an **uncompressed**, verified static Linux binary matching both the target architecture and the CLI version. It bypasses registry pulls even without `--offline`; unset stale overrides when returning to GHCR. Group Hosts by architecture for offline enrollment. A wrong version or platform fails before a running agent is replaced. `--offline` applies to agent distribution only. Docker installation, workloads and configured integrations may still require network access.
+The override must be an **uncompressed**, verified static Linux binary matching both the target architecture and the CLI version. It bypasses registry pulls even without `--offline`; unset stale overrides when returning to GHCR. Group Hosts by architecture when supplying an override. Official Windows and macOS executables select the correct embedded payload per Engine automatically. A wrong version or platform fails before a running agent is replaced. `--offline` applies to agent distribution only. Docker installation, workloads and configured integrations may still require network access.
 
 ## From v0.4.x to v0.5.0
 

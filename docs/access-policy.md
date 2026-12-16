@@ -12,7 +12,7 @@ How do you let someone inspect `api` for an hour without giving them SSH, access
 
 ## Prepare an expiring reader grant
 
-Have the reader run `basedef auth id` on their own workstation. On first use it creates `$HOME/.basedef/controller.key`; later calls use that same identity across projects. Keep the directory private and the file owner-only. Share only the lowercase public ID and verify it through an independent channel.
+Have the reader run `basedef auth id` on their own workstation. On first use it creates `$HOME/.basedef/controller.key` (`%USERPROFILE%\.basedef\controller.key` on Windows); later calls use that same identity across projects. Keep the directory private and the file owner-only. Share only the lowercase public ID and verify it through an independent channel.
 
 The reader can generate a proposed YAML fragment without copying the key by hand:
 

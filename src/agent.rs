@@ -3,15 +3,16 @@
 pub(crate) mod logs;
 mod recovery;
 
-use crate::{control, deploy, docker::Docker, ingress, manifest::Manifest, rpc, secrets, wire};
+use crate::{
+    control, deploy, docker::Docker, host::Enrollment, ingress, manifest::Manifest, rpc, save,
+    secrets, wire,
+};
 use anyhow::{Context as _, Result, ensure};
-use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::os::unix::fs::PermissionsExt;
 use std::{
     collections::BTreeMap,
     fs,
-    io::Write,
-    os::unix::fs::{OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
     sync::Arc,
     time::Duration,
@@ -25,34 +26,6 @@ use tokio::{
 };
 
 const SOCKET: &str = "/state/control.sock";
-
-pub fn save(path: &Path, bytes: &[u8]) -> Result<()> {
-    let dir = path.parent().context("missing state directory")?;
-    fs::create_dir_all(dir)?;
-    let tmp = dir.join(format!(".write-{:016x}", rand::random::<u64>()));
-    let mut file = fs::OpenOptions::new()
-        .create_new(true)
-        .write(true)
-        .mode(0o600)
-        .open(&tmp)?;
-    let result = (|| {
-        file.write_all(bytes)?;
-        file.sync_all()?;
-        fs::rename(&tmp, path)?;
-        fs::File::open(dir)?.sync_all()
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(tmp);
-    }
-    Ok(result?)
-}
-
-#[derive(Serialize, Deserialize)]
-pub struct Enrollment {
-    pub base: String,
-    pub host: String,
-    pub policy: control::Policy,
-}
 
 #[derive(Clone)]
 pub struct Context {

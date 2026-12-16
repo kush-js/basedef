@@ -17,13 +17,15 @@
 
 basedef deploys Docker services across Linux hosts and connects them by name on a private network. One YAML **Manifest** specifies where each Service runs and which routes to expose. An API on one machine can call `inference.wire:8000` on another without hardcoding IP addresses or publishing the inference port.
 
-The same Rust binary runs as the operator CLI and as an agent **inside Docker** on each Host. No Compose, Swarm, Kubernetes or separate management server.
+**One executable per platform.** Run the CLI natively on Linux, macOS or Windows. The same Rust program runs **inside Docker** on each Linux Host. No Compose, Swarm, Kubernetes or separate management server.
 
 ## Quickstart
 
 ### 1. Install the CLI
 
-On Linux **x86-64 or ARM64**:
+Choose your workstation. Both **x86-64 and ARM64** are supported on all three systems.
+
+**Linux or macOS**
 
 ```sh
 curl -fsSL https://basedef.sh/install.sh | sh
@@ -31,9 +33,17 @@ export PATH="$HOME/.local/bin:$PATH"
 basedef --version
 ```
 
-The [installer](install.sh) fetches the latest stable [GitHub Release](https://github.com/kush-js/basedef/releases/latest), verifies the archive's SHA-256 and checks the binary's version. It needs no sudo and starts no daemon. [Pin a version](docs/getting-started.md#install-basedef) or [build from source](docs/getting-started.md#build-the-cli).
+**Windows PowerShell**
 
-The same release publishes a [multi-architecture agent](https://github.com/kush-js/basedef/pkgs/container/basedef) for Linux AMD64 and ARM64. Bootstrap pulls the tag matching your CLI, not `latest`. For a registry-free installation, use `basedef host bootstrap --offline` with the matching binary. To update an enrolled Host without changing its policy or environment, [upgrade one Host at a time](docs/upgrading.md#upgrade-an-enrolled-host) with `basedef --host edge host upgrade`.
+```powershell
+irm https://basedef.sh/install.ps1 | iex
+$env:Path = "$env:LOCALAPPDATA\basedef\bin;$env:Path"
+basedef --version
+```
+
+The [shell](install.sh) and [PowerShell](install.ps1) installers fetch the latest stable [GitHub Release](https://github.com/kush-js/basedef/releases/latest), verify the archive's SHA-256 and check the binary's version. Neither needs administrator privileges nor starts a daemon. [Pin a version](docs/getting-started.md#install-basedef) or [build from source](docs/getting-started.md#build-the-cli).
+
+The same release publishes a [multi-architecture agent](https://github.com/kush-js/basedef/pkgs/container/basedef) for Linux AMD64 and ARM64. Bootstrap pulls the tag matching your CLI, not `latest`. For a registry-free agent install, use `basedef host bootstrap --offline`. The macOS and Windows executables include both Linux architectures. No separate agent download, WSL or Linux CLI installation is required. To update an enrolled Host without changing its policy or environment, [upgrade one Host at a time](docs/upgrading.md#upgrade-an-enrolled-host) with `basedef --host edge host upgrade`.
 
 **Upgrading to v0.7.0?** `deploy` now applies the Manifest before rollout. For code-only automation, [review the upgrade notes](docs/upgrading.md#from-v06x-to-v070) and use `--skip-apply`.
 
@@ -41,7 +51,7 @@ The same release publishes a [multi-architecture agent](https://github.com/kush-
 
 ### 2. Run a private web server
 
-Use an empty directory and a disposable Linux Docker Engine with API 1.44 or newer. No Dockerfile, registry account or domain is needed.
+Use an empty directory and a disposable Linux Docker Engine with API 1.44 or newer. For a local demo on Windows or macOS, use Docker Desktop in Linux container mode. No Dockerfile, registry account or domain is needed.
 
 > **Check `docker context show` first.** `address: local` selects your Docker CLI's current Engine. The agent mounts its Docker socket, which grants administrative access. This demo creates persistent resources but publishes no ports.
 

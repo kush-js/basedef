@@ -5,34 +5,43 @@
 mod auth;
 mod github;
 
+use std::time::Duration;
+#[cfg(target_os = "linux")]
 use std::{
     sync::Arc,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{SystemTime, UNIX_EPOCH},
 };
 
 use anyhow::{Context as _, Result, anyhow, bail, ensure};
+#[cfg(target_os = "linux")]
+use iroh::endpoint::Incoming;
+#[cfg(any(target_os = "linux", test))]
+use iroh::endpoint::{QuicTransportConfig, SendStream};
 use iroh::{
     Endpoint, PublicKey,
     address_lookup::{DnsAddressLookup, PkarrResolver},
-    endpoint::{Connection, Incoming, QuicTransportConfig, SendStream, presets},
+    endpoint::{Connection, presets},
 };
+#[cfg(target_os = "linux")]
+use tokio::sync::{Semaphore, mpsc};
 use tokio::{
     io::{AsyncRead, AsyncReadExt},
-    sync::{Semaphore, mpsc},
     time::timeout,
 };
 
-use crate::{
-    Context,
-    rpc::{self, Request},
-};
+use crate::rpc::Request;
+#[cfg(target_os = "linux")]
+use crate::{Context, rpc};
 use auth::Proof;
-pub use auth::{Policy, admin_policy, agent_id, controller_id, token};
+#[cfg(target_os = "linux")]
+pub use auth::agent_id;
+pub use auth::{Policy, admin_policy, controller_id, token};
 
 const ALPN: &[u8] = b"basedef/control/1";
 const MAX_REQUEST: usize = 2 * 1024 * 1024;
 const MAX_LINE: usize = 8 * 1024 * 1024;
 const HANDSHAKE: Duration = Duration::from_secs(30);
+#[cfg(any(target_os = "linux", test))]
 const WRITE_TIMEOUT: Duration = Duration::from_secs(60);
 
 fn channel(connection: &Connection) -> Result<[u8; 32]> {
@@ -43,6 +52,7 @@ fn channel(connection: &Connection) -> Result<[u8; 32]> {
     Ok(binding)
 }
 
+#[cfg(any(target_os = "linux", test))]
 fn transport() -> QuicTransportConfig {
     QuicTransportConfig::builder()
         .max_concurrent_bidi_streams(1u32.into())
@@ -53,6 +63,7 @@ fn transport() -> QuicTransportConfig {
         .build()
 }
 
+#[cfg(target_os = "linux")]
 pub async fn bind(ctx: &Context) -> Result<Endpoint> {
     ctx.policy.validate()?;
     Ok(Endpoint::builder(presets::N0)
@@ -64,6 +75,7 @@ pub async fn bind(ctx: &Context) -> Result<Endpoint> {
         .await?)
 }
 
+#[cfg(target_os = "linux")]
 pub async fn serve(ctx: Context, endpoint: &Endpoint) -> Result<()> {
     let state = Arc::new((ctx, github::Verifier::default()));
     let slots = Arc::new(Semaphore::new(32));
@@ -84,6 +96,7 @@ pub async fn serve(ctx: Context, endpoint: &Endpoint) -> Result<()> {
     bail!("control endpoint closed")
 }
 
+#[cfg(target_os = "linux")]
 async fn handle(incoming: Incoming, ctx: &Context, verifier: &github::Verifier) -> Result<()> {
     // Complete the handshake before accepting data; never execute in 0-RTT.
     let (connection, mut send, mut recv) = timeout(HANDSHAKE, async {
@@ -137,6 +150,7 @@ const OUTPUT: u8 = 1;
 const ERROR: u8 = 2;
 const DONE: u8 = 3;
 
+#[cfg(any(target_os = "linux", test))]
 async fn send_text(send: &mut SendStream, kind: u8, text: String) -> Result<()> {
     ensure!(text.len() <= MAX_LINE, "control output line too large");
     let mut header = [kind, 0, 0, 0, 0];
@@ -151,6 +165,7 @@ async fn send_text(send: &mut SendStream, kind: u8, text: String) -> Result<()> 
     .await?
 }
 
+#[cfg(target_os = "linux")]
 async fn pump(send: &mut SendStream, lines: &mut mpsc::Receiver<String>) -> Result<()> {
     while let Some(line) = lines.recv().await {
         send_text(send, OUTPUT, line).await?;
@@ -158,6 +173,7 @@ async fn pump(send: &mut SendStream, lines: &mut mpsc::Receiver<String>) -> Resu
     Ok(())
 }
 
+#[cfg(target_os = "linux")]
 async fn execute(
     ctx: &Context,
     req: Request,
@@ -310,6 +326,7 @@ mod tests {
             Ok(self.client.connect(address, ALPN).await?)
         }
 
+        #[cfg(target_os = "linux")]
         pub(super) async fn request(
             &self,
             ctx: &Context,
@@ -356,6 +373,7 @@ mod tests {
         move |binding| Proof::Controller(key.public(), key.sign(binding))
     }
 
+    #[cfg(target_os = "linux")]
     pub(super) fn assert_denied(reply: Result<Vec<String>>) {
         assert_eq!(
             reply.unwrap_err().to_string(),
@@ -363,6 +381,7 @@ mod tests {
         );
     }
 
+    #[cfg(target_os = "linux")]
     #[tokio::test]
     async fn scoped_reader_only_sees_its_service() -> Result<()> {
         let tmp = tempfile::tempdir()?;
@@ -408,6 +427,7 @@ mod tests {
         Ok(())
     }
 
+    #[cfg(target_os = "linux")]
     #[tokio::test]
     async fn lock_mutations_require_a_fresh_admin_proof() -> Result<()> {
         let tmp = tempfile::tempdir()?;

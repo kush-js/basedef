@@ -1,6 +1,10 @@
 //! Desired state, destination overlays, and validation before any Host changes.
 
-use crate::{control, ingress, secrets, tls::dns::address, wire};
+pub(crate) mod address;
+pub(crate) mod ingress;
+pub(crate) mod tls;
+
+use crate::{control, secrets, wire};
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use serde_yaml_ng::Value;

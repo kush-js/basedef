@@ -1,8 +1,5 @@
 use std::{
     env,
-    fs::{DirBuilder, File},
-    io::{ErrorKind, Read},
-    os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
     path::Path,
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -13,7 +10,9 @@ use iroh::{PublicKey, SecretKey, Signature};
 use serde::{Deserialize, Serialize};
 
 use super::github::{self, GitHub};
+#[cfg(target_os = "linux")]
 use crate::Context;
+use crate::state::private_key;
 
 const MAX_TTL: u64 = 3600;
 const TOKEN_ENV: &str = "BASEDEF_DEPLOY_TOKEN";
@@ -47,6 +46,7 @@ pub fn admin_policy(id: &str) -> Policy {
     }
 }
 
+#[cfg(any(target_os = "linux", test))]
 pub(super) fn covers(grant: Option<&str>, requested: Option<&str>) -> bool {
     grant.is_none() || grant == requested
 }
@@ -81,6 +81,7 @@ impl Policy {
         Ok(())
     }
 
+    #[cfg(any(target_os = "linux", test))]
     fn grant(&self, id: &str, action: &str, service: Option<&str>, now: u64) -> Option<&Grant> {
         self.controllers
             .iter()
@@ -94,55 +95,13 @@ impl Policy {
     }
 }
 
-fn private_key(dir: &Path, filename: &str) -> Result<SecretKey> {
-    DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
-    // Parallel bootstrap or CLI processes must all see the same first identity.
-    let directory = File::options()
-        .read(true)
-        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
-        .open(dir)?;
-    ensure!(
-        directory.metadata()?.mode() & 0o022 == 0,
-        "insecure key directory {}",
-        dir.display()
-    );
-    directory.lock()?;
-    let path = dir.join(filename);
-    let mut file = match File::options()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(&path)
-    {
-        Ok(file) => file,
-        Err(e) if e.kind() == ErrorKind::NotFound => {
-            let key = SecretKey::generate();
-            crate::save(&path, &key.to_bytes())?;
-            return Ok(key);
-        }
-        Err(e) => return Err(e.into()),
-    };
-    let meta = file.metadata()?;
-    ensure!(
-        meta.is_file() && meta.len() == 32,
-        "invalid control key {}",
-        path.display()
-    );
-    ensure!(
-        meta.mode() & 0o077 == 0,
-        "{} must be owner-only (chmod 600)",
-        path.display()
-    );
-    let mut bytes = [0; 32];
-    file.read_exact(&mut bytes)?;
-    Ok(SecretKey::from_bytes(&bytes))
-}
-
 fn controller_key() -> Result<SecretKey> {
-    let home = env::var_os("HOME")
+    let variable = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    let home = env::var_os(variable)
         .filter(|s| !s.is_empty())
-        .context("HOME is required for the controller key")?;
+        .with_context(|| format!("{variable} is required for the controller key"))?;
     let home = Path::new(&home);
-    ensure!(home.is_absolute(), "HOME must be an absolute path");
+    ensure!(home.is_absolute(), "{variable} must be an absolute path");
     private_key(&home.join(".basedef"), "controller.key")
 }
 
@@ -150,10 +109,12 @@ pub fn controller_id() -> Result<String> {
     Ok(controller_key()?.public().to_string())
 }
 
+#[cfg(target_os = "linux")]
 pub(super) fn agent_key(ctx: &Context) -> Result<SecretKey> {
     private_key(&ctx.root, "control.key")
 }
 
+#[cfg(target_os = "linux")]
 pub fn agent_id(ctx: &Context) -> Result<String> {
     Ok(agent_key(ctx)?.public().to_string())
 }
@@ -280,6 +241,7 @@ impl Proof {
         }
     }
 
+    #[cfg(any(target_os = "linux", test))]
     pub(super) async fn authorize(
         self,
         policy: &Policy,
@@ -311,6 +273,7 @@ impl Proof {
     }
 }
 
+#[cfg(any(target_os = "linux", test))]
 impl Certificate {
     fn verify(
         &self,
@@ -430,6 +393,7 @@ mod tests {
         Ok(())
     }
 
+    #[cfg(target_os = "linux")]
     #[tokio::test]
     async fn deploy_token_only_reaches_remote_releases_for_its_service() -> Result<()> {
         use crate::{

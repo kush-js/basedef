@@ -8,7 +8,7 @@ How can you stop an unapproved API Release before the first Host pulls it? Put t
 
 The CLI looks in `basedef/hooks/` under the directory where you run basedef. It doesn't switch directories for `-c` or `-d`. The scripts run on the workstation or CI runner, not in the agent, remote builder or Service container.
 
-`basedef init` creates executable `pre-build.sample`, `pre-deploy.sample` and `post-deploy.sample` files in a new project. Samples are inactive. To try a notification, review the sample, then, if there is no existing `post-deploy`, run:
+On Linux and macOS, `basedef init` creates executable `pre-build.sample`, `pre-deploy.sample` and `post-deploy.sample` files in a new project. Samples are inactive. To try a notification, review the sample, then, if there is no existing `post-deploy`, run:
 
 ```sh
 cp -i basedef/hooks/post-deploy.sample basedef/hooks/post-deploy
@@ -18,6 +18,16 @@ chmod +x basedef/hooks/post-deploy
 The sample prints the Base, workload and Release. For an existing project without samples, create `basedef/hooks` and save the scripts below under their exact names. Don't rerun `init` over an existing Manifest.
 
 A missing hook is skipped. An existing hook that can't run **fails** the command. Use a shebang, Unix line endings and an interpreter available on the runner. Preserve the executable bit in version control. Disable a hook by moving it to an unused name such as `pre-deploy.disabled`, not by clearing its execute permission.
+
+### Windows PowerShell
+
+`basedef init` writes `pre-build.ps1.sample`, `pre-deploy.ps1.sample` and `post-deploy.ps1.sample`. Review a sample, remove the `.sample` suffix and make sure local policy permits executing the script. For example:
+
+```powershell
+Rename-Item basedef/hooks/post-deploy.ps1.sample post-deploy.ps1
+```
+
+Windows uses `powershell.exe -NoProfile -NonInteractive -File` for an active `.ps1` hook. In PowerShell, read `$env:BASEDEF_BASE`, `$env:BASEDEF_SERVICE` and `$env:BASEDEF_RELEASE`. Exit nonzero to stop the command. Without a `.ps1` hook, an existing extensionless hook runs via `sh` on PATH, so a shared repository can retain its shell scripts. Missing interpreters and failed scripts stop the operation rather than silently skipping the hook. On Unix, only extensionless hooks are active.
 
 ## What a hook receives
 

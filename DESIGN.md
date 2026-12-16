@@ -9,11 +9,13 @@
 The command examples here describe the Rust implementation. The Kamal parity
 table further down is a design comparison, not a list of shipped commands.
 
-Build with `cargo build --release` on Linux. For a static distribution use
+The native CLI runs on Linux, macOS and Windows. Build with `cargo build --release`. For a static distribution use
 `cargo build --release --target x86_64-unknown-linux-musl` with the Rust musl
 target and matching C toolchain installed. Install the resulting `basedef`
 binary on the operator machine, not on every Host. Bootstrap pulls the matching
-GHCR image for the Engine platform. Offline, use `--offline` or set
+GHCR image for the Engine platform. Official Windows and macOS executables embed
+both Linux payloads for `--offline`, without installing a second executable.
+For Linux cross-architecture offline deployment, set
 `BASEDEF_AGENT_BINARY` to the matching static Linux build for the target architecture.
 A native Linux development build can package its own loader and shared libraries.
 
@@ -471,7 +473,7 @@ The diagram shows the planes: control (CLI/CI to Host agents), build/registry
 
 ## Binary, Base, Host, and Site model
 
-- One **static musl Rust binary** with two modes:
+- One **native Rust executable per platform**. Static Linux builds support two modes:
   - `basedef` — operator CLI on the workstation/CI: reads the Manifest,
     connects to Host agents over the configured control transport (iroh RPC
     or SSH), drives the Docker Engine API on Linux Hosts using plain Docker

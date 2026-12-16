@@ -50,6 +50,7 @@ impl Entry<'_> {
         }
     }
 
+    #[cfg(any(target_os = "linux", test))]
     pub fn key(&self) -> String {
         format!("{}:{}", self.address(None), self.port)
     }

@@ -163,7 +163,7 @@ Services overlap old and new replicas during rollout. Accessories are stop-first
 | `basedef ingress logs [--tunnel]` | Active proxy logs, or connector logs with `--tunnel`. |
 | `basedef audit` | Print the selected Hosts' local audit journals. |
 
-**Agent image:** `host setup`, `host bootstrap`, `host upgrade` and `setup` use `ghcr.io/kush-js/basedef:v<CLI version>`, never `latest`. A failed pull falls back to packaging the running Linux binary. `--offline` skips the pull; `BASEDEF_AGENT_BINARY` selects a specific matching static binary and also bypasses GHCR. These options only change how the agent is obtained. They do not prevent OS package installs, application pulls or other network access. `--local-image` refers to workload images instead.
+**Agent image:** `host setup`, `host bootstrap`, `host upgrade` and `setup` use `ghcr.io/kush-js/basedef:v<CLI version>`, never `latest`. A failed pull falls back to the running Linux binary or, on macOS and Windows releases, the embedded Linux payload selected by the target Engine architecture. `--offline` skips the pull; `BASEDEF_AGENT_BINARY` selects a specific matching static binary and also bypasses GHCR. These options only change how the agent is obtained. They do not prevent OS package installs, application pulls or other network access. `--local-image` refers to workload images instead.
 
 For an accessory `redis` with `callsign: cache`, `port: 6379`, `hosts: [data]` and `wires: [default, asia]`:
 
@@ -200,7 +200,7 @@ basedef --host data accessory exec redis redis-cli ping
 
 | Command | Effect |
 | --- | --- |
-| `basedef auth id` | Print the local public controller ID; creates a private key on first use. No Manifest required. |
+| `basedef auth id` | Print the local public controller ID; creates a private key on first use under `$HOME/.basedef` or `%USERPROFILE%\.basedef` on Windows. No Manifest required. |
 | `basedef auth token [--service NAME] [--ttl SECONDS]` | Mint a signed Deploy token locally. TTL 1–3600, default 600. Omit the Service only for Base-wide Deploy access. **Stdout is a secret**. |
 | `basedef secrets init <vault>` | Run local `deadbolt init` for an explicitly configured Deadbolt vault. Not needed for dotenv or 1Password. |
 | `basedef secrets pair-host` | Pair a Deadbolt device. Select exactly one Host, for example `--host edge`. Supply the code on stdin. |

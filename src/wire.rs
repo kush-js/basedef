@@ -1,33 +1,46 @@
 //! Each agent serves its own DNS directory and pinned Host-to-Host streams.
+#[cfg(target_os = "linux")]
 mod access;
+#[cfg(target_os = "linux")]
 mod bridge;
 mod catalog;
+#[cfg(target_os = "linux")]
 mod dns;
+#[cfg(target_os = "linux")]
 mod router;
+#[cfg(target_os = "linux")]
 mod sidecars;
+#[cfg(target_os = "linux")]
 mod tls;
 
 use std::{
     collections::{BTreeMap, BTreeSet},
-    fs,
-    io::ErrorKind,
     net::{Ipv4Addr, SocketAddr},
 };
 
 use anyhow::{Context as _, Result, bail, ensure};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
-use iroh::{EndpointId, SecretKey};
+use iroh::EndpointId;
+#[cfg(target_os = "linux")]
+use iroh::SecretKey;
 use serde::{Deserialize, Serialize};
+#[cfg(target_os = "linux")]
+use std::{fs, io::ErrorKind};
 
-use crate::{Context, manifest::Manifest};
+#[cfg(target_os = "linux")]
+use crate::Context;
+use crate::manifest::Manifest;
 
+#[cfg(target_os = "linux")]
 pub(crate) use bridge::Bridge;
 pub(crate) use catalog::{Network, entries, suffix};
+#[cfg(target_os = "linux")]
 pub use router::Switchboard;
 
 // These are private to an agent's container network namespace. Only the
 // optional WireGuard listener or Tailscale node has any Host-facing sockets.
 pub(crate) const PEER_PORT: u16 = 16421;
+#[cfg(target_os = "linux")]
 const SOCKS_PORT: u16 = 16422;
 
 #[derive(Clone, Default, Deserialize, Serialize)]
@@ -329,6 +342,7 @@ pub fn secret_refs<'a>(m: &'a Manifest, host: &str) -> Vec<&'a str> {
     reference.into_iter().collect()
 }
 
+#[cfg(target_os = "linux")]
 fn wire_key(ctx: &Context) -> Result<SecretKey> {
     let path = ctx.root.join("wire.key");
     let bytes = match fs::read(&path) {
@@ -355,10 +369,12 @@ fn wire_key(ctx: &Context) -> Result<SecretKey> {
     Ok(SecretKey::from_bytes(&raw))
 }
 
+#[cfg(target_os = "linux")]
 pub async fn identity(ctx: &Context) -> Result<String> {
     Ok(wire_key(ctx)?.public().to_string())
 }
 
+#[cfg(target_os = "linux")]
 pub async fn reconcile(ctx: &Context, m: &Manifest) -> Result<()> {
     validate(m)?;
     let mut board = ctx.switchboard.lock().await;
@@ -390,6 +406,7 @@ pub async fn reconcile(ctx: &Context, m: &Manifest) -> Result<()> {
 
 /// The proxy dials local healthy replicas directly; each remote Host gets its
 /// own private TCP socket so independent HTTP checks traverse the actual Wire.
+#[cfg(target_os = "linux")]
 pub async fn backends(ctx: &Context, m: &Manifest, service: &str) -> Result<Vec<String>> {
     let svc = m.workload(service)?;
     if svc.port.is_none() {

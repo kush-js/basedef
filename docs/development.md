@@ -4,7 +4,7 @@
 
 ## Build and run from a checkout
 
-Use a current stable Rust toolchain with Cargo, `rustfmt`, a C compiler and Git on Linux. `Cargo.lock` is committed. See [installation](getting-started.md#build-the-cli) for static builds.
+Use a current stable Rust toolchain with Cargo, `rustfmt`, a native C toolchain and Git on Linux, macOS or Windows. Windows releases use MSVC; macOS builds need the Xcode Command Line Tools. `Cargo.lock` is committed. See [installation](getting-started.md#build-the-cli) for static builds.
 
 ```sh
 cargo build --locked
@@ -15,6 +15,18 @@ cargo build --locked
 ```
 
 For custom test Manifests, work in a separate directory so `basedef/` files, hooks and build paths cannot accidentally point at a real application. Do not use a production Docker Engine as a test fixture.
+
+### Bundle offline bootstrap on desktop
+
+There is one Cargo binary target. The Linux executable also runs as the Host agent. Ordinary desktop source builds support registry-based enrollment. The official macOS and Windows releases additionally embed both Linux Docker imports so the same single executable works offline. Neither a VM helper nor a separate `basedef-agent` executable is installed.
+
+To reproduce that packaging, use the **same revision** to build static Linux musl binaries for x86-64 and ARM64 on native Linux builders. In the directory holding each `basedef` binary, run this with `arch=amd64` or `arch=arm64` as appropriate:
+
+```sh
+tar --owner=0 --group=0 --mode=0755 --mtime=@0 -cf - basedef | gzip -n -9 > "linux-$arch.tar.gz"
+```
+
+Collect the two trusted archives in `bundles/` on the build machine. Set `BASEDEF_BUNDLE_DIR` to its absolute path, then run `cargo build --release --locked --features bundled-agents`. The archives are **build inputs**, not additional operator downloads. The CLI streams the selected payload directly to Docker and verifies its version before granting access to the Docker socket.
 
 ## Build the static docs
 
@@ -27,7 +39,7 @@ npm run build
 npm run preview
 ```
 
-The build generates HTML, diagrams, a Pagefind search index, the installer and downloadable examples in `site/dist/`. No server, Pages Functions or Worker is needed. Use `npm run dev` while writing and the production preview to test search.
+The build generates HTML, diagrams, a Pagefind search index, both installers and downloadable examples in `site/dist/`. No server, Pages Functions or Worker is needed. Use `npm run dev` while writing and the production preview to test search.
 
 To add a guide, use one `#` title and `##` sections for the on-page contents. Link to sibling Markdown files with relative paths, including anchors when needed. The site rewrites those links at build time. The navigation order also determines the previous and next guides. Check both the expanded desktop section and the mobile **Browse guides** menu.
 
@@ -43,9 +55,11 @@ git tag "$tag"
 git push origin "$tag"
 ```
 
-The [release workflow](../.github/workflows/release.yml) runs on `v*` tags. It rejects a tag that doesn't match Cargo, builds static Linux binaries on native x86-64 and ARM64 runners and tests each archive with the installer. Its publish job uses the repository's `GITHUB_TOKEN` with `contents: write` and `packages: write`. No registry password belongs in the repo.
+The [release workflow](../.github/workflows/release.yml) runs on `v*` tags. It rejects tags that don't match Cargo. Native Linux x86-64 and ARM64 runners build the static executables and prepare the two compressed Docker imports. Intel and Apple silicon macOS runners and AMD64 and ARM64 Windows runners then build and test their own single-file CLIs. Each platform tests installation from a private local mirror before publication. Both Windows PowerShell and PowerShell 7 are covered. The publish job uses `GITHUB_TOKEN` with `contents: write` and `packages: write`.
 
-The [agent image](../.github/agent.Dockerfile) contains only `/basedef` from the verified archives. The job publishes `ghcr.io/kush-js/basedef:<tag>`, checks the platform index and compares both image executables byte-for-byte with their release binaries. The main repository also tests upgrading a disposable offline agent to the published image. It then creates the [GitHub Release](https://github.com/kush-js/basedef/releases) with both `.gz` files, their SHA-256 checksums and `VERSION`. Only the latest stable release promotes its verified image index to `latest`. Prereleases such as `-rc.1` get a versioned tag only.
+For a pre-release check, dispatch the workflow with the branch as `--ref` and no `tag` input. This builds and tests native artifacts without publishing a GitHub Release or registry image.
+
+The [agent image](../.github/agent.Dockerfile) contains only `/basedef` from the verified archives. The job publishes `ghcr.io/kush-js/basedef:<tag>`, checks the platform index and compares both image executables byte-for-byte with their release binaries. The main repository also tests upgrading a disposable offline agent to the published image. It then creates the [GitHub Release](https://github.com/kush-js/basedef/releases) with six `.gz` archives, their SHA-256 checksums and `VERSION`. Only the Linux executables are included in the agent image. Only the latest stable release promotes its verified image index to `latest`. Prereleases such as `-rc.1` get a versioned tag only.
 
 On first publication, GitHub makes personal packages private even when the repository is public. An owner must [change the package visibility](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility#configuring-visibility-of-packages-for-your-personal-account) to make anonymous pulls work. This is irreversible. Verify a clean unauthenticated pull separately from the workflow's authenticated checks.
 
@@ -55,7 +69,7 @@ Never commit built executables or publish them to Pages. The installer resolves 
 
 ## Publish the website
 
-Cloudflare Pages serves the static guides, examples and `install.sh` on [basedef.sh](https://basedef.sh). To replace production, run these commands from the repository root with an authenticated Wrangler CLI:
+Cloudflare Pages serves the static guides, examples, `install.sh` and `install.ps1` on [basedef.sh](https://basedef.sh). To replace production, run these commands from the repository root with an authenticated Wrangler CLI:
 
 ```sh
 npm --prefix site ci
@@ -97,7 +111,8 @@ The runner executes the regular tests and the opt-in checks below. Do not run al
 | `tests/cli.rs` | Project scaffolding, remote setup approval, CLI parsing, destinations and aliases, hook failures, secret redaction and denied access. |
 | `cargo test --locked --test output` | CLI output files, failures and OTLP transport with isolated local credentials. |
 | `cargo test --locked --test telemetry -- --ignored` | Application stdout/stderr, Docker log reads and driver options, credential rotation, opt-out, replica replacement and agent restart against a private OTLP receiver. Requires cached `nginx:alpine`. |
-| `tests/installer.sh` | Offline installation using local test archives, checksum and version failures, and preservation of an existing executable. Requires Bash, a C compiler, curl, gzip and sha256sum. |
+| `tests/installer.sh` | Offline installation using local test archives, checksum and version failures, and preservation of an existing executable. Requires Bash, a C compiler, curl, gzip and `sha256sum` or `shasum`. |
+| `tests/installer.ps1 -Binary path\to\basedef.exe` | Windows-only local mirror, hashes, version selection, invalid archive and replacement protections. Run with both Windows PowerShell 5.1 and PowerShell 7. |
 | `cargo test --locked --bin basedef -- --ignored --exact ingress::tests::docker_haproxy ingress::docker_tests::docker_proxy_switch` | Real proxy configuration, SNI, ALPN and forwarding, reload, certificate swap, engine handoff, rollback and private connector-origin behavior. Have both proxy images available. |
 | `cargo test --locked --bin basedef -- --ignored --exact ingress::upstream_tests::docker_haproxy_iroh_upstream_only` | A real HAProxy across two independent local iroh peers, including health failure and re-entry. Requires Linux Docker and `haproxy:3.4-alpine`. |
 | `./tests/acme.sh` | Let's Encrypt's Pebble test CA, not the public service. Exercises the agent challenge responder and Caddy issuance, storage reuse and renewal. |

@@ -1,5 +1,5 @@
 #!/bin/sh
-# basedef installer. POSIX sh, Linux amd64/arm64. No root and no Host changes.
+# basedef installer. POSIX sh, Linux and macOS amd64/arm64. No root and no Host changes.
 #
 #   curl -fsSL https://basedef.sh/install.sh | sh
 #
@@ -40,26 +40,35 @@ while [ "${download_base%/}" != "$download_base" ]; do
 done
 case $download_base in
     https://?*) secure=1 ;;
-    file://?*) secure=0 ;;
+    file:///* | file://localhost/* | file://127.0.0.1/*) secure=0 ;;
     *)
         die "BASEDEF_DOWNLOAD_BASE must be an https:// URL (or file:// for offline tests)"
         ;;
 esac
 
-case $(uname -s) in
-    Linux) ;;
-    *) die "basedef supports Linux only (found '$(uname -s)')" ;;
+os=$(uname -s)
+case $os in
+    Linux) platform=unknown-linux-musl ;;
+    Darwin) platform=apple-darwin ;;
+    *) die "unsupported operating system '$os'; install on Linux or macOS" ;;
 esac
-case $(uname -m) in
-    x86_64 | amd64) triple=x86_64-unknown-linux-musl ;;
-    aarch64 | arm64) triple=aarch64-unknown-linux-musl ;;
-    *) die "unsupported architecture '$(uname -m)'; install on Linux amd64 or arm64" ;;
+machine=$(uname -m)
+case $machine in
+    x86_64 | amd64) arch=x86_64 ;;
+    aarch64 | arm64) arch=aarch64 ;;
+    *) die "unsupported architecture '$machine'; install on amd64 or arm64" ;;
 esac
+triple=$arch-$platform
 
 need curl
 need gzip
-need sha256sum
 need mktemp
+if command -v sha256sum >/dev/null 2>&1; then
+    sha256() { sha256sum; }
+else
+    need shasum
+    sha256() { shasum -a 256; }
+fi
 
 tmpdir=$(mktemp -d "${TMPDIR:-/tmp}/basedef.XXXXXX") || die "cannot create a temporary directory"
 archive=$tmpdir/basedef.gz
@@ -84,7 +93,7 @@ download() {
         curl -q -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 \
             --retry 2 --retry-delay 1 -o "$2" "$1"
     else
-        curl -q -fsSL -o "$2" "$1"
+        curl -q -fsS --proto '=file' -o "$2" "$1"
     fi
 }
 
@@ -119,7 +128,7 @@ esac
 [ "${#checksum}" -eq 64 ] ||
     die "checksum file does not start with a 64-character SHA-256: $asset.sha256"
 
-actual=$(sha256sum <"$archive") || die "cannot hash downloaded archive"
+actual=$(sha256 <"$archive") || die "cannot hash downloaded archive"
 actual=${actual%%[[:space:]]*}
 if [ "$actual" != "$checksum" ]; then
     die "checksum mismatch for $asset; refusing to install"

@@ -22,7 +22,12 @@ const chapters = [
         <div class="intro">
           <h1>Deploy.<br />Network.<br /><span>Run.</span></h1>
           <p>One command deploys Docker services across your servers and connects them on a private network.</p>
-          <div class="installer"><pre><code>curl -fsSL https://basedef.sh/install.sh | sh</code></pre></div>
+          <fieldset class="installer" aria-label="Install basedef">
+            <label><input type="radio" name="platform" value="sh" checked />Linux / macOS</label>
+            <label><input type="radio" name="platform" value="ps" />Windows PowerShell</label>
+            <div class="sh"><pre><code>curl -fsSL https://basedef.sh/install.sh | sh</code></pre></div>
+            <div class="ps"><pre><code>irm https://basedef.sh/install.ps1 | iex</code></pre></div>
+          </fieldset>
           <div class="actions">
             <a class="primary" href="/docs/getting-started/">Get started <Icon name="arrow" size={21} /></a>
             <a class="secondary" href="/docs/examples/">View examples <Icon name="arrow" /></a>
@@ -58,9 +63,17 @@ const chapters = [
   h1 { font-size: clamp(75px, 7.3vw, 96px); line-height: .91; letter-spacing: -.012em; }
   h1 span { color: var(--signal); }
   p { color: var(--sub); max-width: 45ch; margin: 26px 0; font-size: clamp(17px, 1.4vw, 20px); line-height: 1.55; text-wrap: pretty; }
-  .installer { max-width: 480px; }
+  .installer { max-width: 480px; min-width: 0; border: 0; padding: 0; margin: 0; }
+  .installer label { display: inline-flex; align-items: center; min-height: 44px; margin-right: 18px; border-bottom: 2px solid transparent; cursor: pointer; color: var(--sub); font-size: 14px; font-weight: 600; }
+  .installer label:last-of-type { margin-right: 0; }
+  .installer label:hover { color: var(--fg); }
+  .installer label:has(:checked) { color: var(--signal); border-color: currentColor; }
+  .installer input { position: absolute; opacity: 0; }
+  .installer label:has(:focus-visible) { outline: 2px solid var(--signal); outline-offset: 2px; }
+  .installer:has([value="sh"]:checked) .ps, .installer:has([value="ps"]:checked) .sh { display: none; }
   .installer pre, .demo pre { font-size: clamp(12px, 1.03vw, 14px); line-height: 24px; padding-block: 15px; color: var(--fg); }
   .installer code::before, .demo pre code::before { content: '$ '; color: var(--signal); }
+  .ps code::before { content: 'PS> '; }
   .actions, .primary, .secondary, .filename, .chapters a { display: flex; align-items: center; }
   .actions { gap: 27px; margin-top: 25px; flex-wrap: wrap; }
   .actions a, .secondary { gap: 12px; text-decoration: none; font-weight: 600; }

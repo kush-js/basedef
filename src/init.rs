@@ -1,10 +1,12 @@
 //! Project scaffolding runs on the operator and never contacts a Host.
 
+use crate::state;
 use anyhow::{Context as _, Result, bail, ensure};
+#[cfg(unix)]
+use std::os::unix::fs::OpenOptionsExt;
 use std::{
-    fs::{self, OpenOptions},
-    io::{ErrorKind, Write},
-    os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt},
+    fs::File,
+    io::{self, ErrorKind, Write},
     path::Path,
 };
 
@@ -33,7 +35,7 @@ const IGNORED: [&str; 6] = [
 ];
 
 pub(crate) fn init(manifest: &Path, starter: &str) -> Result<()> {
-    if manifest.try_exists()? || manifest.is_symlink() {
+    if state::inspect(manifest)?.is_some() {
         bail!("File exists: {}; refusing to overwrite", manifest.display());
     }
 
@@ -41,68 +43,77 @@ pub(crate) fn init(manifest: &Path, starter: &str) -> Result<()> {
     // first) before writing so symlinks cannot redirect the scaffold.
     let directories = [PROJECT_DIR, HOOKS_DIR];
     let ignores = [".gitignore", ".dockerignore"];
-    let samples = HOOKS.map(|name| format!("{HOOKS_DIR}/{name}.sample"));
+    let extension = if cfg!(windows) { ".ps1" } else { "" };
+    let samples = HOOKS.map(|name| format!("{HOOKS_DIR}/{name}{extension}.sample"));
     for path in directories
         .into_iter()
         .chain(ignores)
         .chain([SECRETS_PATH])
         .chain(samples.iter().map(String::as_str))
     {
-        match fs::symlink_metadata(path) {
-            Ok(meta) => {
-                ensure!(!meta.is_symlink(), "refusing to follow symlink {path}");
-                if directories.contains(&path) {
-                    ensure!(meta.is_dir(), "{path} is not a directory");
-                } else {
-                    ensure!(meta.is_file(), "{path} is not a regular file");
-                }
+        if let Some(meta) = state::inspect(Path::new(path))? {
+            if directories.contains(&path) {
+                ensure!(meta.is_dir(), "{path} is not a directory");
+            } else {
+                ensure!(meta.is_file(), "{path} is not a regular file");
             }
-            Err(err) if err.kind() == ErrorKind::NotFound => {}
-            Err(err) => return Err(err).with_context(|| format!("checking {path}")),
         }
     }
 
-    fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(HOOKS_DIR)?;
+    #[cfg(windows)]
+    let _manifest_dirs = manifest
+        .parent()
+        .filter(|path| !path.as_os_str().is_empty() && *path != Path::new(PROJECT_DIR))
+        .map(state::private_dir)
+        .transpose()?;
+    let _project_dirs = state::private_dir(Path::new(HOOKS_DIR))?;
+    #[cfg(unix)]
     if let Some(parent) = manifest.parent() {
-        fs::create_dir_all(parent)?;
+        std::fs::create_dir_all(parent)?;
     }
     for path in ignores {
         add_exclusions(path).with_context(|| format!("updating {path}"))?;
     }
-    create_sample(SECRETS_PATH, SECRETS, 0o600)?;
+    let secrets = Path::new(SECRETS_PATH);
+    if !secrets.try_exists()? {
+        state::private_file(secrets)
+            .and_then(|mut file| file.write_all(SECRETS.as_bytes()))
+            .with_context(|| format!("creating {SECRETS_PATH}"))?;
+    }
     for (name, path) in HOOKS.into_iter().zip(samples) {
+        if Path::new(&path).try_exists()? {
+            continue;
+        }
+        #[cfg(windows)]
+        let script = format!(
+            "$ErrorActionPreference = 'Stop'\r\n\r\n\
+             # Rename this file to {name}.ps1 (without .sample) to activate it.\r\n\
+             Write-Output \"{name}: $env:BASEDEF_BASE $env:BASEDEF_SERVICE $env:BASEDEF_RELEASE\"\r\n"
+        );
+        #[cfg(unix)]
         let script = format!(
             "#!/bin/sh\nset -eu\n\n# Rename this file to {name} (without .sample) to activate it.\n\
              printf '{name}: %s %s %s\\n' \"$BASEDEF_BASE\" \"$BASEDEF_SERVICE\" \"$BASEDEF_RELEASE\"\n"
         );
-        create_sample(&path, &script, 0o755)?;
+        let mut options = File::options();
+        #[cfg(unix)]
+        options.mode(0o755);
+        options
+            .create_new(true)
+            .write(true)
+            .open(&path)
+            .and_then(|mut file| file.write_all(script.as_bytes()))
+            .with_context(|| format!("creating {path}"))?;
     }
-    fs::File::create_new(manifest)
+    File::create_new(manifest)
         .and_then(|mut file| file.write_all(starter.as_bytes()))
         .with_context(|| format!("creating {}", manifest.display()))
 }
 
-fn create_sample(path: &str, contents: &str, mode: u32) -> Result<()> {
-    if Path::new(path).try_exists()? {
-        return Ok(());
-    }
-    let mut file = OpenOptions::new()
-        .create_new(true)
-        .write(true)
-        .mode(mode)
-        .open(path)
-        .with_context(|| format!("creating {path}"))?;
-    file.set_permissions(fs::Permissions::from_mode(mode))?;
-    file.write_all(contents.as_bytes())?;
-    Ok(())
-}
-
 fn add_exclusions(path: &str) -> Result<()> {
-    let existing = match fs::read_to_string(path) {
-        Ok(text) => text,
+    let path = Path::new(path);
+    let existing = match state::open_regular(path, File::options().read(true)) {
+        Ok((file, _)) => io::read_to_string(file)?,
         Err(err) if err.kind() == ErrorKind::NotFound => String::new(),
         Err(err) => return Err(err.into()),
     };
@@ -113,11 +124,7 @@ fn add_exclusions(path: &str) -> Result<()> {
     if missing.peek().is_none() {
         return Ok(());
     }
-    let mut file = OpenOptions::new()
-        .create(true)
-        .append(true)
-        .custom_flags(libc::O_NOFOLLOW)
-        .open(path)?;
+    let (mut file, _) = state::open_regular(path, File::options().create(true).append(true))?;
     if !existing.is_empty() && !existing.ends_with('\n') {
         writeln!(file)?;
     }

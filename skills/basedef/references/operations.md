@@ -33,6 +33,7 @@ Use an explicit immutable version in split builds. Without one, a prebuilt opera
 
 Check the operator CLI and the running agent separately. With approved access on the target Engine, `docker exec bd-demo-agent /basedef --version` reports the agent version for the `demo` Base. Substitute the verified Base name.
 
+- From v0.7.x to v0.8.0, no Host upgrade is required. On a new workstation verify `basedef auth id` and request scoped access. Windows `init` writes `.ps1.sample` hooks; check `.ps1` overrides and existing extensionless hooks before deploying. Do not disable script execution policy.
 - From v0.6.x to v0.7.0, review automation for automatic Apply. Check `basedef deploy --help` before using `--skip-apply`; older CLIs neither support that flag nor apply on Deploy. No agent replacement is required for this CLI change.
 - Starting with CLI v0.6.0, prefer `basedef --host NAME host upgrade` over re-enrollment for code alone. It needs Docker admin access, a running agent and both pins. It preserves policy and environment and can interrupt private traffic. Verify real connections after each Host. Use `--offline` for local packaging, not `--local-image`. On a failed swap, check restoration before continuing.
 - From v0.4.x to v0.5.0, keep the old Manifest and upgrade all agents before adding `public_ips`, `manage_dns` or `upstream_only`. Neither feature is enabled on upgrade. Removing settings and applying again does not delete provider records.

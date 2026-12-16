@@ -1,6 +1,8 @@
 //! Shared OTLP/HTTP log transport for the operator and the Host agent.
 
-use crate::{Context, manifest::Manifest, secrets};
+#[cfg(target_os = "linux")]
+use crate::Context;
+use crate::{manifest::Manifest, secrets};
 use anyhow::{Context as _, Result, anyhow, ensure};
 use bytes::Bytes;
 use http::{HeaderMap, HeaderName, HeaderValue, header};
@@ -107,6 +109,7 @@ impl Otel {
         Ok(Exporter::new(client, self.url()?, headers))
     }
 
+    #[cfg(target_os = "linux")]
     pub async fn agent(&self, ctx: &Context, m: &Manifest) -> Result<Exporter> {
         let mut headers = HeaderMap::new();
         for (key, reference) in &self.headers {
@@ -183,6 +186,7 @@ impl Exporter {
         }))
     }
 
+    #[cfg(target_os = "linux")]
     pub fn same_target(&self, other: &Self) -> bool {
         self.0.url == other.0.url && self.0.headers == other.0.headers
     }

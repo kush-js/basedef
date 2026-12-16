@@ -1,8 +1,10 @@
 //! Read operator dotenv files without exporting them into the CLI, hooks or build.
 //! Only explicitly referenced names belong in an individual Host's Apply payload.
 
+#[cfg(target_os = "linux")]
+use std::collections::BTreeSet;
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeMap,
     fs,
     io::ErrorKind,
     path::{Path, PathBuf},
@@ -10,6 +12,7 @@ use std::{
 
 use anyhow::{Context as _, Result, anyhow, ensure};
 use serde::{Deserialize, Deserializer, de::Error};
+#[cfg(target_os = "linux")]
 use sha2::{Digest, Sha256};
 
 use super::{MAX_SECRET, refs, valid_name};
@@ -132,6 +135,7 @@ pub(crate) fn prepare(
     Ok(selected)
 }
 
+#[cfg(target_os = "linux")]
 pub(crate) fn verify(m: &Manifest, host: &str) -> Result<()> {
     let names: BTreeSet<_> = keys(m, host).collect();
     for key in &names {
@@ -146,6 +150,7 @@ pub(crate) fn verify(m: &Manifest, host: &str) -> Result<()> {
 
 // A changed Manifest cannot accidentally read the preceding Manifest's keys,
 // even if the agent exits between the two atomic renames.
+#[cfg(target_os = "linux")]
 pub(crate) fn snapshot(root: &Path, manifest: &[u8]) -> PathBuf {
     root.join(format!(
         "dotenv-{}.json",

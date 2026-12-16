@@ -1,15 +1,17 @@
 //! One-time enrollment via Docker on the local machine or an SSH Docker context.
 
+pub(crate) mod archive;
 mod provision;
+#[cfg(target_os = "linux")]
 pub(crate) mod upgrade;
 pub(crate) use provision::setup;
 
 use crate::{
-    agent::{Enrollment, save},
-    control, docker,
+    control,
     manifest::{Host, Manifest, Transport},
     output,
     rpc::Request,
+    save,
     secrets::dotenv,
     wire,
 };
@@ -17,7 +19,7 @@ use anyhow::{Context as _, Result, bail, ensure};
 use ipnet::Ipv4Net;
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeMap,
     fs,
     io::Write,
     net::Ipv4Addr,
@@ -26,6 +28,13 @@ use std::{
     time::Duration,
 };
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+#[derive(Serialize, Deserialize)]
+pub(crate) struct Enrollment {
+    pub base: String,
+    pub host: String,
+    pub policy: control::Policy,
+}
 
 #[derive(Serialize, Deserialize)]
 struct Pins {
@@ -91,53 +100,6 @@ fn execute(host: &Host, args: &[&str], input: Option<&[u8]>) -> Result<String> {
     Ok(String::from_utf8(out.stdout)?.trim().to_owned())
 }
 
-fn package(platform: &str) -> Result<Vec<u8>> {
-    // Pin the running executable even if the installer replaces its pathname
-    // during setup. Use our PID, not /proc/self, so ldd sees the same file.
-    let override_path = std::env::var_os("BASEDEF_AGENT_BINARY");
-    let native = override_path.is_none();
-    let binary = override_path
-        .map(PathBuf::from)
-        .unwrap_or_else(|| format!("/proc/{}/exe", std::process::id()).into());
-    let mut tar = tar::Builder::new(Vec::new());
-    let bytes =
-        fs::read(&binary).with_context(|| format!("read agent binary {}", binary.display()))?;
-    ensure!(
-        bytes.starts_with(b"\x7fELF"),
-        "supply a Linux binary with BASEDEF_AGENT_BINARY"
-    );
-    // Docker import assigns the daemon's architecture even for a foreign ELF.
-    // Check e_machine before importing, even when binfmt emulation is installed.
-    let machine = match platform {
-        "linux/amd64" => 62u16,
-        "linux/arm64" => 183u16,
-        _ => bail!("unsupported agent platform {platform}"),
-    };
-    ensure!(
-        bytes.get(4..6) == Some(&[2, 1])
-            && bytes.get(18..20) == Some(machine.to_le_bytes().as_slice()),
-        "agent binary is not for {platform}; set BASEDEF_AGENT_BINARY to the matching static Linux release"
-    );
-    docker::append_file(&mut tar, Path::new("basedef"), &bytes, 0o755, 0)?;
-    // Release builds are static. Support local development builds when the
-    // operator and agent are the same Linux architecture and dynamic loader.
-    if native
-        && let Ok(output) = Command::new("ldd").arg(&binary).output()
-        && output.status.success()
-    {
-        let mut added = BTreeSet::new();
-        for file in String::from_utf8(output.stdout)?
-            .split_ascii_whitespace()
-            .filter(|p| p.starts_with('/'))
-        {
-            if added.insert(file) {
-                docker::append_file(&mut tar, Path::new(&file[1..]), &fs::read(file)?, 0o755, 0)?;
-            }
-        }
-    }
-    Ok(tar.into_inner()?)
-}
-
 // Resolve a concrete image ID on this Engine. Neither enrollment nor upgrade
 // follows a moving tag between the version check and mounting the Docker socket.
 fn agent_image(host: &Host, base: &str, offline: bool) -> Result<String> {
@@ -168,13 +130,13 @@ fn agent_image(host: &Host, base: &str, offline: bool) -> Result<String> {
         )?
     } else {
         if !packaged {
-            eprintln!("Could not pull {remote}; packaging the local binary for {platform}");
+            eprintln!("Could not pull {remote}; using the bundled Linux executable for {platform}");
         }
         let tag = format!("basedef-agent:{base}");
         execute(
             host,
             &["image", "import", "--platform", &platform, "-", &tag],
-            Some(&package(&platform)?),
+            Some(&archive::package(&platform)?),
         )?
     };
     let reported = execute(
@@ -395,7 +357,7 @@ fn install(
         policy,
     };
     let mut archive = tar::Builder::new(Vec::new());
-    docker::append_file(
+    archive::append_file(
         &mut archive,
         Path::new("host.json"),
         &serde_json::to_vec(&enrollment)?,

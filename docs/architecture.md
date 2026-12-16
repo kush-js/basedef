@@ -71,7 +71,7 @@ Within a Base, `wire.transport` selects iroh, WireGuard or Tailscale. Across Bas
 
 ## From enrollment to a Release
 
-1. **Enroll.** On a fresh supported Linux Host, `host setup` can install Docker Engine and containerd over SSH. With Docker already available, use `host bootstrap`. Enrollment pulls the versioned agent image for that Engine (or imports the packaged Linux binary), starts the agent and records separate public control and Wire identities. There is no basedef OS package or system service on the Host.
+1. **Enroll.** On a fresh supported Linux Host, `host setup` can install Docker Engine and containerd over SSH. With Docker already available, use `host bootstrap`. Enrollment pulls the versioned agent image for that Engine (or imports the bundled Linux payload from the single operator executable), starts the agent and records separate public control and Wire identities. There is no basedef OS package or system service on the Host.
 2. **Apply.** Enroll all peers first, then run `manifest apply` on all affected Hosts. Each agent stores the approved Manifest and its scoped dotenv snapshot, then uses infrastructure credentials as needed. A successful Apply doesn't prove all workload credentials resolve. `secrets check` checks installed references; the agent resolves application values when it creates a Release. See [secret delivery](environment.md). Sites and tags filter actions, not permissions.
 3. **Build and deploy.** In this example `basedef accessory boot redis` starts a prebuilt image on `data`. `basedef deploy api --skip-apply` reuses the configuration from step 2 and uses Buildx to push the API image, then requests a Release on `edge`. The agent uses the Docker Unix socket to pull the image and start replicas with the **already approved** configuration. Without `--skip-apply`, an operator `deploy` performs step 2 automatically first. The Deploy RPC itself still carries no replacement configuration.
 4. **Check health.** The agent checks container state, image health checks and configured TCP or HTTP readiness before switching Service traffic. It keeps probing live replicas. `basedef status api` reports the Release and ready versus desired replicas. Check the actual HTTPS and cache paths too: a DNS answer or healthy connector alone does not prove the request works.
@@ -95,7 +95,7 @@ docker inspect -f '{{.Config.Cmd}} {{.HostConfig.RestartPolicy.Name}}' bd-demo-a
 | --- | --- |
 | `basedef/basedef.yml`, destination overlays | Application repository. These are desired state, not the live Release history. |
 | `basedef/<base>.pins.yml` | Public Host control and Wire keys. Review identity changes like SSH host-key changes. |
-| `$HOME/.basedef/controller.key` | Private operator identity. Never share or commit it. |
+| `$HOME/.basedef/controller.key` or `%USERPROFILE%\.basedef\controller.key` on Windows | Private operator identity. Never share or commit it. |
 | `bd-<base>-state` | Private agent volume mounted at `/state`. Includes enrollment policy, Host keys, approved Manifest, optional plaintext dotenv snapshot, Release journals, locks, audit, agent ACME state and optional Deadbolt unlock key. |
 | Service and accessory containers | Labeled by Base, Host, component, workload, Callsign and Release. Stopped retained containers keep image IDs available for rollback. |
 | Application volumes and binds | Defined by the operator. The same name on two Hosts is **not** replicated storage. |

@@ -4,6 +4,7 @@
 use crate::{
     manifest::Manifest,
     otel::{Exporter, KeyValue, LogRecord, Otel, attr, now, record},
+    state,
 };
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
@@ -11,9 +12,8 @@ use std::{
     cell::RefCell,
     collections::BTreeSet,
     env, fmt,
-    fs::{self, File},
+    fs::File,
     io::{self, BufWriter, Seek, Write},
-    os::unix::fs::{DirBuilderExt, OpenOptionsExt},
     path::PathBuf,
     process::{ExitStatus, Stdio},
     time::Duration,
@@ -152,14 +152,7 @@ impl LogFile {
             command.replace(' ', "-"),
             rand::random::<u64>()
         );
-        let tmp = env::temp_dir().join(&name);
-        let file = File::options()
-            .create_new(true)
-            .mode(0o600)
-            .read(true)
-            .write(true)
-            .open(&tmp)?;
-        fs::remove_file(tmp)?;
+        let file = state::spool(&env::temp_dir().join(&name))?;
         Ok(Self {
             path: config.path.join(name),
             spool: BufWriter::new(file),
@@ -170,15 +163,8 @@ impl LogFile {
         self.spool.flush()?;
         let src = self.spool.get_mut();
         src.rewind()?;
-        fs::DirBuilder::new()
-            .mode(0o700)
-            .recursive(true)
-            .create(self.path.parent().unwrap())?;
-        let mut dest = File::options()
-            .create_new(true)
-            .mode(0o600)
-            .write(true)
-            .open(self.path)?;
+        let _directory = state::private_dir(self.path.parent().unwrap())?;
+        let mut dest = state::private_file(&self.path)?;
         io::copy(src, &mut dest)?;
         Ok(())
     }

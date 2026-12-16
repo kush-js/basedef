@@ -1,6 +1,8 @@
 //! Exercise the shipped CLI from a fresh project, without a daemon or real credentials.
 
-use std::{fs, os::unix::fs::PermissionsExt, path::Path, process::Command};
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
+use std::{fs, path::Path, process::Command};
 use tempfile::tempdir;
 
 fn basedef(root: &Path) -> Command {
@@ -10,6 +12,17 @@ fn basedef(root: &Path) -> Command {
         .env_clear()
         .env("HOME", root)
         .env("PATH", root);
+    #[cfg(windows)]
+    {
+        cmd.env("USERPROFILE", root)
+            .env("TEMP", root)
+            .env("TMP", root);
+        for name in ["SystemRoot", "WINDIR"] {
+            if let Some(value) = std::env::var_os(name) {
+                cmd.env(name, value);
+            }
+        }
+    }
     cmd
 }
 
@@ -71,6 +84,7 @@ fn init_keeps_project_files_separate_from_the_operator_identity() {
     assert_eq!(ok(basedef(root).args(["auth", "id"])), identity);
     assert!(root.join(".basedef/controller.key").is_file());
     assert!(!root.join("basedef/controller.key").exists());
+    #[cfg(unix)]
     for folder in ["basedef", ".basedef"] {
         assert_eq!(
             fs::metadata(root.join(folder))
@@ -149,6 +163,7 @@ fn init_scaffolds_private_secrets_inactive_hooks_and_ignore_entries() {
         "{secrets}"
     );
     assert!(!root.join(".env").exists());
+    #[cfg(unix)]
     assert_eq!(
         fs::metadata(root.join("basedef/secrets"))
             .unwrap()
@@ -158,6 +173,7 @@ fn init_scaffolds_private_secrets_inactive_hooks_and_ignore_entries() {
         0o600
     );
 
+    #[cfg(unix)]
     for name in ["pre-build", "pre-deploy", "post-deploy"] {
         let sample = root.join(format!("basedef/hooks/{name}.sample"));
         assert!(!root.join(format!("basedef/hooks/{name}")).exists());
@@ -197,6 +213,7 @@ fn init_scaffolds_private_secrets_inactive_hooks_and_ignore_entries() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn init_preserves_existing_local_assets_and_appends_only_missing_ignores() {
     let dir = tempdir().unwrap();
@@ -254,7 +271,10 @@ fn init_keeps_auxiliary_assets_at_the_project_root_for_nested_manifests() {
 
     assert!(root.join("config/deploy/project.yml").is_file());
     assert!(root.join("basedef/secrets").is_file());
+    #[cfg(unix)]
     assert!(root.join("basedef/hooks/pre-build.sample").is_file());
+    #[cfg(windows)]
+    assert!(root.join("basedef/hooks/pre-build.ps1.sample").is_file());
     assert!(root.join(".gitignore").is_file());
     assert!(root.join(".dockerignore").is_file());
     assert!(!root.join("config/basedef").exists());
@@ -285,6 +305,7 @@ fn init_refuses_an_existing_manifest_before_creating_any_assets() {
     assert!(!root.join(".dockerignore").exists());
 }
 
+#[cfg(unix)]
 #[test]
 fn init_rejects_auxiliary_symlinks_before_writing_anywhere() {
     let project = tempdir().unwrap();
@@ -496,6 +517,7 @@ fn destination_secrets_are_isolated_and_bad_bindings_fail_before_bootstrap() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn a_prebuilt_release_runs_only_the_deploy_hook_and_aborts_before_contacting_hosts() {
     let dir = tempdir().unwrap();
@@ -558,6 +580,7 @@ aliases:
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn deploy_preflights_apply_before_hooks_but_not_for_deploy_only_jobs() {
     let dir = tempdir().unwrap();
@@ -617,6 +640,53 @@ accessories:
     assert_eq!(
         fs::read_to_string(root.join("events")).unwrap(),
         "ran\nran\nran\n"
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn powershell_hook_stops_deploy_and_writes_a_local_log() {
+    let dir = tempdir().unwrap();
+    let root = dir.path().join("project with spaces");
+    fs::create_dir(&root).unwrap();
+    ok(basedef(&root).arg("init"));
+    fs::write(
+        manifest_path(&root),
+        "base: win\nhosts: {edge: {}}\nservices: {api: {artifact: image:v1, hosts: [edge]}}\noutput: {file: {path: logs}}\n",
+    ).unwrap();
+    let hooks = root.join("basedef/hooks");
+    fs::rename(
+        hooks.join("pre-deploy.ps1.sample"),
+        hooks.join("pre-deploy.ps1"),
+    )
+    .unwrap();
+    fs::OpenOptions::new()
+        .append(true)
+        .open(hooks.join("pre-deploy.ps1"))
+        .and_then(|mut f| {
+            use std::io::Write;
+            f.write_all(b"\r\nexit 17\r\n")
+        })
+        .unwrap();
+    let mut cmd = basedef(&root);
+    cmd.env("PATH", std::env::var_os("PATH").unwrap()).args([
+        "deploy",
+        "api",
+        "-P",
+        "--skip-apply",
+    ]);
+    rejected(&mut cmd, "hook pre-deploy");
+    let log = root
+        .join("logs")
+        .read_dir()
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap();
+    let text = fs::read_to_string(log.path()).unwrap();
+    assert!(
+        text.contains("pre-deploy: win api v1") && text.contains("deploy failed"),
+        "{text}"
     );
 }
 

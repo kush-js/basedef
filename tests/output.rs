@@ -1,4 +1,5 @@
 //! Operator integration: real CLI, isolated shell hooks, no Docker daemon or external collector.
+#![cfg(unix)]
 
 use opentelemetry_proto::tonic::{
     collector::logs::v1::ExportLogsServiceRequest,

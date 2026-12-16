@@ -6,16 +6,16 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing release tag
+        description: Existing release tag (leave empty to check this branch without publishing)
         type: string
-        required: true
+        required: false
       image_only:
         description: Backfill a versioned GHCR image from an existing GitHub Release
         type: boolean
         default: false
 
 env:
-  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+  RELEASE_TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
 
 permissions:
   contents: read
@@ -28,23 +28,26 @@ jobs:
         include:
           - runner: ubuntu-24.04
             target: x86_64-unknown-linux-musl
+            arch: amd64
           - runner: ubuntu-24.04-arm
             target: aarch64-unknown-linux-musl
+            arch: arm64
     runs-on: ${{ matrix.runner }}
     env:
       TARGET: ${{ matrix.target }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: refs/tags/${{ env.RELEASE_TAG }}
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.sha }}
           persist-credentials: false
       - name: Check tag against Cargo.toml
         run: |
           version=$(cargo metadata --locked --no-deps --format-version 1 | jq -r '.packages[0].version')
-          if [[ "$RELEASE_TAG" != "v$version" ]]; then
+          if [[ -n "$RELEASE_TAG" && "$RELEASE_TAG" != "v$version" ]]; then
             echo "Expected tag v$version, got $RELEASE_TAG" >&2
             exit 1
           fi
+          echo "RELEASE_TAG=v$version" >> "$GITHUB_ENV"
       - name: Build a static Linux binary
         run: |
           sudo apt-get update
@@ -63,6 +66,9 @@ jobs:
           BASEDEF_VERSION="$RELEASE_TAG" BASEDEF_INSTALL_DIR="$RUNNER_TEMP/bin" \
             BASEDEF_DOWNLOAD_BASE="file://$RUNNER_TEMP/releases" sh install.sh
           cmp "$binary" "$RUNNER_TEMP/bin/basedef"
+          # Desktop builds embed both Docker imports; these are not standalone downloads.
+          tar -C "target/$TARGET/release" --owner=0 --group=0 --mode=0755 --mtime=@0 \
+            -cf - basedef | gzip -n -9 > "$out/linux-${{ matrix.arch }}.tar.gz"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: basedef-${{ matrix.target }}
@@ -71,9 +77,93 @@ jobs:
           compression-level: 0
           retention-days: 2
 
-  publish:
+  desktop:
     needs: build
-    if: ${{ !cancelled() && (needs.build.result == 'success' || inputs.image_only) }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            target: aarch64-apple-darwin
+          - runner: macos-15-intel
+            target: x86_64-apple-darwin
+          - runner: windows-2025
+            target: x86_64-pc-windows-msvc
+          - runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
+    runs-on: ${{ matrix.runner }}
+    env:
+      TARGET: ${{ matrix.target }}
+      BASEDEF_BUNDLE_DIR: ${{ github.workspace }}/bundles
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: basedef-*-unknown-linux-musl
+          merge-multiple: true
+          path: bundles
+      - name: Build and test the native single-file CLI
+        shell: bash
+        run: |
+          rustup target add "$TARGET"
+          cargo test --locked --release --target "$TARGET" --features bundled-agents --bin basedef --test cli --test output
+          binary="target/$TARGET/release/basedef"
+          if [[ "$RUNNER_OS" == Windows ]]; then binary+=.exe; fi
+          version=$("$binary" --version | tr -d '\r')
+          tag=v${version#basedef }
+          [[ -z "$RELEASE_TAG" || "$tag" == "$RELEASE_TAG" ]]
+          echo "RELEASE_TAG=$tag" >> "$GITHUB_ENV"
+          "$binary" -c docs/examples/basedef.yml -d prod manifest check
+          "$binary" -c docs/examples/upstream.yml manifest check
+          out="dist/download/$tag"
+          mkdir -p "$out"
+          asset="basedef-$TARGET.gz"
+          gzip -n -9 -c "$binary" > "$out/$asset"
+          cd "$out"
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            shasum -a 256 "$asset" > "$asset.sha256"
+          else
+            sha256sum "$asset" > "$asset.sha256"
+          fi
+      - name: Verify macOS installer
+        if: runner.os == 'macOS'
+        run: |
+          bash tests/installer.sh
+          BASEDEF_VERSION="$RELEASE_TAG" BASEDEF_INSTALL_DIR="$RUNNER_TEMP/bin" \
+            BASEDEF_DOWNLOAD_BASE="file://$PWD/dist" sh install.sh
+          cmp "target/$TARGET/release/basedef" "$RUNNER_TEMP/bin/basedef"
+      - name: Verify Windows PowerShell and PowerShell 7 installers
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $binary = "target/$env:TARGET/release/basedef.exe"
+          foreach ($shell in 'powershell.exe', 'pwsh.exe') {
+            & $shell -NoProfile -File tests/installer.ps1 -Binary $binary
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+          $env:BASEDEF_VERSION = $env:RELEASE_TAG
+          $env:BASEDEF_DOWNLOAD_BASE = ([Uri]::new("$env:GITHUB_WORKSPACE\dist")).AbsoluteUri
+          $env:BASEDEF_INSTALL_DIR = "$env:RUNNER_TEMP\bin"
+          & .\install.ps1
+          if ((Get-FileHash "$env:BASEDEF_INSTALL_DIR\basedef.exe").Hash -ne (Get-FileHash $binary).Hash) {
+            throw 'Installed Windows CLI differs from the release binary'
+          }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: basedef-${{ matrix.target }}
+          path: dist/download/${{ env.RELEASE_TAG }}/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 2
+
+  publish:
+    needs: [build, desktop]
+    if: >-
+      !cancelled() && (github.event_name == 'push' || inputs.tag != '') &&
+      ((needs.build.result == 'success' && needs.desktop.result == 'success') || inputs.image_only)
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -106,7 +196,7 @@ jobs:
       - name: Prepare the exact release binaries
         working-directory: assets
         run: |
-          sha256sum -c basedef-{x86_64,aarch64}-unknown-linux-musl.gz.sha256
+          sha256sum -c basedef-*.gz.sha256
           mkdir "$RUNNER_TEMP/image"
           gzip -dc basedef-x86_64-unknown-linux-musl.gz > "$RUNNER_TEMP/image/basedef-amd64"
           gzip -dc basedef-aarch64-unknown-linux-musl.gz > "$RUNNER_TEMP/image/basedef-arm64"
@@ -150,7 +240,7 @@ jobs:
           test "$(docker inspect --format '{{.Image}}' bd-demo-agent)" = \
                "$(docker image inspect --format '{{.Id}}' "$IMAGE:$RELEASE_TAG")"
           ./basedef-cli host status
-      - name: Publish both architectures in one GitHub Release
+      - name: Publish all native binaries in one GitHub Release
         if: ${{ !inputs.image_only }}
         working-directory: assets
         run: |

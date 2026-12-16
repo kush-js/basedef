@@ -1,18 +1,25 @@
 //! Explicit secret sources. Only admin Apply may supply operator env-file values;
 //! the Host resolves the remaining references without exposing them to CI.
 
+#[cfg(target_os = "linux")]
 mod deadbolt;
 pub(crate) mod dotenv;
 mod onepassword;
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
+use std::collections::BTreeMap;
+#[cfg(any(target_os = "linux", test))]
+use std::collections::BTreeSet;
+use std::path::PathBuf;
 
 use anyhow::{Context as _, Result, anyhow, bail, ensure};
 use serde::{Deserialize, Serialize};
+#[cfg(target_os = "linux")]
 use tokio::io::AsyncReadExt;
 
-use crate::{Context, manifest::Manifest};
+#[cfg(target_os = "linux")]
+use crate::Context;
+use crate::manifest::Manifest;
+#[cfg(target_os = "linux")]
 pub use deadbolt::deadbolt_join;
 
 const MAX_SECRET: usize = 10 * 1024 * 1024;
@@ -26,6 +33,7 @@ pub struct Secrets {
     env_file: Option<PathBuf>,
     onepassword: onepassword::Connect,
     // Never serialize values into a Manifest, including CLI output and public pins.
+    #[cfg(target_os = "linux")]
     #[serde(skip)]
     pub(crate) values: dotenv::Values,
 }
@@ -47,7 +55,7 @@ enum Reference<'a> {
 
 enum Local<'a> {
     Env(&'a str),
-    File(&'a Path),
+    File(&'a str),
 }
 
 fn valid_name(name: &str) -> bool {
@@ -59,39 +67,45 @@ fn valid_name(name: &str) -> bool {
 }
 
 impl<'a> Local<'a> {
-    fn parse(reference: &'a str) -> Result<Self> {
-        if let Some(name) = reference.strip_prefix("env://") {
-            ensure!(
+    fn from_parts(scheme: &str, path: &'a str) -> Option<Self> {
+        match scheme {
+            "env" => Some(Self::Env(path)),
+            "file" => Some(Self::File(path)),
+            _ => None,
+        }
+    }
+
+    fn validate(&self) -> Result<()> {
+        match self {
+            Self::Env(name) => ensure!(
                 valid_name(name),
                 "expected env://NAME with a valid environment variable name"
-            );
-            return Ok(Self::Env(name));
-        }
-        if let Some(path) = reference.strip_prefix("file://") {
-            ensure!(
+            ),
+            // These are Linux Host paths, not paths on the operator's computer.
+            Self::File(path) => ensure!(
                 path.starts_with('/')
                     && !path.chars().any(char::is_control)
                     && path[1..].split('/').all(|p| !matches!(p, "" | "." | ".."))
                     && !matches!(path.split('/').nth(1), Some("proc" | "sys" | "dev")),
                 "expected file:///absolute/path to a regular secret file"
-            );
-            return Ok(Self::File(Path::new(path)));
+            ),
         }
-        bail!("expected an env:// or file:// credential reference")
+        Ok(())
     }
 
+    #[cfg(target_os = "linux")]
     async fn read(self, ctx: &Context) -> Result<String> {
         match self {
             Self::Env(name) => std::env::var(name)
                 .map_err(|_| anyhow!("agent environment variable {name} is missing or not UTF-8")),
             Self::File(path) => {
+                let path = std::path::Path::new(path);
                 ensure!(
                     path != ctx.root.join(deadbolt::KEY_FILE),
                     "reserved secret path"
                 );
                 let mut options = tokio::fs::OpenOptions::new();
                 options.read(true);
-                #[cfg(unix)]
                 options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_NOCTTY);
                 let file = options
                     .open(path)
@@ -115,6 +129,33 @@ impl<'a> Local<'a> {
     }
 }
 
+fn validate_deadbolt_path(path: &str) -> Result<()> {
+    const EXPECTED: &str =
+        "expected deadbolt://[vault/]item/field, with / and % in names percent-encoded";
+    ensure!(matches!(path.split('/').count(), 2 | 3), EXPECTED);
+    for name in path.split('/') {
+        ensure!(!name.trim().is_empty(), EXPECTED);
+        if !name.contains('%') {
+            continue;
+        }
+        let mut parts = name.split('%');
+        let mut bytes = Vec::with_capacity(name.len());
+        bytes.extend_from_slice(parts.next().unwrap_or_default().as_bytes());
+        for escaped in parts {
+            let (digits, rest) = escaped.split_at_checked(2).context(EXPECTED)?;
+            ensure!(digits.bytes().all(|d| d.is_ascii_hexdigit()), EXPECTED);
+            bytes.push(u8::from_str_radix(digits, 16)?);
+            bytes.extend_from_slice(rest.as_bytes());
+        }
+        let decoded = std::str::from_utf8(&bytes).map_err(|_| anyhow!(EXPECTED))?;
+        ensure!(
+            !decoded.trim().is_empty() && !decoded.chars().any(char::is_control),
+            EXPECTED
+        );
+    }
+    Ok(())
+}
+
 impl<'a> Reference<'a> {
     fn parse(reference: &'a str, provider: Option<Provider>) -> Result<Self> {
         ensure!(
@@ -124,24 +165,31 @@ impl<'a> Reference<'a> {
         let Some((scheme, path)) = reference.split_once("://") else {
             bail!("expected a secret reference, not a literal value");
         };
-        let provider = match scheme {
-            "secret" => provider.context("secret:// requires secrets.provider: deadbolt or 1password; otherwise use an explicit reference")?,
-            "deadbolt" => Provider::Deadbolt,
-            "op" => Provider::OnePassword,
-            "env" | "file" => return Ok(Self::Local(Local::parse(reference)?)),
-            "dotenv" => {
-                ensure!(valid_name(path), "expected dotenv://NAME with a valid env-file key");
-                return Ok(Self::Dotenv(path));
-            }
-            _ => bail!("unknown secret scheme; use dotenv://, env://, file://, deadbolt:// or op://"),
+        let scheme = match scheme {
+            "secret" => match provider.context("secret:// requires secrets.provider: deadbolt or 1password; otherwise use an explicit reference")? {
+                Provider::Deadbolt => "deadbolt",
+                Provider::OnePassword => "op",
+            },
+            explicit => explicit,
         };
-        match provider {
-            Provider::Deadbolt => {
-                deadbolt::validate_path(path)?;
-                Ok(Self::Deadbolt)
-            }
-            Provider::OnePassword => Ok(Self::OnePassword(onepassword::Reference::parse(path)?)),
+        let parsed = match scheme {
+            "deadbolt" => Self::Deadbolt,
+            "op" => Self::OnePassword(onepassword::Reference::split(path)?),
+            "dotenv" => Self::Dotenv(path),
+            _ => Self::Local(Local::from_parts(scheme, path).context(
+                "unknown secret scheme; use dotenv://, env://, file://, deadbolt:// or op://",
+            )?),
+        };
+        match &parsed {
+            Self::Deadbolt => validate_deadbolt_path(path)?,
+            Self::OnePassword(reference) => reference.validate()?,
+            Self::Local(local) => local.validate()?,
+            Self::Dotenv(name) => ensure!(
+                valid_name(name),
+                "expected dotenv://NAME with a valid env-file key"
+            ),
         }
+        Ok(parsed)
     }
 }
 
@@ -198,7 +246,7 @@ fn refs<'a>(m: &'a Manifest, host: &'a str) -> impl Iterator<Item = (&'a str, &'
                 .map(|r| ("wire", "credential", r)),
         )
         .chain(
-            crate::ingress::secret_refs(m, host)
+            crate::manifest::ingress::secret_refs(m, host)
                 .into_iter()
                 .map(|r| ("ingress", "credential", r)),
         )
@@ -232,7 +280,7 @@ pub fn validate(m: &Manifest) -> Result<()> {
     for host in m.hosts.keys() {
         for reference in crate::wire::secret_refs(m, host)
             .into_iter()
-            .chain(crate::ingress::secret_refs(m, host))
+            .chain(crate::manifest::ingress::secret_refs(m, host))
         {
             Reference::parse(reference, m.secrets.provider)
                 .with_context(|| format!("invalid infrastructure secret reference for {host}"))?;
@@ -241,6 +289,7 @@ pub fn validate(m: &Manifest) -> Result<()> {
     Ok(())
 }
 
+#[cfg(target_os = "linux")]
 pub async fn resolve(ctx: &Context, m: &Manifest, reference: &str) -> Result<String> {
     let value = match Reference::parse(reference, m.secrets.provider)? {
         Reference::Dotenv(key) => m
@@ -263,6 +312,7 @@ pub async fn resolve(ctx: &Context, m: &Manifest, reference: &str) -> Result<Str
     Ok(value)
 }
 
+#[cfg(target_os = "linux")]
 pub async fn check(ctx: &Context, m: &Manifest) -> Result<()> {
     let mut checked = BTreeSet::new();
     for (scope, key, reference) in refs(m, &ctx.host) {
@@ -289,6 +339,7 @@ pub(crate) fn deadbolt_configured(m: &Manifest) -> bool {
         || m.hosts.keys().any(|host| uses_deadbolt(m, host))
 }
 
+#[cfg(target_os = "linux")]
 pub async fn reconcile(ctx: &Context, m: &Manifest) -> Result<()> {
     if uses_deadbolt(m, &ctx.host) {
         deadbolt::ready(ctx).await?;
@@ -296,6 +347,7 @@ pub async fn reconcile(ctx: &Context, m: &Manifest) -> Result<()> {
     Ok(())
 }
 
+#[cfg(target_os = "linux")]
 pub async fn pair(ctx: &Context, m: &Manifest, code: &str) -> Result<()> {
     ensure!(
         uses_deadbolt(m, &ctx.host),
@@ -304,6 +356,7 @@ pub async fn pair(ctx: &Context, m: &Manifest, code: &str) -> Result<()> {
     deadbolt::pair(ctx, code).await
 }
 
+#[cfg(target_os = "linux")]
 pub async fn status(ctx: &Context, m: &Manifest) -> Result<String> {
     if uses_deadbolt(m, &ctx.host) {
         deadbolt::status(ctx).await
@@ -347,6 +400,7 @@ mod tests {
             "env://",
             "env://1NAME",
             "file://remote/file",
+            "file://C:/vault/key",
             "file:///vault/../key",
             "file:///proc/1/environ",
             "deadbolt://item/%00",
@@ -373,6 +427,8 @@ mod tests {
             r#"
 base: infra
 hosts: {api: {}, bg: {}, db: {}}
+secrets:
+  onepassword: {host: "https://connect.example", token: "file:///run/secrets/connect"}
 env:
   secret: {TOKEN: "deadbolt://global/key"}
   files: {CERT: "deadbolt://global/cert"}
@@ -390,6 +446,7 @@ accessories:
 "#,
         )
         .unwrap();
+        m.validate().unwrap();
         let values =
             |host: &'static str| refs(&m, host).map(|(_, _, r)| r).collect::<BTreeSet<_>>();
         assert_eq!(
@@ -403,6 +460,7 @@ accessories:
         assert_eq!(values("db"), BTreeSet::from(["env://CACHE"]));
     }
 
+    #[cfg(target_os = "linux")]
     #[tokio::test]
     async fn preflight_reloads_the_effective_file_on_each_host() -> Result<()> {
         let tmp = tempfile::tempdir()?;
@@ -453,6 +511,7 @@ accessories:
         Ok(())
     }
 
+    #[cfg(target_os = "linux")]
     #[tokio::test]
     async fn file_references_reject_agent_keys_links_directories_and_oversize_files() -> Result<()>
     {
@@ -464,7 +523,10 @@ accessories:
         std::os::unix::fs::symlink(&key, &link)?;
         for path in [key.as_path(), link.as_path(), tmp.path()] {
             assert!(
-                Local::File(path).read(&ctx).await.is_err(),
+                Local::File(path.to_str().unwrap())
+                    .read(&ctx)
+                    .await
+                    .is_err(),
                 "accepted {}",
                 path.display()
             );
@@ -472,7 +534,10 @@ accessories:
 
         let large = tmp.path().join("large");
         std::fs::File::create(&large)?.set_len(MAX_SECRET as u64 + 1)?;
-        let error = Local::File(&large).read(&ctx).await.unwrap_err();
+        let error = Local::File(large.to_str().unwrap())
+            .read(&ctx)
+            .await
+            .unwrap_err();
         assert!(error.to_string().contains("exceeds"), "{error}");
         Ok(())
     }

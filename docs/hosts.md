@@ -33,6 +33,8 @@ A Site preference is based on matching `site` keys, not measured latency or matc
 | `atlas-a` | SSH uses the matching OpenSSH configuration | `docker --host ssh://atlas-a version` |
 | `ssh://deploy@jobs.example.org:2222` | SSH on a nonstandard port | `docker --host ssh://deploy@jobs.example.org:2222 version` |
 
+`basedef` runs directly in macOS, Windows PowerShell or Linux. On Docker Desktop, choose **Linux containers**. For `address: local`, check the target with `docker version --format '{{.Server.Os}}/{{.Server.Arch}}'`. A Windows container Engine cannot run the agent. With remote Docker over SSH you do not need Docker Desktop running on your laptop.
+
 Use one logical Host per Engine **within a Base**. The agent controls the Engine via `/var/run/docker.sock`. Do not expose an unauthenticated Docker TCP listener. Selecting `local` doesn't force the Engine to be on your laptop: a remote Docker context or `DOCKER_HOST` can change the actual target.
 
 A client using enrolled iroh pins can omit `address` if it won't bootstrap. Keep a trusted inventory for future recovery. `control.transport: ssh` and `control.transport: tailscale` instead reach Docker over SSH and have administrative access. Tailscale control requires a working SSH path over a tailnet you already manage. It doesn't enroll nodes or change `wire.transport`.

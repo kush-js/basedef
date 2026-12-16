@@ -1,14 +1,19 @@
 //! Only Release operations are available to scoped CI credentials. Manifest changes are administrative.
 
-use crate::{Context, build, control, deploy, ingress, manifest::Manifest, save, secrets, wire};
+#[cfg(target_os = "linux")]
+use crate::{Context, build, control, deploy, ingress, save, wire};
+use crate::{manifest::Manifest, secrets};
+#[cfg(target_os = "linux")]
 use anyhow::{Context as _, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
+#[cfg(target_os = "linux")]
 use std::{
     fs,
     io::Write,
-    sync::Arc,
     time::{SystemTime, UNIX_EPOCH},
 };
+#[cfg(target_os = "linux")]
 use tokio::sync::mpsc::Sender;
 
 #[derive(Serialize, Deserialize, Clone, clap::Args)]
@@ -102,15 +107,18 @@ impl Request {
     }
 }
 
+#[cfg(target_os = "linux")]
 async fn send(out: &Sender<String>, msg: String) -> Result<()> {
     out.send(msg).await.context("client disconnected")
 }
+#[cfg(target_os = "linux")]
 fn timestamp() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_secs()
 }
+#[cfg(target_os = "linux")]
 pub(crate) fn audit(ctx: &Context, event: &str) -> Result<()> {
     let mut f = fs::OpenOptions::new()
         .append(true)
@@ -120,6 +128,7 @@ pub(crate) fn audit(ctx: &Context, event: &str) -> Result<()> {
     Ok(())
 }
 
+#[cfg(target_os = "linux")]
 fn active(ctx: &Context, m: &Manifest, name: &str) -> Result<Vec<String>> {
     m.workload(name)?;
     let h = deploy::history(ctx, name)?;
@@ -131,6 +140,7 @@ fn active(ctx: &Context, m: &Manifest, name: &str) -> Result<Vec<String>> {
     Ok(r.containers)
 }
 
+#[cfg(target_os = "linux")]
 async fn logs(
     ctx: &Context,
     m: &Manifest,
@@ -158,6 +168,7 @@ async fn logs(
     Ok(())
 }
 
+#[cfg(target_os = "linux")]
 async fn status(
     ctx: &Context,
     m: &Manifest,
@@ -197,6 +208,7 @@ async fn status(
     Ok(())
 }
 
+#[cfg(target_os = "linux")]
 pub async fn run(ctx: &Context, req: Request, out: Sender<String>) -> Result<()> {
     let lock_path = ctx.root.join("deploy.lock");
     match &req {
