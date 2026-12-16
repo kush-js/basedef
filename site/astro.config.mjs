@@ -31,7 +31,7 @@ function guides() {
       block.value = `<figure class="diagram"><label><input type="checkbox"> Full size</label><div tabindex="0" aria-label="${name}"><img src="data:image/svg+xml;base64,${data}" alt="${name}"></div></figure>`;
     });
     // Render each tutorial's downloadable Manifest from the file we serve.
-    if (['examples', 'multi-host', 'multiple-apps'].includes(file.stem)) {
+    if (['examples', 'multi-host', 'multiple-apps', 'load-balancers'].includes(file.stem)) {
       visit(tree, 'paragraph', (node, index, parent) => {
         const link = node.children[0];
         if (link?.type !== 'link' || !link.url.startsWith('/docs/examples/') || !link.url.endsWith('.yml')) return;

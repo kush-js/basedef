@@ -75,6 +75,7 @@ cargo test --locked --bin basedef secrets::
 cargo test --locked --bin basedef control::
 cargo test --locked --bin basedef wire::
 cargo test --locked --bin basedef tls::
+basedef --manifest docs/examples/upstream.yml manifest check
 ```
 
 ## Docker checks
@@ -94,6 +95,7 @@ The runner executes the regular tests and the opt-in checks below. Do not run al
 | `cargo test --locked --test telemetry -- --ignored` | Application stdout/stderr, Docker log reads and driver options, credential rotation, opt-out, replica replacement and agent restart against a private OTLP receiver. Requires cached `nginx:alpine`. |
 | `tests/installer.sh` | Offline installation using local test archives, checksum and version failures, and preservation of an existing executable. Requires Bash, a C compiler, curl, gzip and sha256sum. |
 | `cargo test --locked --bin basedef -- --ignored --exact ingress::tests::docker_haproxy ingress::docker_tests::docker_proxy_switch` | Real proxy configuration, SNI, ALPN and forwarding, reload, certificate swap, engine handoff, rollback and private connector-origin behavior. Have both proxy images available. |
+| `cargo test --locked --bin basedef -- --ignored --exact ingress::upstream_tests::docker_haproxy_iroh_upstream_only` | A real HAProxy across two independent local iroh peers, including health failure and re-entry. Requires Linux Docker and `haproxy:3.4-alpine`. |
 | `./tests/acme.sh` | Let's Encrypt's Pebble test CA, not the public service. Exercises the agent challenge responder and Caddy issuance, storage reuse and renewal. |
 | `./tests/health.sh` | Live replica restart, automatic rollback, repeated setup, accessory isolation and maintenance locks on a disposable local Engine. |
 | `./tests/docker.sh` | Registry push and prebuilt pull, private DNS, secrets, health gating, lock refusal, rollback, pruning, Host replacement and accessory lifecycle. Requires the built debug CLI and the nginx and Redis images. `BASEDEF_BIN` can select another Linux build when running this script directly. |

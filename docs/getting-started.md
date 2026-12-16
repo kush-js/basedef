@@ -25,7 +25,7 @@ BASEDEF_INSTALL_DIR="$HOME/bin" sh install.sh
 The script downloads the static binary for your architecture from the [latest stable GitHub Release](https://github.com/kush-js/basedef/releases/latest). To pin a particular release, pass the tag to the installer:
 
 ```sh
-curl -fsSL https://basedef.sh/install.sh | BASEDEF_VERSION=v0.4.0 sh
+curl -fsSL https://basedef.sh/install.sh | BASEDEF_VERSION=v0.5.0 sh
 ```
 
 The installer checks the compressed archive's SHA-256 and the binary's reported version before replacing an existing installation. The checksum comes from the same release, so it detects corruption, not a compromised publisher. You can also build from source below.
@@ -140,6 +140,10 @@ Enroll all Hosts before applying a multi-Host Wire. `manifest apply` installs th
 | Agent version, control policy, agent environment or Host Tailscale address/port binding | `basedef --host edge host bootstrap --replace`, including **all** required `--env NAME` options again, then apply. |
 
 Replacement interrupts agent-managed traffic. Preserve the state volume and verify the returned pins. A new bootstrap operator becomes an admin; include other intended controllers in the enrollment policy. Never replace the agent just to restart an application. See [access](control-and-ci.md) and [operations](operations.md) before changing a production Host.
+
+### Upgrade from v0.4.x to v0.5.0
+
+Public DNS management and upstream-only placement are both off by default. Keep the current Manifest during the [rolling agent upgrade](upgrading.md#from-v04x-to-v050). Review ingress permissions and actual backend health before adding either setting.
 
 ### Upgrade from v0.3.x to v0.4.0
 

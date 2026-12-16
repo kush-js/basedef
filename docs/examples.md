@@ -9,6 +9,7 @@ Choose an exercise:
 | [Run nginx privately](#run-a-private-web-server) | One disposable Docker Engine, no build |
 | [Build, reject and roll back](first-deploy.md) | One Engine and Buildx, no registry |
 | [Deploy API and inference independently](multiple-apps.md) | One or two Hosts and your own images. [Two-Service Manifest](examples/api-inference.yml) |
+| [Run HAProxy on a dedicated ingress Host](load-balancers.md#haproxy-in-upstream-only-mode) | Three Hosts and one API image. [Upstream-only Manifest](examples/upstream.yml) |
 | [Test cross-Host HTTP and Redis](multi-host.md) | Three Docker-ready Hosts and the standalone [lab Manifest](examples/three-host.yml) |
 | [Deploy your own application](#connect-three-hosts) | Your registry, API and inference images; optional Cloudflare Tunnel overlay |
 

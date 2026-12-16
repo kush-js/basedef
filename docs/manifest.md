@@ -89,6 +89,7 @@ See [Hosts, Sites and SSH](hosts.md) for inventory examples, privileges and chec
 | Field | Meaning |
 | --- | --- |
 | `hosts.<host>.address` | `local` for the operator's Docker context, otherwise an SSH destination such as `deploy@edge.example.org`. Needed for bootstrap and Docker-based control. An enrolled iroh client can use pins alone. |
+| `public_ips` | Only used for [managed Cloudflare records](cloudflare.md#manage-public-dns-automatically). Defaults to `[auto4]`. Supply a nonempty list of public IP literals, `auto4` or `auto6`, at most one source per family. Never inferred from the SSH address. |
 | `site` | Existing key in `sites`; filter with `--site`. |
 | `tags` | List of strings; filter with `--tag`. Default `[]`. |
 | `endpoint` | Pinned iroh control public key. Normally filled from `basedef/<base>.pins.yml`; do not reuse a Wire key. |
@@ -154,6 +155,10 @@ Omit `ingress` for private-only Services. Otherwise set `ingress.hosts`, `ingres
 
 - **Host TCP 443:** use automatic TLS, `ingress.tls.cloudflare` for DNS-01 or `ingress.tls.certificate_pem` and `private_key_pem` for a supplied certificate.
 - **Outbound Cloudflare Tunnel:** set `ingress.tunnel` to the connector token reference and omit `ingress.tls`. A DNS API token is not a connector token.
+
+`ingress.upstream_only: true` reserves each ingress Host for the agent and a proxy, with remote HTTP backends over iroh. It rejects local workloads and companion requirements. Use `proxy: haproxy` for the [two-backend example](load-balancers.md#haproxy-in-upstream-only-mode). Omission preserves mixed placement.
+
+`ingress.tls.cloudflare.manage_dns: true` opts into creating and updating public A/AAAA records for route hostnames. It defaults to `false`, independently of `proxied` and `set_strict`. Read [address discovery, ownership and cleanup](cloudflare.md#manage-public-dns-automatically) before enabling it. A local check doesn't inspect provider records.
 
 See [Ingress and certificates](ingress.md) for remote backends, Cloudflare source checks and certificate renewal.
 

@@ -116,6 +116,11 @@ impl Bridge {
     pub(super) async fn configure(&self, records: &Records) -> Result<()> {
         use rtnetlink::packet_route::address::AddressAttribute;
         use std::net::IpAddr;
+        // Linux already routes the test Hosts' entire 127/8 via loopback.
+        #[cfg(test)]
+        if self.ip.is_loopback() {
+            return Ok(());
+        }
         let (connection, handle, _) = rtnetlink::new_connection()?;
         tokio::spawn(connection);
         let index = handle

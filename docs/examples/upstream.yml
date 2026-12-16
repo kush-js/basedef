@@ -1,0 +1,33 @@
+# Replace the SSH destinations, image repository and public domain before setup.
+# The SSH names can be Tailscale MagicDNS names; they aren't public DNS targets.
+base: upstream-demo
+hosts:
+  front: {address: deploy@front}
+  api-1: {address: deploy@api-1}
+  api-2: {address: deploy@api-2}
+control: {transport: iroh}
+wire: {transport: iroh}
+boot: {limit: 1, wait: 3, drain: 5}
+services:
+  api:
+    artifact: registry.example.org/team/api
+    hosts: [api-1, api-2]
+    replicas: 1
+    callsign: api
+    port: 3000
+    health: {path: /health, timeout: 60}
+ingress:
+  upstream_only: true
+  proxy: haproxy
+  hosts: [front]
+  routes: {api.example.org: api}
+  tls:
+    email: ops@example.org
+    # Without this block, point public DNS at front manually for TLS-ALPN-01.
+    # To opt into Cloudflare DNS-01 and address management instead, configure
+    # the zone and token, confirm Full (strict), then uncomment the block.
+    # cloudflare:
+    #   zone_id: "0123456789abcdef0123456789abcdef"
+    #   token: dotenv://CF_API_TOKEN
+    #   proxied: true
+    #   manage_dns: true

@@ -1,6 +1,6 @@
 # basedef documentation
 
-[basedef v0.4.0](https://github.com/kush-js/basedef/releases/tag/v0.4.0) deploys Docker services across Linux hosts and connects them by name on a private Wire. Start with the [private nginx demo](examples.md#run-a-private-web-server) or [upgrade existing Hosts](getting-started.md#change-or-upgrade).
+[basedef v0.5.0](https://github.com/kush-js/basedef/releases/tag/v0.5.0) deploys Docker services across Linux hosts and connects them by name on a private Wire. Start with the [private nginx demo](examples.md#run-a-private-web-server) or [upgrade existing Hosts](getting-started.md#change-or-upgrade).
 
 New to the terminology? Start with the [CLI quick reference](quick-reference.md). For the exact syntax in your version, use `basedef --version` and `basedef <command> --help`. The [original design](../DESIGN.md) also discusses proposals that aren't commands.
 
@@ -25,7 +25,7 @@ Already operating a Base? Jump to the [CLI reference](commands.md), [troubleshoo
 | Produce an Artifact | [Buildx and multi-platform images](builders.md) · [Push and pull credentials](registry.md) |
 | Ship a Release | [Deploy and rollback](deployments.md) · [Hooks](hooks.md) · [Readiness, batching and canaries](rollout.md) |
 | Connect workloads | [Callsigns, Switchboard and cross-Base contracts](networking.md) · [iroh](iroh.md) · [WireGuard](wireguard.md) · [Tailscale and Headscale](tailscale.md) |
-| Publish HTTPS | [Ingress choices](ingress.md) · [Certificates and rotation](certificates.md) · [Cloudflare proxy or Tunnel](cloudflare.md) · [Dedicated load balancers](load-balancers.md) |
+| Publish HTTPS | [Ingress choices](ingress.md) · [Certificates and rotation](certificates.md) · [Cloudflare proxy or Tunnel](cloudflare.md) · [Dedicated load balancers](load-balancers.md) · [Automatic DNS](cloudflare.md#manage-public-dns-automatically) |
 | Authorize operators and CI | [Control paths](control-and-ci.md) · [Controller grants and revocation](access-policy.md) · [GitHub Actions and other CI systems](ci-recipes.md) |
 | Manage credentials | [Secret sources](secrets.md) · [Set up Deadbolt](deadbolt.md) · [1Password Connect](secret-providers.md#use-1password-connect-instead) |
 | Export logs | [Deploy files and application logs over OpenTelemetry](telemetry.md) · [Docker rotation](logging.md#set-a-rotation-policy) |

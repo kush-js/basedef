@@ -17,6 +17,7 @@ flowchart TD
     S1[State and secrets] -.-> A1
     A1 -.->|socket| D1[Docker Engine]
   end
+  A1 -.->|Opt-in A and AAAA updates| DNS[Cloudflare DNS]
   subgraph H2[Host: data]
     S2[State and secrets] -.-> A2[Agent with Switchboard]
     A2 -->|TCP 6379| DB[redis accessory]
@@ -45,6 +46,8 @@ The caller chooses how much freedom to give Switchboard:
 - **Exact Host:** `cache.data.wire:6379` selects only healthy replicas on `data`. No other Host will receive that connection. The key `redis` is not an additional address.
 
 Only managed Services and accessories with both an explicit Callsign and a TCP port receive Wire traffic. A caller needs membership, not a Callsign. The agent checks that membership on DNS lookup and again on connection. The Wire does not move open connections or provide general access to a Host's network.
+
+A [dedicated upstream proxy](load-balancers.md#haproxy-in-upstream-only-mode) instead runs on a Host without any workload containers. The proxy balances across per-Host listeners in its agent; each remote agent selects a healthy replica. [Managed public DNS](cloudflare.md#manage-public-dns-automatically) points to the ingress Host, never the API replicas or the SSH destination.
 
 ## Named Wires and separate Bases
 

@@ -31,12 +31,19 @@ Check for a safe maintenance window. Replacing an agent interrupts that Host's D
 To reproduce the current guide's Linux CLI version:
 
 ```sh
-curl -fsSL https://basedef.sh/install.sh | BASEDEF_VERSION=v0.4.0 sh
+curl -fsSL https://basedef.sh/install.sh | BASEDEF_VERSION=v0.5.0 sh
 export PATH="$HOME/.local/bin:$PATH"
 basedef --version
 ```
 
 The installer selects the operator's architecture. Bootstrap packages that running binary by default. For mixed architectures, supply a verified **static Linux** `BASEDEF_AGENT_BINARY` matching each target and run separate bootstrap commands per architecture. Check that an old override in CI won't silently deploy the wrong agent. See [installation and verification](getting-started.md#build-the-cli).
+
+## From v0.4.x to v0.5.0
+
+1. Install the new CLI on operators and CI runners. Keep your existing Manifest and public pins. Neither `manage_dns` nor `upstream_only` is enabled by the upgrade.
+2. Before adding any new fields, replace enrolled agents **one at a time** using `basedef --host edge host bootstrap --replace`, substituting each Host and re-passing required `--env` names. Verify pins, Status and traffic between replacements. Plan an interruption on a single ingress Host. Even backend agents receive the complete Manifest.
+3. For [dedicated ingress](load-balancers.md#haproxy-in-upstream-only-mode), first deploy and verify the same Service on the backend Hosts. Drain any workloads before removing an existing placement. For [public DNS](cloudflare.md#manage-public-dns-automatically), review permissions and existing records separately. There is no automatic takeover or removal of old DNS.
+4. Check and apply the revised Manifest. Removing these new keys and applying again stops the corresponding behavior but does not undo DNS writes. Do this before reverting to an older agent.
 
 ## From v0.3.x to v0.4.0
 

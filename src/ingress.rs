@@ -1,6 +1,8 @@
 mod caddy;
 #[cfg(test)]
 mod docker_tests;
+#[cfg(test)]
+mod upstream_tests;
 
 use crate::{Context, manifest::Manifest, secrets, tls, wire};
 use anyhow::{Context as _, Result, ensure};
@@ -61,6 +63,8 @@ impl Proxy {
 pub struct Ingress {
     #[serde(default)]
     pub proxy: Proxy,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub upstream_only: bool,
     pub hosts: Vec<String>,
     pub routes: BTreeMap<String, String>,
     #[serde(default)]
@@ -177,6 +181,23 @@ pub fn validate(m: &Manifest) -> Result<()> {
     }
     ensure!(!i.routes.is_empty(), "ingress.routes cannot be empty");
     i.validate_transport()?;
+    if i.upstream_only {
+        ensure!(
+            i.tunnel.is_none() && m.wire.transport == wire::Transport::Iroh,
+            "ingress.upstream_only requires an iroh Wire and no Tunnel connector"
+        );
+        for host in &i.hosts {
+            if let Some((name, _)) = m.workloads().find(|(_, s)| s.hosts.contains(host)) {
+                anyhow::bail!(
+                    "ingress.upstream_only reserves {host} for the proxy and agent; move {name} to an application Host"
+                );
+            }
+            ensure!(
+                !secrets::uses_deadbolt(m, host),
+                "ingress.upstream_only cannot run a Deadbolt companion on {host}; use a different ingress credential source"
+            );
+        }
+    }
     for (domain, service) in &i.routes {
         let s = m
             .services
@@ -435,7 +456,8 @@ async fn configure(ctx: &Context, m: &Manifest, i: &Ingress, id: &str) -> Result
     } else {
         format!("{}.pem", hex::encode(Sha256::digest(&pem)))
     };
-    let cfg = i.render(&ctx.agent, &pools(ctx, m, i).await?, &cert);
+    let pools = pools(ctx, m, i).await?;
+    let cfg = i.render(&ctx.agent, &pools, &cert);
     let changed = cfg.revision != active;
     if changed {
         // A config names immutable PEM contents. The old file and key remain
@@ -493,7 +515,13 @@ async fn configure(ctx: &Context, m: &Manifest, i: &Ingress, id: &str) -> Result
         if let Some(reference) = &i.tunnel {
             connector(ctx, m, id, reference).await
         } else {
-            tls::check_origin(ctx, m, &i.tls).await?;
+            // A local route may not have its first ready Release yet. A remote
+            // pool is represented by its per-Host Switchboard listeners.
+            let routes = pools
+                .iter()
+                .filter(|p| !p.servers.is_empty())
+                .map(|p| p.domain);
+            tls::check_origin(ctx, m, &i.tls, routes).await?;
             remove_component(ctx, "cloudflared").await
         }
     }
@@ -816,9 +844,44 @@ mod tests {
     }
 
     #[test]
+    fn upstream_only_reserves_ingress_for_agent_and_proxy() -> Result<()> {
+        let mut config = json!({
+            "base":"production", "hosts":{"front":{}, "api-1":{}, "api-2":{}},
+            "services":{"api":{"hosts":["api-1", "api-2"],"artifact":"api","callsign":"backend","port":3000}},
+            "ingress":{"hosts":["front"],"upstream_only":true,"proxy":"haproxy",
+                "routes":{"api.example.org":"api"}}
+        });
+        let check =
+            |v: &Value| -> Result<()> { serde_json::from_value::<Manifest>(v.clone())?.validate() };
+        check(&config)?;
+        config["services"]["api"]["hosts"] = json!(["front", "api-2"]);
+        assert!(check(&config).unwrap_err().to_string().contains("move api"));
+        config["ingress"]["upstream_only"] = json!(false);
+        check(&config)?;
+        config["ingress"]["upstream_only"] = json!(true);
+        config["services"]["api"]["hosts"] = json!(["api-1", "api-2"]);
+        config["accessories"] = json!({"db":{"hosts":["front"],"artifact":"postgres"}});
+        assert!(check(&config).unwrap_err().to_string().contains("move db"));
+        config["accessories"] = json!({});
+        config["services"]["api"]["callsign"] = Value::Null;
+        assert!(check(&config).unwrap_err().to_string().contains("Callsign"));
+        config["services"]["api"]["callsign"] = json!("backend");
+        config["ingress"]["tunnel"] = json!("env://TUNNEL");
+        assert!(check(&config).unwrap_err().to_string().contains("Tunnel"));
+        config["ingress"]["tunnel"] = Value::Null;
+        config["ingress"]["tls"] = json!({"cloudflare":{
+            "zone_id":"0123456789abcdef0123456789abcdef","token":"deadbolt://prod/CF/key","manage_dns":true
+        }});
+        assert!(check(&config).unwrap_err().to_string().contains("Deadbolt"));
+        config["ingress"]["tls"]["cloudflare"]["token"] = json!("dotenv://TOKEN");
+        check(&config)
+    }
+
+    #[test]
     fn multi_host_tunnel_rejects_tls_options_and_non_dns_routes() {
         let mut ingress = Ingress {
             proxy: Proxy::Caddy,
+            upstream_only: false,
             hosts: vec!["one".into(), "two".into()],
             routes: BTreeMap::from([("api.example.com".into(), "api".into())]),
             tls: tls::Tls::default(),

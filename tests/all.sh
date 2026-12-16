@@ -14,7 +14,8 @@ for image in haproxy:3.4-alpine redis:7-alpine nginx:alpine; do
     docker image inspect "$image" >/dev/null 2>&1 || docker pull "$image"
 done
 cargo test --locked --bin basedef -- --ignored --exact \
-    ingress::tests::docker_haproxy ingress::docker_tests::docker_proxy_switch
+    ingress::tests::docker_haproxy ingress::docker_tests::docker_proxy_switch \
+    ingress::upstream_tests::docker_haproxy_iroh_upstream_only
 tests/acme.sh
 tests/docker.sh
 tests/health.sh

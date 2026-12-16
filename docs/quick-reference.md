@@ -75,7 +75,7 @@ These are alternatives, not a script. Examples use the [API and inference Base](
 | `service exec api …` | Run a program in the first current replica on each selected Host. |
 | `callsign inference` | Compute an address from local YAML. Doesn't contact the model. |
 | `switchboard routes` | Inspect the installed private directory on selected agents. Doesn't prove the backend works. |
-| `ingress logs` / `ingress sync` | Read proxy logs / reconcile the installed proxy settings. |
+| `ingress logs` / `ingress sync` | Read proxy logs / reconcile installed proxy settings, including public A/AAAA records if `manage_dns` is enabled. |
 | `build` / `registry` | Build, push or prefetch images / manage operator registry login. |
 | `auth` / `secrets` | Manage controller credentials / inspect secret sources or [pair a Deadbolt Host](deadbolt.md). `auth token` prints a secret. |
 | `audit` / `lock` | Read the Host journal / inspect or change the maintenance lock. A held lock blocks your Deploy too. |

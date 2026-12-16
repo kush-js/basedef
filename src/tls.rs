@@ -1,3 +1,5 @@
+pub(crate) mod dns;
+
 use std::{
     collections::BTreeMap, fs, future::Future, io::ErrorKind, path::Path, pin::Pin, sync::Arc,
     time::Duration,
@@ -55,6 +57,8 @@ pub struct Cloudflare {
     pub proxied: bool,
     #[serde(default)]
     pub set_strict: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub manage_dns: bool,
 }
 
 fn proxied_by_default() -> bool {
@@ -520,24 +524,31 @@ impl Zone {
     }
 
     fn request(&self, method: Method, resource: &str) -> reqwest::RequestBuilder {
+        let url = if resource.is_empty() {
+            self.url.clone()
+        } else {
+            format!("{}/{resource}", self.url)
+        };
         self.http
-            .request(method, format!("{}/{resource}", self.url))
+            .request(method, url)
             .bearer_auth(self.token.trim())
     }
 
-    async fn send(req: reqwest::RequestBuilder) -> Result<Value> {
-        let mut response = req
-            .send()
-            .await?
-            .error_for_status()?
-            .json::<Value>()
-            .await?;
+    async fn response(req: reqwest::RequestBuilder) -> Result<Value> {
+        let response = req.send().await?.error_for_status()?;
+        let bytes = secrets::body(response, 2 * 1024 * 1024).await?;
+        let response: Value =
+            serde_json::from_slice(&bytes).context("invalid Cloudflare response")?;
         ensure!(
             response["success"] == true,
             "Cloudflare rejected request (code {})",
             response["errors"][0]["code"].as_u64().unwrap_or_default()
         );
-        Ok(response["result"].take())
+        Ok(response)
+    }
+
+    async fn send(req: reqwest::RequestBuilder) -> Result<Value> {
+        Ok(Self::response(req).await?["result"].take())
     }
 
     async fn authorize(&self, order: &mut Order, proofs: Proofs, journal: &Path) -> Result<()> {
@@ -678,23 +689,47 @@ fn needs_strict(mode: &str, opt_in: bool) -> Result<bool> {
     }
 }
 
-/// Call only after the ingress proxy is serving the verified production certificate.
-pub async fn check_origin(ctx: &Context, m: &Manifest, tls: &Tls) -> Result<()> {
-    let Some(cf) = tls.cloudflare.as_ref().filter(|cf| cf.proxied) else {
+/// Only publish the proxy after activation and any required Full (strict) audit.
+pub async fn check_origin<'a>(
+    ctx: &Context,
+    m: &Manifest,
+    tls: &Tls,
+    routes: impl Iterator<Item = &'a str>,
+) -> Result<()> {
+    let Some(cf) = tls
+        .cloudflare
+        .as_ref()
+        .filter(|cf| cf.proxied || cf.manage_dns)
+    else {
         return Ok(());
     };
-    ensure!(
-        !tls.staging,
-        "Cloudflare Full (strict) requires a production certificate"
-    );
     let zone = Zone::connect(ctx, m, cf, https()?).await?;
+    if cf.manage_dns {
+        let ingress = m.ingress.as_ref().context("no ingress for managed DNS")?;
+        zone.validate_names(ingress.routes.keys().map(String::as_str))
+            .await?;
+    }
+    if cf.proxied {
+        ensure!(
+            !tls.staging,
+            "Cloudflare Full (strict) requires a production certificate"
+        );
+        audit_ssl(&zone, cf.set_strict).await?;
+    }
+    if cf.manage_dns {
+        dns::sync(ctx, m, &zone, cf.proxied, routes).await?;
+    }
+    Ok(())
+}
+
+async fn audit_ssl(zone: &Zone, set_strict: bool) -> Result<()> {
     let settings = Zone::send(zone.request(Method::GET, "settings/ssl"))
         .await
         .context("audit Cloudflare Full (strict); grant Zone Settings Read for this zone")?;
     let mode = settings["value"]
         .as_str()
         .context("missing Cloudflare SSL mode")?;
-    if needs_strict(mode, cf.set_strict)? {
+    if needs_strict(mode, set_strict)? {
         let updated = Zone::send(
             zone.request(Method::PATCH, "settings/ssl")
                 .json(&json!({"value": "strict"})),

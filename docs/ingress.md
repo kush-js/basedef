@@ -52,12 +52,12 @@ ingress:
 ```
 
 1. Substitute the zone's 32-digit hex ID and a token reference. Use **DNS Edit** for challenge records and **Zone Settings Read** for the SSL audit, scoped to this zone. The agent calls Cloudflare directly; it cannot use a CLI login on your workstation. For `env://CF_API_TOKEN`, pass `--env CF_API_TOKEN` on first enrollment of each ingress Host. Alternatively use `token: dotenv://CF_API_TOKEN` and supply the value in the [destination's secrets file](secrets.md#start-with-an-env-file) before Apply. Keep credentials available for renewals. Do not put this token in the Service environment.
-2. The agent publishes temporary TXT records, checks propagation, completes DNS-01 and removes its records. Both engines use this same certificate path. The agent does not create or switch your public A/AAAA records. No Caddy DNS plugin is required.
+2. The agent publishes temporary TXT records, checks propagation, completes DNS-01 and removes its proofs. Both engines use this same certificate path. Public A/AAAA records remain manual unless you explicitly enable [managed DNS](cloudflare.md#manage-public-dns-automatically) with `manage_dns: true`. No Caddy DNS plugin is required.
 3. With `proxied: true` (default in `cloudflare`), the proxy restricts connections to Cloudflare addresses and checks visitor headers. The agent audits the zone's SSL mode after activation. That audit is not a public request or an origin handshake. Staging is rejected. Ensure the origin sees the Cloudflare source, not an intervening load balancer. Check any per-hostname SSL overrides separately.
 
 **`set_strict: true` authorizes a zone-wide SSL change.** It needs Zone Settings Edit. Check every other origin first. By default basedef reports an unsafe mode rather than changing it. Cloudflare Flexible is not suitable for this HTTPS-only origin. Read [Full (strict) requirements](https://developers.cloudflare.com/ssl/origin-configuration/ssl-modes/full-strict/).
 
-For a **DNS-only** Cloudflare record, set `proxied: false` and omit `set_strict`. The agent still uses DNS-01 but does not require Cloudflare visitor headers or audit the SSL setting. Use one zone that can serve all challenge names. `proxied` selects the proxy's trust policy; it does **not** toggle DNS proxying in Cloudflare. Don't turn it off to work around a rejected source or a certificate error.
+For a **DNS-only** Cloudflare record, set `proxied: false` and omit `set_strict`. The agent still uses DNS-01 but does not require Cloudflare visitor headers or audit the SSL setting. Use one zone that can serve all challenge names. `proxied` selects the proxy's trust policy. It also sets Cloudflare's record proxy status **only when `manage_dns: true`**. Don't turn it off to work around a rejected source or a certificate error.
 
 ## Use a supplied certificate
 
@@ -73,7 +73,7 @@ ingress:
 
 Use **both** references, a leaf-first PEM chain and its unencrypted matching private key. Omit `email`, `staging` and `tunnel`. Wildcard SANs and additional names are allowed on the certificate, but every route must be covered. basedef checks the key, dates and names; client trust in the issuer is your responsibility.
 
-For a Cloudflare Origin CA certificate, also retain `tls.cloudflare` with `proxied: true` and the SSL audit token. Custom PEMs bypass ACME and don't require DNS Edit. Browsers do not ordinarily trust that CA for direct requests.
+For a Cloudflare Origin CA certificate, also retain `tls.cloudflare` with `proxied: true` and the SSL audit token. Custom PEMs bypass ACME and don't require DNS Edit unless you opt into address management. Browsers do not ordinarily trust that CA for direct requests.
 
 You own renewal. Update both source values, apply changed references or dotenv snapshots, then run `basedef ingress sync`. A mismatched pair is rejected before replacing the serving certificate. Remove both references to return to automatic issuance.
 
@@ -93,6 +93,8 @@ Use the **Tunnel connector token**, not a DNS API token. For the [production ove
 Don't point `cloudflared` at a `proxied: true` origin on port 443. The connection comes from the connector, not from a Cloudflare edge address, so the origin rejects it. A healthy connector alone doesn't prove the application route works.
 
 ## Placement, switching and verification
+
+For a [dedicated HAProxy Host with two private API Hosts](load-balancers.md#haproxy-in-upstream-only-mode), set `ingress.upstream_only: true`, `ingress.proxy: haproxy` and keep all workloads off the ingress Hosts.
 
 For a local backend on each ingress Host, a Service `port` is enough; a Callsign is optional. To use a **remote** backend, explicitly give the Service a Callsign and port on a [Wire](networking.md#addressing-and-traffic). For example, to dedicate `edge` to ingress, set `ingress.hosts: [edge]` and place `api` on `[api-1, api-2]` with `callsign: api` and `port: 3000` on the default Wire. Keep `routes: {api.example.org: api}`: the public hostname still maps to the **Service key**, not its Wire address.
 

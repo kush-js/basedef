@@ -18,6 +18,12 @@ For a complete worked example, [grant a reader access for one hour](access-polic
 
 The local, SSH and Tailscale paths invoke the agent's private control socket via Docker exec. They have Host-admin privileges, **not** the reduced permissions of an iroh grant. Use `iroh` for scoped access. CI credential variables disable Docker-based control and bootstrap. `wire.transport` governs application traffic separately.
 
+### Bootstrap with Tailscale, then deploy over iroh
+
+Leave `hosts.edge.address` set to the tailnet SSH destination, such as `deploy@edge`. Use `control.transport: iroh` and `wire.transport: iroh`. From a laptop on the tailnet, run `basedef host bootstrap` with Docker installed. Review the public pins and distribute the approved Manifest and pins to CI. Configure a scoped Deploy grant before using it. The runner doesn't need SSH, tailnet access or a public IP for the Host. Keep the SSH path for intentional bootstrap or replacement.
+
+Separately, configure public DNS at your provider or opt into [Cloudflare address management](cloudflare.md#manage-public-dns-automatically). Public IP discovery runs on the ingress agent, not the CI runner. A private application or Cloudflare Tunnel doesn't need public origin address records.
+
 ## Enrollment and operator access
 
 `basedef auth id` creates or reads `$HOME/.basedef/controller.key` and prints its public ID. Keep the directory private and the key owner-only. Installing the CLI grants no access. Creating or replacing a Host agent enrolls the current operator as admin in addition to the Manifest's policy. Subsequent `manifest apply` does **not** replace that policy. To add or revoke controllers, change `control.policy` and re-enroll affected Hosts with `host bootstrap --replace` from a trusted operator. Re-pass all required `--env NAME` flags.
@@ -103,7 +109,7 @@ jobs:
           persist-credentials: false
       - name: Install basedef
         env:
-          BASEDEF_VERSION: v0.4.0
+          BASEDEF_VERSION: v0.5.0
         run: |
           curl -fsSL "https://raw.githubusercontent.com/kush-js/basedef/$BASEDEF_VERSION/install.sh" -o "$RUNNER_TEMP/install.sh"
           sh "$RUNNER_TEMP/install.sh"

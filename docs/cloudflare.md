@@ -47,7 +47,45 @@ After proxy activation the agent reads the zone's `settings/ssl`. It accepts `st
 
 **Only with explicit zone-wide approval:** `set_strict: true` plus **Zone Settings Edit** lets the agent change Off, Flexible or Full to Full (strict) and check the returned value. This can affect unrelated sites. A local rollback won't undo the provider change. Return to `set_strict: false` and a read-only settings grant after the approved change; keep DNS Edit for ACME.
 
-For a new name, now create a **proxied** A record pointing to `edge` and a proxied AAAA only if that path works. For an existing name, keep it proxied throughout. basedef doesn't create or switch those records. Wait for edge certificate coverage, then run the visitor checks below.
+By default, create a **proxied** A record pointing to `edge` yourself, and a proxied AAAA only if that path works. For an existing name, keep it proxied. For automatic address records, use the opt-in below instead. Wait for edge certificate coverage, then run the visitor checks below.
+
+## Manage public DNS automatically
+
+Add **`manage_dns: true`** under `ingress.tls.cloudflare` to let each ingress agent create and maintain Cloudflare A/AAAA records for its routes. This is separate from the temporary TXT records for Let's Encrypt. Omit the flag or set it to `false` to keep manual DNS. It works with Caddy or HAProxy and with DNS-01 or supplied certificates. It does not manage Tunnel CNAMEs.
+
+For example, merge these settings into the [API Base](examples/basedef.yml) without an existing `ingress` block. Replace the hostname, SSH destination and zone ID first:
+
+```yaml
+hosts:
+  edge:
+    address: deploy@edge
+ingress:
+  hosts: [edge]
+  routes: {api.example.org: api}
+  tls:
+    cloudflare:
+      zone_id: "0123456789abcdef0123456789abcdef"
+      token: dotenv://CF_API_TOKEN
+      proxied: true
+      manage_dns: true
+```
+
+- **Bootstrap and DNS are independent.** `address` can permanently point to a Tailscale IP or MagicDNS name. The agent never uses that address, your laptop or a CI runner to determine the public record. With `control.transport: iroh`, a Deploy runner uses the public control pins, not SSH.
+- **Default: one A record per ingress Host per route.** The agent makes a direct HTTPS request to Cloudflare's `/cdn-cgi/trace` from inside its container to discover its outbound IPv4 address. It doesn't send the API token to the discovery endpoint. The observed address must actually accept incoming TCP 443 on this Host. This is **not** guaranteed behind NAT, an exit node, outbound proxy or external load balancer.
+- **Optional override:** `hosts.edge.public_ips: [auto4, auto6]` requests both families. `[auto6]` publishes only IPv6. Instead of an `auto4` or `auto6` entry, supply the actual public IP as a string. A literal bypasses discovery for that family. Only enable IPv6 if the agent has IPv6 egress for `auto6` and the inbound IPv6 path works. The list replaces the IPv4 default. Private, Tailscale, loopback and special-use addresses are rejected.
+- **Permissions:** scope the token to this zone. Allow zone lookup, DNS reads and DNS Edit, including when supplying your own TLS certificate. With `proxied: true`, keep Zone Settings Read and Full (strict). With `proxied: false` the agent publishes DNS-only records, exposing the origin address. Only `set_strict: true` authorizes a zone-wide SSL change.
+- **Ownership:** use a fresh hostname. The agent tags its records with a `basedef:` comment tied to the Base and enrolled Host identity. It won't adopt manual A/AAAA records, overwrite another Host's address or replace a CNAME. Conflicts stop the address batch even if the existing IP matches. Keep the ownership comments intact. For existing production records, leave management off until you've planned a deliberate cutover.
+
+Apply the full reviewed Manifest on affected Hosts. Publication runs after the proxy activates and any required SSL audit succeeds. A local route needs a backend; a dedicated load balancer has remote listeners even before the applications are ready, so [deploy backend Hosts first](load-balancers.md#haproxy-in-upstream-only-mode). The agent checks addresses during ingress reconciliation, including normal hourly maintenance. To check sooner, run:
+
+```sh
+basedef --host edge ingress sync
+basedef --host edge audit
+```
+
+`ingress sync` uses the installed Manifest, not local edits. It can change public traffic. The agent checks all candidate names before sending one [Cloudflare batch](https://developers.cloudflare.com/dns/manage-dns-records/how-to/batch-record-changes/) per ingress Host. Identical records need no write. Cloudflare propagation isn't atomic. If a write times out, inspect the provider before retrying. DNS is external state: a Service rollback doesn't revert records.
+
+**No automatic deletion.** Disabling the option, changing families, dropping a route or retiring a Host does not delete public records. To retire a record, first disable management and Apply on its managing Host, then review and remove the exact record in Cloudflare. Remove stale addresses before re-enabling, especially after a Host identity change.
 
 ## Tunnel: connect without an inbound application port
 

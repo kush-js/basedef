@@ -150,7 +150,8 @@ and additional names are allowed. Clients must trust the issuer.
 
 Omit `email`, `staging` and `tunnel`. For orange-cloud origins, keep the
 `tls.cloudflare` block with `proxied: true` to restrict access to Cloudflare
-and verify Full (strict). Custom certificates need no DNS Edit permission.
+and verify Full (strict). Custom certificates need no DNS Edit permission
+unless the agent is also managing public addresses.
 Cloudflare Origin CA certificates are intended for proxied traffic, not
 direct browser access.
 
@@ -660,6 +661,15 @@ Adopt Kamal's push-from-anywhere model:
 
 ### Modes
 
+- **Upstream-only**: set `ingress.upstream_only: true` to reserve ingress Hosts
+  for agent and proxy only. HAProxy balances one private listener per remote
+  Host. Each listener reaches only that pinned iroh peer; the receiving agent
+  chooses a ready replica. See the [Manifest](docs/examples/upstream.yml).
+- **Optional public DNS**: `ingress.tls.cloudflare.manage_dns` publishes
+  address records for activated routes. Each ingress Host owns only tagged
+  records for its enrolled identity. Discover public egress IPv4 by default
+  or select `public_ips` on the Host. Never use the SSH address as an origin.
+  No implicit adoption, record deletion or change to zone SSL settings.
 - **Reverse proxy**: Caddy (default) or HAProxy publishes only TCP 443. Service
   containers publish nothing; the proxy reaches them over the Docker network or Wire.
 - **Cloudflare Tunnel**: `cloudflared` container establishes outbound

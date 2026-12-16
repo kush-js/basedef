@@ -1,6 +1,6 @@
 //! Desired state, destination overlays, and validation before any Host changes.
 
-use crate::{control, ingress, secrets, wire};
+use crate::{control, ingress, secrets, tls::dns::address, wire};
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use serde_yaml_ng::Value;
@@ -55,6 +55,8 @@ pub struct Site {
 pub struct Host {
     pub site: Option<String>,
     pub address: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub public_ips: Option<Vec<address::PublicIp>>,
     pub endpoint: Option<String>,
     pub tags: Vec<String>,
 }
@@ -316,6 +318,8 @@ impl Manifest {
                     "invalid address for {name}"
                 );
             }
+            address::validate(host.public_ips.as_deref())
+                .with_context(|| format!("{name}: invalid public_ips"))?;
             if let Some(endpoint) = &host.endpoint {
                 ensure!(
                     endpoint.parse::<iroh::EndpointId>().is_ok(),

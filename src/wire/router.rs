@@ -432,6 +432,44 @@ impl Switchboard {
             .local_addr()?)
     }
 
+    // Seed the usual endpoint reuse path with a loopback-only identity. No
+    // public discovery, relay or port mapping is needed for colocated Hosts.
+    #[cfg(test)]
+    pub(crate) async fn apply_loopback(
+        &mut self,
+        ctx: &Context,
+        m: &Manifest,
+        bridge: Ipv4Addr,
+        lookup: &iroh::address_lookup::memory::MemoryLookup,
+    ) -> Result<()> {
+        use iroh::{
+            EndpointAddr,
+            endpoint::{NetReportConfig, PortmapperConfig},
+        };
+
+        let key = super::wire_key(ctx)?;
+        let endpoint = Endpoint::builder(presets::Minimal)
+            .secret_key(key.clone())
+            .alpns(vec![format!("basedef/wire/2/{}", m.base).into_bytes()])
+            .portmapper_config(PortmapperConfig::Disabled)
+            .net_report_config(NetReportConfig::minimal())
+            .clear_ip_transports()
+            .bind_addr("127.0.0.1:0")?
+            .address_lookup(lookup.clone())
+            .bind()
+            .await?;
+        lookup.add_endpoint_info(
+            EndpointAddr::new(endpoint.id()).with_ip_addr(endpoint.bound_sockets()[0]),
+        );
+        self.endpoint = Some(endpoint);
+        let topology = Topology {
+            bridge,
+            inbound: Ipv4Addr::LOCALHOST,
+            destinations: BTreeMap::new(),
+        };
+        self.apply(ctx, m, topology, Some(key)).await
+    }
+
     pub(super) async fn apply(
         &mut self,
         ctx: &Context,

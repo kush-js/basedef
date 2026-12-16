@@ -4,6 +4,51 @@
 
 How do you keep the public listener off your application Hosts? Place the proxy with `ingress.hosts` and the replicas with `services.api.hosts`. These are independent decisions. A second API Host gives the proxy another backend. A second **ingress** Host gives clients another way in only if something outside basedef sends traffic to it.
 
+## HAProxy in upstream-only mode
+
+Use **three Hosts and one Service**. The `front` Host runs only the basedef agent and HAProxy for this Base. HAProxy terminates public TLS, checks the two independent HTTP paths and sends traffic through the local agent. The agent connects to the selected backend over the encrypted iroh Wire. Neither API Host publishes its application port.
+
+```mermaid
+flowchart TD
+    subgraph F[Host: front]
+        H[HAProxy] -->|per-Host listeners| B[basedef agent]
+    end
+    C[HTTPS client] -->|TCP 443| H
+    B -->|iroh| A1[Agent on api-1]
+    B -->|iroh| A2[Agent on api-2]
+    A1 -->|private HTTP| S1[api replica on api-1]
+    A2 -->|private HTTP| S2[api replica on api-2]
+```
+
+Save the following as `basedef/basedef.yml`. Replace the SSH destinations, domain, email and registry repository. The SSH names can be private Tailscale names; they need to work for bootstrap, not public HTTPS. The same `api` image must serve HTTP on `0.0.0.0:3000` and return 200 on `/health` on both machines.
+
+[Download upstream.yml](examples/upstream.yml)
+
+`upstream_only: true` is a placement guard. `manifest check` rejects any Service or accessory on an ingress Host, a missing backend Callsign, non-iroh Wire transport, a Tunnel connector or an effective Deadbolt dependency on the ingress Host. Use `dotenv://` for a Cloudflare token on that Host. Backend Hosts can still use Deadbolt. The guard doesn't delete old containers or police unrelated Docker projects. Omit it for mixed placement or companion containers.
+
+**Bring up the backends first.** With Docker installed, SSH destinations verified and `v42` pushed to the registry, enroll every Host and review the public pins. Keep credentials for pulling private images on the backend Hosts.
+
+```sh
+basedef manifest check
+basedef host bootstrap
+basedef --host api-1,api-2 manifest apply
+basedef deploy api -P --version v42
+basedef status api
+```
+
+Check for one ready `v42` replica on **each** API Host. For direct Let's Encrypt validation, point public DNS to `front` and allow TCP 443 before applying ingress. Alternatively enable [automatic Cloudflare records](cloudflare.md#manage-public-dns-automatically) in the commented block and allow Cloudflare to reach `front` on 443. Never point public records at the application Hosts.
+
+```sh
+basedef --host front manifest apply
+basedef --host front switchboard routes
+basedef --host front ingress logs -n 20
+curl -fsS https://api.example.org/health
+```
+
+A subsequent `basedef deploy api -P --version v43` rolls the same image across `api-1` and `api-2`, one Host at a time. It doesn't deploy anything on `front`. For a canary, use `basedef --host api-1 deploy api -P --version v43` and verify before updating `api-2`. `replicas` is **per Host**: set it to `2` for four containers total. HAProxy still sees two remote Host targets.
+
+During a backend outage, allow time for health checks to remove the failing path. Requests in flight can fail. The remaining healthy Host continues serving new requests; the recovered one rejoins after a successful check. A single `front` is still one point of failure for public traffic. [Add a second ingress Host](#add-a-second-public-entry-point) if needed.
+
 ## Start with the pool you need
 
 In the [example Manifest](examples/basedef.yml), `api` runs on `edge`. Put ingress on `edge` too and set `services.api.replicas: 2` for a simple local pool. Apply, then deploy `api` to create the extra replica. Caddy or HAProxy dials each ready container directly on port `3000`. A port suffices for local ingress; removing the Callsign would also remove the API's inbound Wire route.

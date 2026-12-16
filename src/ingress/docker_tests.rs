@@ -159,6 +159,30 @@ async fn exercise_switch(ctx: &Context) -> Result<()> {
         "failed to restore pre-audit config"
     );
 
+    // DNS-only publication with a supplied certificate still requires the
+    // provider credential. Restore the serving proxy if it isn't available.
+    let mut managed = orange.clone();
+    let cf = managed
+        .ingress
+        .as_mut()
+        .unwrap()
+        .tls
+        .cloudflare
+        .as_mut()
+        .unwrap();
+    cf.proxied = false;
+    cf.manage_dns = true;
+    managed.ingress.as_mut().unwrap().proxy = Proxy::Haproxy;
+    let err = apply(ctx, &managed, port).await.unwrap_err();
+    ensure!(
+        format!("{err:#}").contains("opening agent secret file"),
+        "{err:#}"
+    );
+    ensure!(
+        get(port, &new_ca, domain).await?.0 == 200,
+        "lost serving proxy after failed DNS publication"
+    );
+
     // A still-valid cached DNS-01 certificate needs neither a Cloudflare
     // request nor a Caddy DNS plugin. Keep the test chain in staging only.
     let mut dns = orange.clone();

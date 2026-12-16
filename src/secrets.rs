@@ -275,7 +275,7 @@ pub async fn check(ctx: &Context, m: &Manifest) -> Result<()> {
     Ok(())
 }
 
-fn uses_deadbolt(m: &Manifest, host: &str) -> bool {
+pub(crate) fn uses_deadbolt(m: &Manifest, host: &str) -> bool {
     refs(m, host).any(|(_, _, r)| {
         matches!(
             Reference::parse(r, m.secrets.provider),

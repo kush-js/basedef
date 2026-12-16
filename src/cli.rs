@@ -282,14 +282,15 @@ services:
     # Optional: read only these names from basedef/secrets (or secrets.env_file).
     # env:
     #   secret: [DATABASE_URL, API_KEY]
-# Add ingress when this name points to your Host:
+# Point DNS to the ingress Host, or explicitly enable Cloudflare manage_dns.
+# For a dedicated iroh front Host, see https://basedef.sh/docs/load-balancers/
 # ingress:
 #   proxy: caddy  # default; or haproxy
 #   hosts: [dev]
 #   routes: {api.example.com: api}
 #   tls:
 #     email: ops@example.com
-#     cloudflare: {zone_id: YOUR_ZONE_ID, token: env://CF_API_TOKEN, proxied: true}
+#     cloudflare: {zone_id: YOUR_ZONE_ID, token: env://CF_API_TOKEN, proxied: true, manage_dns: false}
 "#;
 
 fn selected(m: &Manifest, hosts: &[String], service: &str) -> Result<Vec<String>> {

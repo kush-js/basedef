@@ -98,6 +98,12 @@ flowchart LR
 
 [Walk through the example](docs/examples.md#connect-three-hosts) · [Production overlay](docs/examples/basedef.prod.yml) · [Architecture and trust boundaries](docs/architecture.md)
 
+### One API, two private Hosts, one public listener
+
+Put `hosts: [api-1, api-2]` on the `api` Service and set its `callsign`, `port` and HTTP health path. Set `ingress.hosts: [front]`, `proxy: haproxy` and `upstream_only: true`. One `basedef deploy api` updates both backend Hosts. The front Host runs just the agent and HAProxy. It terminates TLS on TCP 443 and sends requests to healthy backends over iroh. [Three-Host recipe](docs/load-balancers.md#haproxy-in-upstream-only-mode) · [Download the Manifest](docs/examples/upstream.yml)
+
+Keep Tailscale SSH for [bootstrap](docs/control-and-ci.md#bootstrap-with-tailscale-then-deploy-over-iroh). Public DNS stays manual by default. With `ingress.tls.cloudflare.manage_dns: true`, the ingress agent maintains its own A/AAAA records using the public egress IPv4 or explicit `hosts.front.public_ips`. [Review ownership and NAT limits](docs/cloudflare.md#manage-public-dns-automatically) before enabling it.
+
 ## Deploy your own application
 
 For a full production file, run `basedef --manifest basedef/basedef.prod.yml deploy api`. For a fragment merged over the default file, use `basedef -d prod deploy api` instead. [Choose one layout](docs/project-layout.md) and use the same selector for validation, Apply and Deploy.

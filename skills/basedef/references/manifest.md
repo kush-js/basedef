@@ -27,6 +27,10 @@ Prefer one Base per environment, with separate Services for independently releas
 
 For separate repositories, use one reviewed deployment checkout with public pins. Scope each CI grant and command to one Service, e.g. `basedef deploy api -P --version "$API_TAG"`. Deploy dependencies first. Never apply separate per-app fragments to the same Base: Apply installs a complete Manifest on each selected Host. An unqualified `deploy` selects all matching Services, not just the repository that changed.
 
+## One Service on several Hosts
+
+Use one `services.api` with `hosts: [api-1, api-2]`. A single Deploy targets both; `replicas` is per Host. Use `boot.limit: 1` for sequential rollout. With `callsign: api`, `port: 3000` and `health.path: /health`, set `ingress.hosts: [front]`, `ingress.routes: {api.example.org: api}`, `ingress.proxy: haproxy` and `ingress.upstream_only: true` to run only the agent and HAProxy on `front`. Use an iroh Wire. Check for conflicting placements, Tunnel or local Deadbolt requirements. See [traffic](traffic.md) before publishing.
+
 ## Multi-Host pattern
 
 Adapt this shape. Addresses and repositories are examples; never run it unmodified.

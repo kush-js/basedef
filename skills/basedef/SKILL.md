@@ -1,11 +1,11 @@
 ---
 name: basedef
-description: Configure, deploy and troubleshoot Linux Docker Services with basedef. Use for basedef/basedef.yml Manifests, Host enrollment and upgrades, Kamal migrations, CI Deploys, Caddy or HAProxy, Cloudflare DNS-01 or Tunnel, Wire networking over iroh, WireGuard, Tailscale or Headscale, Callsigns, secret rotation, Docker logs, OTLP log export, readiness failures and rollback. Distinguish review from authorization to change a live Base.
+description: Configure, deploy and troubleshoot Linux Docker Services with basedef. Use for basedef/basedef.yml Manifests, Host enrollment and upgrades, Kamal migrations, CI Deploys, Caddy or HAProxy, upstream-only load balancing, managed Cloudflare DNS, DNS-01 or Tunnel, Wire networking over iroh, WireGuard, Tailscale or Headscale, Callsigns, secret rotation, Docker logs, OTLP log export, readiness failures and rollback. Distinguish review from authorization to change a live Base.
 license: MIT
-compatibility: Targets basedef 0.4.0 on Linux. Local review needs project files. Validation needs the CLI. Bootstrap and builds require Docker access. Remote operations need authorized Host access.
+compatibility: Targets basedef 0.5.0 on Linux. Local review needs project files. Validation needs the CLI. Bootstrap and builds require Docker access. Remote operations need authorized Host access.
 metadata:
   author: kush-js
-  version: "1.4.2"
+  version: "1.5.0"
 ---
 
 # Operate basedef
@@ -59,7 +59,7 @@ These are alternatives, not a script to run in sequence. Use the narrowest comma
 
 ## Safety rules
 
-- Confirm the exact target and authorization before live mutations. Get explicit approval for `--replace`, removal, pruning, releasing a lock, database/volume changes, changes to trust or public exposure, or `set_strict: true` (zone-wide). Never bypass a pin mismatch, disable certificate verification, or expose a private port to fix connectivity.
+- Confirm the exact target and authorization before live mutations. Get explicit approval for `--replace`, removal, pruning, releasing a lock, database/volume changes, changes to trust or public exposure (including `manage_dns: true` and any sync that can change public records), or `set_strict: true` (zone-wide). Never bypass a pin mismatch, disable certificate verification, or expose a private port to fix connectivity.
 - Don't request, read out, echo or commit private keys, env files, vault values, temporary Deploy tokens, OIDC JWTs or pairing codes. Refer to names and paths. `auth token` prints a credential; leave issuing and securely transferring it to the operator unless specifically authorized. Never run `env`, `printenv` or unfiltered Docker inspection to check secret injection.
 - Don't expand permissions to bypass an error. A Deploy credential may only pull and deploy approved registry versions. It cannot run Status, logs, rollback, Apply or `--local-image`. Don't fall back to SSH or Docker access on denial.
 - Don't equate `--yes` with consent. `service remove` and `accessory remove` discard all local Releases. `accessory boot` and `reboot` stop the previous instance first. Protect data and establish a restore path before acting.

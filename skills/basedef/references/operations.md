@@ -33,6 +33,7 @@ Use an explicit immutable version in split builds. Without one, a prebuilt opera
 
 Check the operator CLI and the running agent separately. With approved access on the target Engine, `docker exec bd-demo-agent /basedef --version` reports the agent version for the `demo` Base. Substitute the verified Base name.
 
+- From v0.4.x to v0.5.0, keep the old Manifest and upgrade all agents before adding `public_ips`, `manage_dns` or `upstream_only`. Neither feature is enabled on upgrade. Removing settings and applying again does not delete provider records.
 - From v0.3.x to v0.4.0, update the CLI for `output` and exclude `basedef/logs/` from Git and Docker. Upgrade agents before applying top-level `logging` or workload `logging.otel`. Avoid replacing persistent accessories just to enable export.
 - From v0.2.x to v0.3.0, add `basedef/secrets*` to Git and Docker exclusions **before** moving Manifests, pins, secrets and hooks into `basedef/`. Never move `$HOME/.basedef/controller.key`. Upgrade agents before applying `health.on_failure` or managing accessories. Check existing probes first: the new supervisor monitors installed Releases.
 - From v0.2.0 to v0.2.1, replace agents one Host at a time with `basedef --host NAME host bootstrap --replace`, repeating every required `--env NAME`. Preserve the state volume, compare public pins and verify fresh connections between replacements. Update affected agents before applying `wire.tailscale.login_server`.
