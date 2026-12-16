@@ -155,7 +155,7 @@ Services overlap old and new replicas during rollout. Accessories are stop-first
 
 | Command | Effect |
 | --- | --- |
-| `basedef host access [--yes]` | Set up [opkssh + Pigeons](opkssh.md) for one Ubuntu Host, or renew the developer login from a verified profile. No Docker or Deploy. |
+| `basedef host access [--yes]` | Set up [opkssh + Pigeons](opkssh.md) for one Linux Host, or renew the developer login from a verified profile. No Docker or Deploy. |
 | `basedef host cloud-init [--yes]` | Write [first-boot user data](opkssh.md#new-vps-with-cloud-init) to `basedef/<base>.<host>.cloud-init.sh` locally. No existing SSH path required. |
 | `basedef host setup [--opkssh] [--yes] [--env NAME] [--replace] [--offline]` | Prepare Docker, then bootstrap the agent without applying or deploying. Remote preparation needs approval for Docker installation, enabling Docker at boot and root-equivalent group access. On `local`, require an existing Engine. [Prerequisites](getting-started.md#prepare-a-remote-host). |
 | `basedef host bootstrap [--opkssh] [--env NAME] [--replace] [--offline]` | Install or start the Host agent through Docker. `--env` is repeatable and takes names of exported variables. `--replace` replaces the agent and enrollment policy while keeping state. Pass all required variables again. |
@@ -174,7 +174,7 @@ Services overlap old and new replicas during rollout. Accessories are stop-first
 
 ### Private SSH options
 
-Use `host access` for access alone, or pass `--opkssh` to `host setup` or `host bootstrap` to also enroll through the resulting route. The [SSH guide](opkssh.md) covers prerequisites and recovery. Select one Host. This feature requires **basedef v0.10.0 or later**.
+Use `host access` for access alone, or pass `--opkssh` to `host setup` or `host bootstrap` to also enroll through the resulting route. The [SSH guide](opkssh.md) covers prerequisites and recovery. Select one Host. Use **basedef v0.11.0 or later** for cross-distribution support. `--ssh-user` names an existing account on that image, not the distribution or necessarily the initial SSH user.
 
 | Option | Meaning |
 | --- | --- |

@@ -31,12 +31,20 @@ Check for a safe maintenance window. Replacing an agent interrupts that Host's D
 To reproduce the current guide's Linux or macOS CLI version:
 
 ```sh
-curl -fsSL https://basedef.sh/install.sh | BASEDEF_VERSION=v0.10.0 sh
+curl -fsSL https://basedef.sh/install.sh | BASEDEF_VERSION=v0.11.0 sh
 export PATH="$HOME/.local/bin:$PATH"
 basedef --version
 ```
 
-The installer selects the operator's architecture. **Installing the CLI never upgrades a Host.** New enrollments and upgrades ask each target Engine to pull the corresponding Linux AMD64 or ARM64 image, for example `ghcr.io/kush-js/basedef:v0.10.0`. The tag is the CLI version, not your application's version or `latest`. The CLI checks the executable's reported version before granting it access to the Docker socket. Use only trusted releases.
+The installer selects the operator's architecture. **Installing the CLI never upgrades a Host.** New enrollments and upgrades ask each target Engine to pull the corresponding Linux AMD64 or ARM64 image, for example `ghcr.io/kush-js/basedef:v0.11.0`. The tag is the CLI version, not your application's version or `latest`. The CLI checks the executable's reported version before granting it access to the Docker socket. Use only trusted releases.
+
+## From v0.10.x to v0.11.0
+
+Upgrade the **operator CLI** and pinned CI checksums. No Manifest edits, re-enrollment, agent replacement or changes to a working Ubuntu installation are required. Keep the verified SSH profiles and Host pins. A profile is enough for renewal; don't run installation again to upgrade the CLI.
+
+For a new [Linux SSH Host](opkssh.md), choose the account that actually exists on the image. An old `*.cloud-init.sh` embeds the old Ubuntu-only installer: move unused user data aside and regenerate it with the new CLI. Never copy another VPS's generated keys. Verify the new Host through the provider console before relying on the new route.
+
+`host setup --yes` can now install Docker on more [Linux package systems](hosts.md#bootstrap-or-setup). Review targets and permissions before automating it. For a pre-provisioned Engine, `host bootstrap` still skips Docker installation and group changes.
 
 ## From v0.9.x to v0.10.0
 

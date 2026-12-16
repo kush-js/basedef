@@ -2,10 +2,10 @@
 name: basedef
 description: Configure, deploy and troubleshoot Linux Docker Services with basedef. Use for basedef/basedef.yml Manifests, local Deploy plans, JSON and JSONL automation, opkssh and Pigeons setup over SSH or cloud-init, Host enrollment and upgrades, Kamal migrations, CI Deploys, Caddy or HAProxy, upstream-only load balancing, managed Cloudflare DNS, DNS-01 or Tunnel, Wire networking over iroh, WireGuard, Tailscale or Headscale, Callsigns, secret rotation, Docker logs, OTLP log export, readiness failures and rollback. Distinguish review from authorization to change a live Base.
 license: MIT
-compatibility: Targets basedef v0.10.0 on Linux, macOS or Windows, deploying to Linux Docker Engines. Automated opkssh access needs a macOS or Linux operator and an Ubuntu Host. Cloud-init generation and Manifest validation are local. Check --help on older CLIs. Bootstrap and builds require Docker access. Remote operations need authorized Host access.
+compatibility: Targets basedef v0.11.0 on Linux, macOS or Windows, deploying to Linux Docker Engines. Automated opkssh access needs a macOS or Linux operator and a Linux Host with OpenSSH server and a supported service manager. Cloud-init generation and Manifest validation are local. Check --help on older CLIs. Bootstrap and builds require Docker access. Remote operations need authorized Host access.
 metadata:
   author: kush-js
-  version: "1.10.0"
+  version: "1.11.0"
 ---
 
 # Operate basedef
@@ -18,7 +18,7 @@ Read only the references needed for the request. Paths are relative to this skil
 
 - [Manifest authoring](references/manifest.md): create or review YAML, migrate from Kamal, deploy [multiple applications on one Base](https://basedef.sh/docs/multiple-apps/) or split a Base across Hosts. See the [CLI quick reference](https://basedef.sh/docs/quick-reference/) for terminology.
 - [Networking and TLS](references/traffic.md): choose Wires, validate opt-in Callsigns and Host-qualified names, check cross-Base import/export permissions, expose an HTTPS endpoint or rotate an origin certificate.
-- [Access and secrets](references/access.md): set up optional opkssh and Pigeons through existing SSH or cloud-init on a new Ubuntu VPS, enroll Hosts or controllers, change policy, set up GitHub Actions OIDC, dotenv, [Deadbolt from a laptop](https://basedef.sh/docs/deadbolt/) or 1Password.
+- [Access and secrets](references/access.md): set up optional opkssh and Pigeons through existing SSH or cloud-init on a new Linux VPS, enroll Hosts or controllers, change policy, set up GitHub Actions OIDC, dotenv, [Deadbolt from a laptop](https://basedef.sh/docs/deadbolt/) or 1Password.
 - [Operations and recovery](references/operations.md): exact command choices, rollout ordering, diagnostics, failed candidates, pruning and data safety.
 
 For longer worked examples, the public manual includes [OpenTelemetry log export](https://basedef.sh/docs/telemetry/), [project layout and migration](https://basedef.sh/docs/project-layout/), [health recovery](https://basedef.sh/docs/health/), a [local rollback exercise](https://basedef.sh/docs/first-deploy/), [three-Host lab](https://basedef.sh/docs/multi-host/), [Kamal migration](https://basedef.sh/docs/kamal/), [CI workflows](https://basedef.sh/docs/ci-recipes/) and [incident recovery](https://basedef.sh/docs/recovery/). These are optional references, not permission to run a lab or change an environment.

@@ -2,7 +2,7 @@
 
 [Docs](README.md) · [Skill source](../skills/basedef/SKILL.md) · [Agent Skills specification](https://agentskills.io/specification)
 
-Skill **v1.10.0** targets [basedef v0.10.0](getting-started.md#install-basedef). It distinguishes [private SSH setup](opkssh.md) on existing servers from cloud-init on new VPSs, explains how to preview Deploys and interpret JSON and JSONL, and covers troubleshooting Services, Wire, ingress, credentials and logs. It is not the **Host agent**. Installing or updating the skill neither installs the `basedef` binary nor authorizes changes.
+Skill **v1.11.0** targets [basedef v0.11.0](getting-started.md#install-basedef). It distinguishes [private SSH setup](opkssh.md) on existing Linux Hosts from cloud-init on new VPSs, checks the Host account and service manager, explains how to preview Deploys and interpret JSON and JSONL, and covers troubleshooting Services, Wire, ingress, credentials and logs. It is not the **Host agent**. Installing or updating the skill neither installs the `basedef` binary nor authorizes changes.
 
 ## Install from GitHub
 
@@ -31,7 +31,7 @@ The first two commands check installed skills and refresh just `basedef`. The la
 - “Review this `basedef/basedef.yml` and its production overlay. Show the effective Host list, public listeners and missing secret references. Don't contact any Hosts.”
 - “We built API image `v42` separately. Plan a canary on `edge` using the installed configuration. Don’t apply local edits or contact any Hosts.”
 - “The orange-cloud endpoint returns 526. Separate edge and origin checks. Don't change the zone or print secret values.”
-- “Prepare cloud-init for a new Ubuntu VPS using our restricted OIDC issuer and the approved Linux account. Save user data locally; do not contact the VPS or deploy anything.”
+- “Prepare cloud-init for a new Linux VPS using our restricted OIDC issuer and the approved Linux account. Save user data locally; do not contact the VPS or deploy anything.”
 
 A good response identifies the destination and target Hosts, separates read-only checks from changes, and states what would prove success. A plan is not a deployment.
 

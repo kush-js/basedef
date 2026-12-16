@@ -45,7 +45,7 @@ The [shell](install.sh) and [PowerShell](install.ps1) installers fetch the lates
 
 The same release publishes a [multi-architecture agent](https://github.com/kush-js/basedef/pkgs/container/basedef) for Linux AMD64 and ARM64. Bootstrap pulls the tag matching your CLI, not `latest`. For a registry-free agent install, use `basedef host bootstrap --offline`. The macOS and Windows executables include both Linux architectures. No separate agent download, WSL or Linux CLI installation is required. To update an enrolled Host without changing its policy or environment, [upgrade one Host at a time](docs/upgrading.md#upgrade-an-enrolled-host) with `basedef --host edge host upgrade`.
 
-**New in [v0.10.0](https://github.com/kush-js/basedef/releases/tag/v0.10.0):** set up [private SSH with opkssh and Pigeons](docs/opkssh.md) over an existing connection or provision a new Ubuntu VPS with cloud-init. [Updating the CLI](docs/upgrading.md#from-v09x-to-v0100) alone changes nothing on your Hosts.
+**New in [v0.11.0](https://github.com/kush-js/basedef/releases/tag/v0.11.0):** [Private SSH](docs/opkssh.md) now works beyond Ubuntu, including on Alpine with OpenRC. Use a trusted connection or provision from cloud-init without opening port 22. [Updating the CLI](docs/upgrading.md#from-v010x-to-v0110) alone changes nothing on your Hosts.
 
 **Upgrading from v0.2.x?** [Move your project files](docs/project-layout.md#migrate-an-existing-project) before using the new CLI. Installing it leaves existing Host agents untouched. Follow the [upgrade guide](docs/getting-started.md#change-or-upgrade) to update agents without losing their identities.
 
@@ -126,7 +126,7 @@ Every new Service replica must pass readiness before cutover. By default a runni
 
 Run `basedef init` in your application repository. It creates `basedef/basedef.yml`, a private secrets template, inactive hook samples and Git and Docker ignore rules. Set a unique Base name, change `hosts.dev.address` to your SSH destination, and edit the `api` image repository, port and readiness path.
 
-Verify the SSH host key first. `host setup --yes` authorizes Docker installation on Debian or Ubuntu, enabling Docker at boot and **root-equivalent Docker access** for the SSH account. To enroll an existing Engine without changing startup settings, use `basedef --host dev host bootstrap` instead.
+Verify the SSH host key first. `host setup --yes` authorizes [Docker installation on Linux](docs/hosts.md#bootstrap-or-setup), enabling Docker at boot and **root-equivalent Docker access** for the SSH account. To enroll an existing Engine without changing startup settings, use `basedef --host dev host bootstrap` instead.
 
 ```sh
 basedef manifest check
@@ -135,7 +135,7 @@ basedef --host dev host setup --yes
 
 Review and commit the public pins in `basedef/<base>.pins.yml`. Keep your controller key and secrets private. Docker Engine and containerd run on the Host; the basedef agent stays in Docker.
 
-**Optional [private SSH bootstrap](docs/opkssh.md):** `basedef --host dev host access` installs opkssh and Pigeons through a trusted existing SSH connection. For a new Ubuntu VPS, `basedef --host dev host cloud-init` writes first-boot user data instead. Both use your own restricted OIDC provider and native OpenSSH. These opt-in systemd services run independently of Docker. Add `--opkssh` to `host setup` or `host bootstrap` to enroll through the verified route.
+**Optional [private SSH bootstrap](docs/opkssh.md):** `basedef --host dev host access` installs opkssh and Pigeons through a trusted existing SSH connection. For a new Linux VPS, `basedef --host dev host cloud-init` writes first-boot user data instead. Both use your own restricted OIDC provider and native OpenSSH. These opt-in Host services run independently of Docker. Add `--opkssh` to `host setup` or `host bootstrap` to enroll through the verified route.
 
 Review the **whole** Manifest before deploying. By default `basedef deploy api` runs `manifest apply` once on all selected Hosts, then releases only `api`. That first step can change networking, public routes and dotenv values. Narrow both steps with `--host`, `--site` or `--tag`. Deploy tokens and GitHub OIDC automatically use installed settings instead.
 

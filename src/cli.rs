@@ -242,7 +242,7 @@ enum Auth {
 enum HostCmd {
     /// Install or renew opkssh + Pigeons for one Host, without touching Docker.
     Access(host::access::Login),
-    /// Write a self-contained Ubuntu cloud-init script for a new VPS. No SSH needed.
+    /// Write a self-contained Linux cloud-init script for a new VPS. No SSH needed.
     CloudInit(host::access::Options),
     /// Prepare Docker over SSH, then enroll the containerized agent. Does not deploy Services.
     Setup(Enrollment),

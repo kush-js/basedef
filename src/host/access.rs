@@ -207,7 +207,7 @@ impl Options {
             &policy,
             name,
             "cloud-init",
-            "Write first-boot SSH user data locally",
+            "Write Linux SSH user data (includes outbound HTTP ports for sshd_t on SELinux)",
         )?;
         let (header, rest) = HOST
             .split_once("cloud_issuer=")
@@ -241,7 +241,10 @@ fn install_host(uri: &str, policy: &Policy, path: &Path) -> Result<Profile> {
         policy.issuer, policy.client_id, policy.user
     );
     let remote = format!(
-        "if [ \"$(id -u)\" = 0 ]; then set --; elif sudo -n true; then set -- sudo -n; else exit 77; fi; exec \"$@\" bash -s -- {args} --yes --non-interactive"
+        "if [ \"$(id -u)\" = 0 ]; then set --; \
+         elif command -v sudo >/dev/null && sudo -n true; then set -- sudo -n; \
+         elif command -v doas >/dev/null && doas -n true; then set -- doas -n; \
+         else exit 77; fi; exec \"$@\" sh -s -- {args} --yes --non-interactive"
     );
     let mut child = provision::ssh(uri)
         .arg(remote)
@@ -253,7 +256,7 @@ fn install_host(uri: &str, policy: &Policy, path: &Path) -> Result<Profile> {
     let result = child.wait_with_output()?;
     if matches!(result.status.code(), Some(77 | 255)) {
         bail!(
-            "{uri}: trusted SSH or non-interactive sudo unavailable. Verify the initial SSH host key and access, or ask a VPS administrator to run `sudo bash setup-ssh-host.sh {args}` from the trusted checkout. Save its public JSON line as {} and retry",
+            "{uri}: trusted SSH or non-interactive sudo/doas unavailable. Verify the initial SSH host key and access, or ask a VPS administrator to run `sh setup-ssh-host.sh {args}` as root from the trusted checkout. Save its public JSON line as {} and retry",
             path.display()
         );
     }
@@ -389,7 +392,10 @@ impl Login {
                 &policy,
                 name,
                 action,
-                &format!("Install developer tools and private SSH services via {uri}"),
+                &format!(
+                    "Install developer tools, missing utilities and private SSH via {uri} \
+                     (includes outbound HTTP ports for sshd_t on SELinux)"
+                ),
             )?;
             output::progress(format_args!("[{name}] preparing developer login"));
             self.developer(&policy, None, true)?;

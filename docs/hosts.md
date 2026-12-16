@@ -41,7 +41,7 @@ A client using enrolled iroh pins can omit `address` if it won't bootstrap. Keep
 
 ## Private SSH with your own identity provider
 
-[Set up opkssh and Pigeons](opkssh.md) for normal `ssh` from macOS or Linux to an Ubuntu Host. This opt-in path runs two systemd units independent of Docker. Existing machine: `host access` uses the trusted `address` once. New machine: `host cloud-init` creates user data without SSH; omit `address` and use the public profile from the provider console. Reuse that profile for other developers and credential renewal.
+[Set up opkssh and Pigeons](opkssh.md) for normal `ssh` from macOS or Linux to a Linux Host. This opt-in path runs two Host services independent of Docker. Existing machine: `host access` uses the trusted `address` once. New machine: `host cloud-init` creates user data without SSH; omit `address` and use the public profile from the provider console. Reuse that profile for other developers and credential renewal.
 
 `host setup --opkssh` and `host bootstrap --opkssh` run the access flow first and verify the resulting SSH alias before using it for enrollment. They do not select a new control or Wire transport. Require an explicit approval of the **whole** issuer/client membership for the chosen Linux account before enabling this option.
 
@@ -71,12 +71,23 @@ Expect the intended account and `Linux`. If you plan to reuse an existing Engine
 | Situation | Authorized action | What changes |
 | --- | --- | --- |
 | Existing, working Engine | `basedef --host edge-a host bootstrap` | Install or start the basedef agent through Docker. No package installation or systemd change. |
-| Fresh supported Debian or Ubuntu Host | `basedef --host edge-a host setup --yes` | Prepare Docker over SSH, check access and bootstrap. May install Docker packages, enable Docker at boot and grant the SSH account root-equivalent access. |
+| Fresh Linux Host with a supported package source | `basedef --host edge-a host setup --yes` | Prepare Docker over SSH, check access and bootstrap. May install Docker packages, enable Docker at boot and grant the SSH account root-equivalent access. |
 | Existing local Engine | `basedef --host dev host setup` with a `dev` Host using `address: local` | Check and bootstrap the selected Engine only. No local package installation. |
 | Running agent needs a code update | `basedef --host edge-a host upgrade` | Use the CLI version and existing trust, state and environment. [Upgrade one Host](upgrading.md#upgrade-an-enrolled-host). |
 | Existing agent needs new policy or environment | `basedef --host edge-a host bootstrap --replace` | Replace the container, retaining agent state. Re-pass all `--env NAME` flags. Plan for interruptions. |
 
-`host setup` does not upgrade an existing Docker installation or repair a broken daemon. When reusing an active systemd `docker.service` that's disabled at boot, it enables the service. A working `docker.socket` alone can leave containers offline after reboot. Use `host bootstrap` if you must not change startup policy.
+For remote setup, the SSH user needs root, `sudo -n` or `doas -n` for privileged changes. A working Engine with a usable Unix socket needs no package installation. On a fresh machine, choose an image with a package source for Docker Engine API 1.44+:
+
+| Package manager | Fresh installation |
+| --- | --- |
+| APT | Debian and Ubuntu use Docker's signed repository. Other APT images need a compatible `docker.io` package. |
+| DNF or YUM | Fedora, CentOS, RHEL, Rocky, AlmaLinux and Oracle Linux use Docker's signed RPM packages. The extra repository is transaction-only; manage updates separately. Amazon Linux uses `docker`; other RPM images need `moby-engine` and `docker-cli`. |
+| APK | Alpine needs `docker` and `docker-openrc` in enabled repositories, usually `community`. |
+| pacman, Zypper or XBPS | Uses the distribution's `docker` package. |
+
+Setup starts Docker through systemd, OpenRC, SysV with `update-rc.d`, runit (`/var/service`) or dinit. If the image lacks a compatible package or service manager, install and start Engine through your provisioner, then use `host bootstrap`. Do not substitute Podman's Docker CLI compatibility layer. The separate `host access` and `host cloud-init` commands **never install Docker**.
+
+`host setup` does not upgrade an existing Docker installation or repair a broken daemon. When reusing an active systemd `docker.service` that's disabled at boot, it enables the service. It also adds a running OpenRC Docker service to the default runlevel if missing. A working `docker.socket` alone can leave containers offline after reboot. Use `host bootstrap` if you must not change startup policy.
 
 **None of these Host commands applies the Manifest or deploys Services.** `basedef setup`, without `host`, is different: it assumes Docker works, enrolls selected Hosts, applies the complete configuration, boots missing selected accessories and deploys Services. Use it for an intentional initial rollout, not for checking access.
 

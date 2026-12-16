@@ -1,8 +1,8 @@
 # basedef documentation
 
-[basedef v0.10.0](https://github.com/kush-js/basedef/releases/tag/v0.10.0) runs on Linux, macOS and Windows. It deploys Docker services across Linux hosts and connects them by name on a private Wire. Start with the [private nginx demo](examples.md#run-a-private-web-server) or [upgrade an existing installation](getting-started.md#change-or-upgrade).
+[basedef v0.11.0](https://github.com/kush-js/basedef/releases/tag/v0.11.0) runs on Linux, macOS and Windows. It deploys Docker services across Linux hosts and connects them by name on a private Wire. Start with the [private nginx demo](examples.md#run-a-private-web-server) or [upgrade an existing installation](getting-started.md#change-or-upgrade).
 
-**New in v0.10.0:** [Bootstrap private SSH](opkssh.md) from macOS or Linux using your own OIDC provider. Start with an existing SSH connection or [generate cloud-init user data](opkssh.md#new-vps-with-cloud-init) for a new Ubuntu VPS. SSH access is optional and independent of Docker enrollment.
+**New in v0.11.0:** [Bootstrap private SSH](opkssh.md) on Linux Hosts with your own OIDC provider. Ubuntu and systemd are no longer required. Start with an existing SSH connection or [generate cloud-init user data](opkssh.md#new-vps-with-cloud-init) for a new VPS. SSH access is optional and independent of Docker enrollment.
 
 New to the terminology? Start with the [CLI quick reference](quick-reference.md). For the exact syntax in your version, use `basedef --version` and `basedef <command> --help`. The [original design](../DESIGN.md) also discusses proposals that aren't commands.
 

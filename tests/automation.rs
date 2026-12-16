@@ -275,7 +275,7 @@ fn cloud_init_is_local_private_and_never_overwrites_other_user_data() {
         "--client-id",
         "ops",
         "--ssh-user",
-        "ubuntu",
+        "ec2-user",
     ];
     let file = root.join("basedef/lab.edge.cloud-init.sh");
     let denied = machine(root, &options, 1);
@@ -290,6 +290,16 @@ fn cloud_init_is_local_private_and_never_overwrites_other_user_data() {
     {
         use std::os::unix::fs::PermissionsExt;
         assert_eq!(file.metadata().unwrap().permissions().mode() & 0o077, 0);
+        // Cloud images may only have /bin/sh. Parse the whole artifact without
+        // executing its privileged first-boot operations.
+        assert!(
+            Command::new("/bin/sh")
+                .arg("-n")
+                .arg(&file)
+                .status()
+                .unwrap()
+                .success()
+        );
     }
     fs::write(&file, "my provider settings").unwrap();
     machine(root, &approved, 1);

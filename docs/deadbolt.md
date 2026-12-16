@@ -62,7 +62,7 @@ Choose one enrollment path from your laptop:
 
 - **Already enrolled:** skip straight to Apply.
 - **Docker installed:** verify SSH destinations, then run `basedef host bootstrap`.
-- **No Docker:** on a supported Debian or Ubuntu Host, `basedef --host edge host setup --yes` authorizes [Docker installation and enrollment](hosts.md) over SSH.
+- **No Docker:** on a Linux Host with a supported package manager, `basedef --host edge host setup --yes` authorizes [Docker installation and enrollment](hosts.md) over SSH.
 
 Enroll all Hosts for a multi-Host Wire and verify their public pins. Apply the configuration **before** deploying. Don't use `basedef setup api` yet: it would try to deploy before you join the vault.
 

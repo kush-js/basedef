@@ -40,6 +40,7 @@ Use an explicit immutable version in split builds. Without one, a prebuilt opera
 
 Check the operator CLI and the running agent separately. With approved access on the target Engine, `docker exec bd-demo-agent /basedef --version` reports the agent version for the `demo` Base. Substitute the verified Base name.
 
+- From v0.10.x to v0.11.0, update the CLI and CI pins only. Preserve existing profiles. For a new Linux VPS, regenerate unused older cloud-init scripts with the approved image account. Recheck target selectors before `host setup --yes`: it supports more Linux package managers.
 - From v0.9.x to v0.10.0, update only the operator CLI and any CI pins for [optional private SSH](access.md#private-ssh-with-opkssh-and-pigeons). Don't migrate existing SSH or install access services just because the CLI was upgraded. Exclude `basedef/*.ssh.json` and `basedef/*.cloud-init.sh` from Git and Docker contexts.
 - From v0.8.x to v0.9.0, update only the CLI and relevant CI pins and checksums for local plans, JSON events and unattended mode. Do not replace running Host agents for these features. Recheck hooks for prompts before adopting machine output.
 - From v0.7.x to v0.8.0, no Host upgrade is required. On a new workstation verify `basedef auth id` and request scoped access. Windows `init` writes `.ps1.sample` hooks; check `.ps1` overrides and existing extensionless hooks before deploying. Do not disable script execution policy.
