@@ -31,12 +31,21 @@ Check for a safe maintenance window. Replacing an agent interrupts that Host's D
 To reproduce the current guide's Linux CLI version:
 
 ```sh
-curl -fsSL https://basedef.sh/install.sh | BASEDEF_VERSION=v0.6.0 sh
+curl -fsSL https://basedef.sh/install.sh | BASEDEF_VERSION=v0.7.0 sh
 export PATH="$HOME/.local/bin:$PATH"
 basedef --version
 ```
 
-The installer selects the operator's architecture. **Installing the CLI never upgrades a Host.** New enrollments and upgrades ask each target Engine to pull the corresponding Linux AMD64 or ARM64 image, for example `ghcr.io/kush-js/basedef:v0.6.0`. The tag is the CLI version, not your application's version or `latest`. The CLI checks the executable's reported version before granting it access to the Docker socket. Use only trusted releases.
+The installer selects the operator's architecture. **Installing the CLI never upgrades a Host.** New enrollments and upgrades ask each target Engine to pull the corresponding Linux AMD64 or ARM64 image, for example `ghcr.io/kush-js/basedef:v0.7.0`. The tag is the CLI version, not your application's version or `latest`. The CLI checks the executable's reported version before granting it access to the Docker socket. Use only trusted releases.
+
+## From v0.6.x to v0.7.0
+
+**`deploy` now applies configuration by default.** This is a CLI change. No Manifest migration or Host agent replacement is required. Update operator and CI binaries separately; v0.6.x does not recognize `--skip-apply`.
+
+1. Review the complete Manifest, destination and secret sources. A named Deploy such as `basedef deploy api` still releases only `api`, but Apply reaches all selected Hosts, including dedicated ingress Hosts. Use `--host`, `--site` or `--tag` to narrow both steps.
+2. To preserve a code-only workflow, add `--skip-apply` on v0.7.0. For example, `basedef deploy api -P --version v42 --skip-apply` pulls a prebuilt image without installing local settings. `-P` alone skips build and push, not Apply. If you need the same prebuilt command on both CLI versions, use `basedef redeploy api --version v42`.
+3. Deploy tokens and GitHub OIDC skip Apply automatically. A controller with a Service-scoped grant needs `--skip-apply`. Don't give a CI job admin privileges to make an Apply succeed.
+4. Check any hooks used as approval gates. [Automatic Apply](deployments.md#automatic-manifest-apply) runs before hooks, and a later failed rollout doesn't reverse applied settings. An Apply failure stops the rollout, but some Hosts may already have accepted the new configuration.
 
 ## Upgrade an enrolled Host
 

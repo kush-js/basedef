@@ -35,7 +35,7 @@ services:
 | `-d prod` | `basedef/secrets-common`, then `basedef/secrets.prod` **instead of** `basedef/secrets` |
 | `secrets: {env_file: .env}` | That exact file only, even with `-d`. Paths are relative to the working directory unless absolute. |
 
-`setup` and `manifest apply` collect the effective keys per selected Host and send them over the administrative channel. The agent stores a private **plaintext** snapshot (mode `0600`) separate from the approved Manifest. Protect the state volume and backups. A later Deploy doesn't upload new values or require the file on the CI runner.
+`setup`, `manifest apply` and a normal `deploy` collect the effective keys per selected Host and send them over the administrative channel. The agent stores a private **plaintext** snapshot (mode `0600`) separate from the approved Manifest. Protect the state volume and backups. `deploy --skip-apply`, `redeploy` and Deploy-only token or OIDC jobs use the installed snapshot. They need no operator file for application secrets.
 
 ## Select sources per value
 
@@ -90,6 +90,6 @@ Use the `onepassword` settings above or supply `OP_CONNECT_HOST` and `OP_CONNECT
 | Vault, Connect or agent file contents | Update at source, wait for synchronization if needed, then `basedef secrets check` |
 | Custom TLS PEMs or tunnel token | Refresh the source as above, then `basedef ingress sync` |
 
-Recreate the Service with `basedef deploy api -P --version v42` using the intended tag, or use `accessory reboot` during a maintenance window. A restart alone retains the old environment and mounts. Test actual application access, then revoke old credentials when safe.
+If you already applied the new settings, recreate the Service with `basedef deploy api -P --version v42 --skip-apply` using the intended tag, or use `accessory reboot` during a maintenance window. A restart alone retains the old environment and mounts. Test actual application access, then revoke old credentials when safe.
 
 `env.secret` becomes ordinary Docker environment data, visible to Docker administrators. `env.files` uses a read-only, per-Release volume with mode `0400`; set a numeric `user` matching the reader for non-root images. Old Releases can still contain the old values. Never log secrets, publish raw audit bundles or use secrets as image build arguments.

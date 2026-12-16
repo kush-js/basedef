@@ -112,8 +112,7 @@ printf 'basedef/secrets*\n' >.dockerignore
 # agent environment is required, even if conflicting values are exported.
 printf 'base: %s\n' "$base" >basedef/basedef.prod.yml
 printf 'ORIGIN_KEY=production\n' >basedef/secrets.prod
-ORIGIN_KEY=operator "$bin" -d prod manifest apply
-"$bin" -d prod redeploy docs --local-image
+ORIGIN_KEY=operator "$bin" -d prod deploy docs --local-image
 "$bin" service exec docs sh -ec '
     test "$SHARED" = shared
     test "$DOCS_KEY" = production
@@ -124,7 +123,7 @@ ORIGIN_KEY=operator "$bin" -d prod manifest apply
 printf 'ORIGIN_KEY=rotated\n' >basedef/secrets
 "$bin" manifest apply
 mv basedef/secrets saved-env
-"$bin" redeploy docs --local-image
+"$bin" deploy docs --local-image --skip-apply
 "$bin" service exec docs sh -ec 'test "$DOCS_KEY" = rotated && test "$(cat /run/secrets/CREDENTIAL)" = rotated'
 mv saved-env basedef/secrets
 "$bin" service stop docs
@@ -187,7 +186,7 @@ services:
 EOF
 "$bin" -d missing manifest apply
 reject 'ABSENT_VALUE' secrets check
-reject 'ABSENT_VALUE' deploy api -P --version v1
+reject 'ABSENT_VALUE' deploy api -P --version v1 --skip-apply
 [[ $(api_containers) == "$before" && $(api_volumes) == "$volumes" ]]
 [[ -z $(docker ps -aq --filter "label=basedef.base=$base" --filter 'label=basedef.component=secret-writer') ]]
 "$bin" manifest apply
@@ -197,7 +196,10 @@ echo v2 >version
 "$bin" build push api --version v2
 "$bin" build pull api --version v2
 [[ $(api_containers) == "$before" ]]
-"$bin" deploy api -P --version v2
+printf 'services: {api: {env: {clear: {RELEASE_NOTE: from-overlay}}}}\n' >basedef/basedef.rollout.yml
+cp basedef/secrets basedef/secrets.rollout
+"$bin" -d rollout deploy api -P --version v2
+"$bin" service exec api sh -ec 'test "$RELEASE_NOTE" = from-overlay'
 "$bin" service exec api wget -qO- http://api.wire/health | grep -F v2
 "$bin" service exec worker wget -qO- http://api.dev.wire/health | grep -F v2
 before=$(api_containers)

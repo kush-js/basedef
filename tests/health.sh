@@ -110,7 +110,9 @@ bd setup api --local-image | grep -F 'cache: keeping existing accessory'
 [[ $(running cache) == "$cache" && $(started "$cache") == "$cache_start" ]]
 
 # A normal Deploy changes both Services, not the unhealthy accessory.
+applied=$(bd audit | grep -c 'Manifest applied')
 bd deploy --local-image --version v2
+[[ $(bd audit | grep -c 'Manifest applied') == $((applied + 1)) ]]
 bd service releases web | grep -F "retained v1 $previous "
 web=$(running web)
 [[ $(image "$web") != "$previous" && $(body "$web") == v2 ]]

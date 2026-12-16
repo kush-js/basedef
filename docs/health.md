@@ -87,7 +87,7 @@ basedef --host edge audit
 basedef --host edge logs api -n 50
 ```
 
-Use the same `--manifest` or `-d` selector for each command. `deploy` alone doesn't upload policy changes. A `status` query probes but doesn't trigger recovery. Look for `start`, `ok` or `failed` with `health restart api` or `health rollback api` in the audit log. Compare image IDs and timestamps, then exercise a fresh request. A successful Docker restart does not prove that the application recovered.
+Use the same `--manifest` or `-d` selector for each command. `deploy` applies health policy changes before rollout unless you use `--skip-apply` or Deploy-only credentials. A `status` query probes but doesn't trigger recovery. Look for `start`, `ok` or `failed` with `health restart api` or `health rollback api` in the audit log. Compare image IDs and timestamps, then exercise a fresh request. A successful Docker restart does not prove that the application recovered.
 
 ## Databases and caches
 

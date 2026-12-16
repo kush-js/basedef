@@ -53,7 +53,7 @@ Use `basedef --host edge lock release` only once you know why the lock was acqui
 1. Stop the deployment pipeline from starting another run. If the CLI disconnected, assume the agent may still finish the accepted request.
 2. Compare `status`, `service releases api` and `audit` per Host. Separate untouched Hosts, upgraded Hosts and the failing Host.
 3. Determine whether the error was before or after traffic switched. A failed post-deploy hook or pruning error is not evidence that the previous Release is live.
-4. Choose one healthy version. To retry just a failed Host, use `basedef --host edge deploy api -P --version v42`. To revert an upgraded Host, first verify the older version is retained, then use `basedef --host edge rollback v41 --service api`. Use the correct destination for both commands.
+4. Choose one healthy version. If the intended configuration is already installed, retry only the failed Host with `basedef --host edge deploy api -P --version v42 --skip-apply`. To revert an upgraded Host, first verify the older version is retained, then use `basedef --host edge rollback v41 --service api`. Use the correct destination for both commands.
 5. Recheck each affected path. Record any Hosts still on a different version and any data migration requiring separate recovery.
 
 ## Move or retire a workload

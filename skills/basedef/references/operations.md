@@ -13,12 +13,12 @@ Use the actual `basedef <command> --help` for installed syntax. No shell or netw
 
 | Task | Invocation and behavior |
 | --- | --- |
-| First installation | `basedef setup api` enrolls Hosts, applies the Manifest, boots **only missing accessories on matching Hosts** first and deploys the named Service. For dependencies prefer `host bootstrap`, `manifest apply`, `secrets check`, `accessory boot redis`, `deploy inference`, then `deploy api`. Verify between steps. |
+| First installation | `basedef setup api` enrolls Hosts, applies the Manifest, boots **only missing accessories on matching Hosts** first and deploys the named Service. For dependencies prefer `host bootstrap`, `manifest apply`, `secrets check`, `accessory boot redis`, `deploy inference --skip-apply`, then `deploy api --skip-apply`. Verify between steps. |
 | Accessory-only Host | Use `basedef --host data setup` without a Service name. v0.3.1 skips the Service step. On v0.3.0 inspect Status before retrying a `no matching workloads` error; setup may already have booted the accessories. An explicit Service must exist on at least one selected Host. |
 | Local image build | `basedef build dev api --version test1` uses Buildx `--load` into the selected Docker client's image store, not every Host. |
 | Build only for later deployment | `basedef build push api --version v42` pushes; `build deliver` also pulls on Hosts. `build pull` prefetches without activation. |
-| Single command | `basedef deploy api` builds, pushes, pulls and rolls out. `--no-cache` controls build cache. |
-| Prebuilt | `basedef deploy api -P --version v42` or `basedef redeploy api --version v42`. `-P` is `--skip-push`: skips build **and** push but still pulls. `--local-image` skips the pull too. Don't combine these flags. |
+| Single command | `basedef deploy api` applies, builds, pushes, pulls and rolls out. `--no-cache` controls build cache. |
+| Prebuilt | `basedef deploy api -P --version v42` applies first. For an image-only rollout add `--skip-apply` or use `basedef redeploy api --version v42`. `-P` is `--skip-push`: skips build **and** push but still pulls. `--local-image` skips the pull too. Don't combine these flags. |
 | Check | `basedef status api`, `basedef service releases api`, `basedef audit`, `basedef switchboard routes`. `callsign api` is local only. |
 | Automatic collection | `output.file.path` is a local directory per deployment command; `output.otel` sends CLI output. `logging.otel` streams application Docker logs asynchronously after Apply. Check agent logs and a fresh request at the receiver; delivery is best effort, not an archive. |
 | Logs | `basedef logs api -n 50 -t --grep timeout`. `--since` takes epoch seconds; `--grep` is a case-sensitive substring. Limit output. `-f` follows the containers selected at start. Use `host logs` for the agent and `ingress logs [--tunnel]` for proxy or connector. |
@@ -27,12 +27,13 @@ Use the actual `basedef <command> --help` for installed syntax. No shell or netw
 | Revert | `basedef --host edge rollback v41 --service api` recreates using a retained image ID and **current** secrets and settings. Without a version the previous entry is chosen per Host; these may differ. |
 | Maintenance | `lock status` is read-only. `lock acquire` blocks new mutations including your own Deploy, not traffic or `exec`. Locks are per Host and persistent. Never auto-release. `prune api` deletes beyond retained history. `service remove api --yes` deletes **all** recorded Releases on selected Hosts. |
 
-Use an explicit immutable version in split builds. Without one, a prebuilt operation uses the pinned tag/digest or clean Git HEAD. Dirty builds append a random suffix. Dirty prebuilt operations refuse to guess. Do not replace a digest pin with a tag. `deploy` alone does not apply YAML changes or reboot accessories.
+Use an explicit immutable version in split builds. Without one, a prebuilt operation uses the pinned tag/digest or clean Git HEAD. Dirty builds append a random suffix. Dirty prebuilt operations refuse to guess. Do not replace a digest pin with a tag. Starting in v0.7.0, `deploy` applies the whole Manifest and selected Hosts' dotenv values once **before** building, running hooks or rolling out. The Service name limits Releases only. Use `--skip-apply` for an authorized code-only rollout, including prebuilt `-P` deployments. Tokens and GitHub OIDC skip Apply automatically; scoped controller keys need the flag. Never skip a failed Apply as a retry strategy. A later failure does not undo it. `redeploy` and `service reboot` still use installed settings. No ordinary Deploy reboots accessories.
 
 ## Agent upgrades
 
 Check the operator CLI and the running agent separately. With approved access on the target Engine, `docker exec bd-demo-agent /basedef --version` reports the agent version for the `demo` Base. Substitute the verified Base name.
 
+- From v0.6.x to v0.7.0, review automation for automatic Apply. Check `basedef deploy --help` before using `--skip-apply`; older CLIs neither support that flag nor apply on Deploy. No agent replacement is required for this CLI change.
 - Starting with CLI v0.6.0, prefer `basedef --host NAME host upgrade` over re-enrollment for code alone. It needs Docker admin access, a running agent and both pins. It preserves policy and environment and can interrupt private traffic. Verify real connections after each Host. Use `--offline` for local packaging, not `--local-image`. On a failed swap, check restoration before continuing.
 - From v0.4.x to v0.5.0, keep the old Manifest and upgrade all agents before adding `public_ips`, `manage_dns` or `upstream_only`. Neither feature is enabled on upgrade. Removing settings and applying again does not delete provider records.
 - From v0.3.x to v0.4.0, update the CLI for `output` and exclude `basedef/logs/` from Git and Docker. Upgrade agents before applying top-level `logging` or workload `logging.otel`. Avoid replacing persistent accessories just to enable export.

@@ -25,7 +25,7 @@ services:
 
 Prefer one Base per environment, with separate Services for independently released applications. One shared Manifest can put `api` and `inference` on the same Host or different Hosts. On the default Wire the API can dial `http://inference.wire:8000` when the receiver sets `callsign: inference` and `port: 8000`. Only receivers need names. Use a named Wire to narrow membership; identical Wire names in separate Bases don't connect them. See [cross-Base grants](traffic.md) if administration is independent.
 
-For separate repositories, use one reviewed deployment checkout with public pins. Scope each CI grant and command to one Service, e.g. `basedef deploy api -P --version "$API_TAG"`. Deploy dependencies first. Never apply separate per-app fragments to the same Base: Apply installs a complete Manifest on each selected Host. An unqualified `deploy` selects all matching Services, not just the repository that changed.
+For separate repositories, use one reviewed deployment checkout with public pins. Scope each CI grant and command to one Service, e.g. `basedef deploy api -P --version "$API_TAG" --skip-apply` for an image-only release. Deploy dependencies first. Never apply separate per-app fragments to the same Base: Apply installs a complete Manifest on each selected Host. An unqualified `deploy` selects all matching Services, not just the repository that changed.
 
 ## One Service on several Hosts
 

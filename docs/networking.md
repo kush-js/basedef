@@ -108,7 +108,7 @@ Membership controls Wire DNS and TCP routes. It is **not** layer-2 isolation or 
 
 To add a Host, define it, bootstrap it with `--host`, verify the new public identities, distribute the updated pins, and apply to **all** affected Hosts. Check both ends of new routes. Never copy a private Host identity to another machine. See [placement changes](operations.md#move-or-retire-a-workload).
 
-`manifest apply` installs Wire configuration. A Deploy uses the configuration already approved on that Host; it doesn't distribute new memberships or pins. For existing installations, follow the [upgrade steps](getting-started.md#change-or-upgrade) to replace agents and recreate workloads with the new network and DNS settings.
+`manifest apply` installs Wire configuration. An operator `deploy` applies it automatically on the selected Hosts. `--skip-apply` and Deploy-only token or OIDC jobs keep the installed Wire configuration. For existing installations, follow the [upgrade steps](getting-started.md#change-or-upgrade) to replace agents and recreate workloads with the new network and DNS settings.
 
 ## Connect two Bases
 

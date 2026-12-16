@@ -2,10 +2,10 @@
 name: basedef
 description: Configure, deploy and troubleshoot Linux Docker Services with basedef. Use for basedef/basedef.yml Manifests, Host enrollment and upgrades, Kamal migrations, CI Deploys, Caddy or HAProxy, upstream-only load balancing, managed Cloudflare DNS, DNS-01 or Tunnel, Wire networking over iroh, WireGuard, Tailscale or Headscale, Callsigns, secret rotation, Docker logs, OTLP log export, readiness failures and rollback. Distinguish review from authorization to change a live Base.
 license: MIT
-compatibility: Targets basedef 0.6.0 on Linux. Local review needs project files. Validation needs the CLI. Bootstrap and builds require Docker access. Remote operations need authorized Host access.
+compatibility: Targets basedef v0.7.0 on Linux. Check `basedef deploy --help` on older CLIs. Local review needs project files. Validation needs the CLI. Bootstrap and builds require Docker access. Remote operations need authorized Host access.
 metadata:
   author: kush-js
-  version: "1.6.0"
+  version: "1.7.0"
 ---
 
 # Operate basedef
@@ -50,9 +50,9 @@ Only the first command is local. Do not contact Hosts if the request is local-on
 | Bootstrap a new Base | `host bootstrap`, review pins, `manifest apply`, then boot dependencies before Services | Re-running `setup` to debug a live deployment; it applies configuration and boots missing accessories |
 | Upgrade the agent binary | With approval, verify both pins and run `basedef --host NAME host upgrade` via Docker admin access. Verify routing before the next Host. | Re-enrolling with `--replace` for a code-only upgrade; trusting `latest` |
 | Provide a named secret | Default to `env.secret` list entries backed by private `basedef/secrets` or the destination file. | Configuring Deadbolt or 1Password unless selected, or printing secret values |
-| Deploy changed source | `basedef deploy api` from an authorized builder | Rebuilding a previously approved tag |
-| Deploy a pushed image | `basedef deploy api -P --version v42` | `--local-image` unless that image exists on every target and the caller is admin |
-| Change configuration | Review the entire merged Manifest, then `manifest apply` on affected Hosts, then recreate affected containers | Assuming `deploy` uploads YAML or `restart` reloads secrets |
+| Deploy changed source | `basedef deploy api` applies the whole Manifest on selected Hosts first. Use `--skip-apply` for code-only approval. | Rebuilding a previously approved tag |
+| Deploy a pushed image | `basedef deploy api -P --version v42 --skip-apply` for an image-only rollout. Omit `--skip-apply` only if configuration changes are authorized too. | `--local-image` unless that image exists on every target and the caller is admin |
+| Change configuration | Review the entire merged Manifest, then `manifest apply` on affected Hosts, then recreate affected containers | Assuming `--skip-apply` uploads YAML or `restart` reloads secrets |
 | Export logs | Use `output.file.path` or `output.otel` for CLI Deploys; `logging.otel` for Host Docker logs. Confirm provider, permissions and data scope first. | Sending production data without approval, putting tokens in URLs or YAML, treating a local log read as proof of ingestion |
 | Refresh ingress with unchanged references | `basedef ingress sync` against the installed Manifest | Replacing the proxy or changing the zone to diagnose a certificate |
 | Revert code | Confirm the image is retained on each Host, then `basedef rollback v41 --service api` | Assuming this restores data, configuration or secrets |
@@ -61,7 +61,7 @@ These are alternatives, not a script to run in sequence. Use the narrowest comma
 
 ## Safety rules
 
-- Confirm the exact target and authorization before live mutations. Get explicit approval for `--replace`, removal, pruning, releasing a lock, database/volume changes, changes to trust or public exposure (including `manage_dns: true` and any sync that can change public records), or `set_strict: true` (zone-wide). Never bypass a pin mismatch, disable certificate verification, or expose a private port to fix connectivity.
+- Confirm the exact target and authorization before live mutations. Get explicit approval for configuration changes before an automatic Apply, `--replace`, removal, pruning, releasing a lock, database/volume changes, changes to trust or public exposure (including `manage_dns: true` and any sync that can change public records), or `set_strict: true` (zone-wide). Never bypass a pin mismatch, disable certificate verification, or expose a private port to fix connectivity.
 - Don't request, read out, echo or commit private keys, env files, vault values, temporary Deploy tokens, OIDC JWTs or pairing codes. Refer to names and paths. `auth token` prints a credential; leave issuing and securely transferring it to the operator unless specifically authorized. Never run `env`, `printenv` or unfiltered Docker inspection to check secret injection.
 - Don't expand permissions to bypass an error. A Deploy credential may only pull and deploy approved registry versions. It cannot run Status, logs, rollback, Apply or `--local-image`. Don't fall back to SSH or Docker access on denial.
 - Don't equate `--yes` with consent. `service remove` and `accessory remove` discard all local Releases. `accessory boot` and `reboot` stop the previous instance first. Protect data and establish a restore path before acting.
@@ -70,13 +70,13 @@ These are alternatives, not a script to run in sequence. Use the narrowest comma
 
 - For a local patch, report which overlays passed `manifest check`, what changed in placement/exposure, and what still needs live verification. Never claim an image was deployed because YAML parsed.
 - For an authorized rollout, check `status <name>` and `service releases <name>` on **each** target with appropriate credentials. Inspect the actual ready count and Release, not only the exit code. Check the caller-to-Service path and public HTTPS if applicable. A route or connector can exist while the backend is unavailable.
-- If a command fails, stop advancing batches. Distinguish pre-build, push/pull, candidate readiness, ingress activation, drain/prune and post-hook failures. A disconnected CLI or nonzero exit does not prove the old Release is serving. Diagnose from bounded logs, audit and Host history before proposing a retry or rollback.
+- If a command fails, stop advancing batches. Check which Hosts accepted Apply before diagnosing pre-build, push/pull, candidate readiness, ingress activation, drain/prune and post-hook failures. A disconnected CLI or nonzero exit does not prove the old Release is serving. Diagnose from bounded logs, audit and Host history before proposing a retry or rollback.
 - Summarize **target → action → evidence → remaining risk**. Separate commands actually run from recommended next steps. Redact sensitive output. If only CI Deploy access exists, report the Deploy result and request a separate read-authorized or application-level check.
 
 ## Example requests
 
 **“Convert this Kamal config, don't deploy.”** Inspect roles, image, ingress and accessories. Produce the smallest equivalent Manifest, list unsupported features, run local validation and report the commands a human would run next. Don't bootstrap.
 
-**“Deploy the existing `r17` image to the canary.”** Resolve the canary Host and destination. Confirm the approved image repository, pre-check the previous Release if authorized, and use `-P --version r17` with explicit Host and Service. Do not roll out to the rest unless requested.
+**“Deploy the existing `r17` image to the canary.”** Resolve the canary Host and destination. Confirm the approved image repository, pre-check the previous Release if authorized, and use `basedef --host edge deploy api -P --version r17 --skip-apply` with the verified Host and Service. On an older CLI without that flag, use `redeploy api --version r17` with the same Host selector. Do not roll out to the rest unless requested.
 
 **“The API returns 526 through Cloudflare.”** Identify proxied DNS versus Tunnel. Check Full (strict), SNI, chain, DNS-01 permissions and ingress logs. Do not change zone mode, switch to Flexible or publish port 80 as a workaround.

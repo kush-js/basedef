@@ -59,7 +59,7 @@ After approval, with the example installed and `v42` already published, this inv
 
 ```sh
 APPROVED_API_BASE=inference-demo APPROVED_API_RELEASE=v42 \
-  basedef --host edge deploy api -P --version v42
+  basedef --host edge deploy api -P --version v42 --skip-apply
 ```
 
 In CI, source those inputs from a protected approval step. A developer can change or omit a local script. Use [Host authorization](control-and-ci.md) and protected registry tags for enforcement. Matching a mutable tag doesn't prove the image bytes are unchanged.
@@ -81,6 +81,8 @@ fi
 The CLI has already selected the version when `pre-build` starts. This check still runs with an explicit `--version`, which otherwise bypasses Git-based version selection. It covers the whole checkout and fails if Git can't inspect it. It also affects `build dev`. It won't run for `deploy -P`, so don't rely on it to approve a prebuilt image.
 
 ## Count invocations and handle failure
+
+**Apply precedes the hooks.** A normal `deploy` applies the full Manifest and required dotenv values once before any `pre-build` or `pre-deploy` hook. A failing hook cannot prevent or undo those changes. If the hook should guard only a code rollout, use `--skip-apply` and approve configuration separately.
 
 There are three events, each at most once **per selected workload per invocation**, not per Host or replica:
 

@@ -74,7 +74,7 @@ Now run `basedef --host edge status`. Expect **denial**, not a filtered list. Ev
 Each request must match one live grant for that ID, action and workload. Grants are additive, not exclusions. A narrower or shorter grant doesn't cancel a broader one. Use Manifest keys: `redis` is the accessory; `cache` is its Callsign.
 
 - `read` on `api` includes logs and Release history, not just readiness. Logs may contain sensitive application output. Host-wide Status, audit, lock status, routes and secret status need an unscoped reader.
-- `deploy` on `api` allows registry pull and new Releases from the installed repository, including prebuilt `service boot` and `reboot`. It does **not** include read. An ordinary tag in `artifact` can be overridden; a digest pin cannot. Treat choosing code as access to the Service's runtime credentials.
+- `deploy` on `api` allows registry pull and new Releases from the installed repository, including prebuilt `service boot` and `reboot`. It does **not** include read or Apply. A scoped controller uses `deploy api --skip-apply` to avoid the default admin step. An ordinary tag in `artifact` can be overridden; a digest pin cannot. Treat choosing code as access to the Service's runtime credentials.
 - `exec` allows commands inside the workload, independently of `read` and `deploy`. It isn't made safe by a Deploy lock.
 - `admin` restricted to `api` covers all three actions there and can authorize Deploy tokens for `api`. It **cannot** satisfy an unscoped admin request, even `rollback --service api`. Apply, lock changes, start/stop/restart/remove, rollback, pruning, pairing, secret checks, ingress sync and `--local-image` require unscoped admin. Never grant admin to solve a Deploy job failure.
 

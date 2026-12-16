@@ -12,7 +12,8 @@ Editing `basedef/basedef.yml` doesn't change a running application. Three differ
 | `basedef host bootstrap` | Inventory, enrollment policy, operator identity and selected environment names | Agent resources and trust; public pins on the operator |
 | `basedef host upgrade` | Docker admin access, public pins and CLI version | Running agent image only; preserves enrolled policy, environment and state |
 | `basedef manifest apply` | Reviewed configuration and effective dotenv keys | Selected agents' runtime configuration and infrastructure |
-| `basedef deploy api -P --version v42` | Local target selection and tag; previously approved Host settings | A new `api` Release on each selected placement |
+| `basedef deploy api -P --version v42` | Manifest, dotenv keys and tag | Apply across selected Hosts, then release `api` on its selected placements |
+| `basedef deploy api -P --version v42 --skip-apply` | Local selection and tag; installed Host settings | A new `api` Release without applying local changes |
 
 ## What init creates
 
@@ -70,6 +71,8 @@ If you omit `api`, Services run in name order. This is not dependency resolution
 
 ## Apply without rebuilding
 
+For a one-step update, `basedef deploy api -P --version v42` applies the Manifest and releases an existing tag. For infrastructure alone, or to inspect configuration before changing containers, use `basedef manifest apply` separately. Deploy tokens and GitHub OIDC use the installed configuration automatically. See [Automatic Manifest Apply](deployments.md#automatic-manifest-apply).
+
 Suppose you're changing only the API's `LOG_LEVEL`. Add this under `services.api.env.clear` in the [example](examples/basedef.yml), retaining the existing entries:
 
 ```yaml
@@ -88,7 +91,7 @@ basedef --host edge secrets check
 Apply updates the agent's settings, not the environment of a running process. To recreate `api` from the existing image, replace `v42` below with the approved tag:
 
 ```sh
-basedef --host edge deploy api -P --version v42
+basedef --host edge deploy api -P --version v42 --skip-apply
 basedef --host edge status api
 basedef --host edge logs api -n 20
 ```

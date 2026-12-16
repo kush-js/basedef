@@ -10,16 +10,36 @@ Running more than one application? [Use a shared Manifest and deploy one Service
 | --- | --- |
 | New Host without Docker | [Prepare the Host](getting-started.md#prepare-a-remote-host) with `basedef --host edge host setup --yes`. No application Deploy. |
 | New project and Docker-ready Hosts | `basedef setup api` — enroll, apply, boot missing accessories and deploy |
-| Dockerfile or app source | `basedef deploy api` — build, push, pull, roll out |
-| CI has already pushed `v42` | `basedef deploy api -P --version v42` — pull, roll out |
+| Dockerfile or app source | `basedef deploy api` — apply, build, push, pull, roll out |
+| CI has already pushed `v42` | `basedef deploy api -P --version v42` — apply, pull, roll out |
+| Keep the current Host settings and deploy a prebuilt image | `basedef deploy api -P --version v42 --skip-apply` or `basedef redeploy api --version v42` |
 | Image is already on each target Engine | `basedef deploy api --local-image --version v42` — no registry traffic for this Artifact |
 | Runtime settings, environment, proxy or placement | Review and run `basedef manifest apply`; deploy affected workloads to recreate containers. Infrastructure may change during Apply. |
 | Restart the exact same containers | `basedef service restart api` — no fresh environment, no new Release |
 | Revert an image | `basedef rollback v41 --service api` — uses the retained local image ID, not a registry tag lookup |
 
-The CLI chooses build settings and target Hosts from local files. The agent uses **the approved Manifest on that Host** to choose the repository, mounts, environment and runtime options. A Deploy request carries a Service and Release, not a replacement configuration. If the versions disagree, stop and reconcile deliberately. Do not treat a Deploy error as permission to apply an unreviewed Manifest.
+## Automatic Manifest Apply
 
-A Deploy doesn't grant [Wire access](networking.md) or install edited Callsigns, memberships or peer pins. Apply those changes as an admin on all affected Hosts. A caller needs Wire membership, not its own listening port. If you're [upgrading from v0.1.0](getting-started.md#change-or-upgrade), replace agents first, apply and recreate **all** workloads. Restarting an old container doesn't add the internal bridge or DNS configuration.
+By default, `basedef deploy` runs the equivalent of `basedef manifest apply` **once**, before the first build, hook or Service rollout. It uses the same `--manifest`, `-d` destination, public pins and Host filters. No separate Apply is necessary for an ordinary operator Deploy.
+
+```sh
+# Apply the reviewed configuration and release only api
+basedef deploy api
+
+# Apply on edge only, then pull a prebuilt tag there
+basedef -d prod --host edge deploy api -P --version v42
+
+# Leave runtime configuration and dotenv snapshots alone
+basedef -d prod deploy api -P --version v43 --skip-apply
+```
+
+**Review the full Base.** A Service name limits which application is released. Unless you filter Hosts, Apply reaches every Host in the Base, including a dedicated proxy or database Host. Each receives the complete runtime Manifest and only its required dotenv values. Routes, DNS, probes and log forwarding can change immediately. Apply doesn't re-enroll controllers or recreate unrelated workload containers.
+
+`--skip-apply` skips that administrative step, not local validation, image selection, builds or hooks. The agent uses its installed repository, mounts, environment and secret snapshot. `-P` and `--local-image` control image handling independently. `redeploy`, `service boot` and `service reboot` continue using installed settings. `setup` still applies once during enrollment.
+
+With `BASEDEF_DEPLOY_TOKEN` or `BASEDEF_GITHUB_AUDIENCE`, `deploy` automatically skips Apply. An iroh controller key with only a Service grant needs `--skip-apply` explicitly. Don't grant CI admin access. An Apply error stops the command before it builds, pushes or rolls out. Hosts that already applied may have changed, and later build, hook or rollout failures don't undo configuration. Check `basedef audit` before retrying.
+
+For [Wire changes](networking.md), include all affected Hosts in Apply, including callers. A caller needs Wire membership, not its own listening port. If you're [upgrading from v0.1.0](getting-started.md#change-or-upgrade), replace agents first, apply and recreate **all** workloads. Restarting an old container doesn't add the internal bridge or DNS configuration.
 
 ## Build once and deploy the same tag
 

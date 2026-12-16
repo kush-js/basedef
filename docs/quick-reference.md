@@ -10,7 +10,7 @@ basedef --host edge \
   --version api-v43
 ```
 
-Read this as: in the Base selected by my Manifest, deploy only the `api` Service on `edge`. Pull the already published tag `api-v43`. Don't build or push an image. The Service must already be assigned to `edge`.
+Read this as: in the Base selected by my Manifest, apply configuration to `edge`, then deploy only its `api` Service. Pull the already published tag `api-v43`. Don't build or push an image. The Service must already be assigned to `edge`.
 
 ## Project and machines
 
@@ -65,8 +65,8 @@ These are alternatives, not a script. Examples use the [API and inference Base](
 | `host bootstrap` / `host setup --yes` | Enroll a Docker-ready machine / authorize remote Docker preparation and enrollment. Neither deploys the app. |
 | `host upgrade` | Install the CLI-matched agent on enrolled Hosts, preserving policy, environment and state. Use `--offline` to package a binary without a registry pull. |
 | `setup api` | Bootstrap, apply, boot missing accessories and deploy `api`. Use for initial setup, not every release. |
-| `deploy api` | Build, push and deploy only `api`. Bare `deploy` selects **all matching Services**. |
-| `redeploy api` | Create a Release from a prebuilt image, like `deploy api -P`. Specify a tag if needed. |
+| `deploy api` | Apply once on selected Hosts, then build, push and release only `api`. Bare `deploy` selects **all matching Services**. |
+| `redeploy api` | Create a Release from a prebuilt image, like `deploy api -P --skip-apply`. Specify a tag if needed. |
 | `service releases api` | List current and retained versions by Host. |
 | `rollback api-v42 --service api` | Recreate `api` from a retained image with current settings and secrets. Does not restore data. |
 | `service start`, `stop`, `restart` | Operate on existing containers. Append the Service name. |
@@ -86,6 +86,7 @@ These are alternatives, not a script. Examples use the [API and inference Base](
 
 - `--manifest PATH` (`-c`) reads a complete file. `--destination prod` (`-d prod`) merges a sibling overlay instead of selecting it alone. [Examples](project-layout.md)
 - `--host edge,gpu`, `--site east` and `--tag compute` narrow the target Hosts. Combined filters must all match. They never change placement or permissions.
+- `deploy --skip-apply` keeps installed settings and secrets. Deploy tokens and GitHub OIDC skip Apply automatically. A Service name alone does not narrow the Hosts receiving Apply.
 - `-P` (`--skip-push`) skips build **and** push. Hosts still pull. `--local-image` skips the pull as well and requires the image on every selected Engine.
 - `--version` at the top level prints the CLI version. `deploy api --version api-v43` selects an image tag.
 - `app` means `service`, `proxy` means `ingress`, and `details` means `status`. Under `service` or `accessory`, `containers` and `artifacts` mean `releases`.

@@ -387,7 +387,6 @@ async fn exercise(p: &Project, addr: SocketAddr, mut rx: mpsc::Receiver<Event>) 
     // An explicit signal path must not get a second /v1/logs suffix.
     let endpoint = format!("{endpoint}/v1/logs");
     p.manifest(&endpoint, ROTATING)?;
-    p.run(BD, &["manifest", "apply"]).await?;
     p.run(BD, &["deploy", "--local-image", "--version", "v2"])
         .await?;
     let second = p.speaker().await?;

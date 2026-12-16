@@ -512,7 +512,7 @@ services:
   api: {hosts: [a], artifact: registry.example.org:5000/team/api:v1}
   inference: {hosts: [b], artifact: registry.example.org:5000/team/worker:v9}
 aliases:
-  gpu-only: [deploy, -P, --tag, gpu]
+  gpu-only: [deploy, -P, --skip-apply, --tag, gpu]
 "#,
     )
     .unwrap();
@@ -532,11 +532,18 @@ aliases:
         "no matching workloads",
     );
     rejected(
-        cli().args(["deploy", "api", "--version", "v2"]),
+        cli().args(["deploy", "api", "--skip-apply", "--version", "v2"]),
         "hook pre-build",
     );
     rejected(
-        cli().args(["deploy", "api", "--skip-push", "--version", "v3"]),
+        cli().args([
+            "deploy",
+            "api",
+            "--skip-push",
+            "--skip-apply",
+            "--version",
+            "v3",
+        ]),
         "hook pre-deploy",
     );
     rejected(
@@ -548,6 +555,68 @@ aliases:
     assert_eq!(
         fs::read_to_string(dir.path().join("events")).unwrap(),
         "pre-build:prod:api:v2\npre-deploy:prod:api:v3\npre-deploy:prod:inference:v9\n"
+    );
+}
+
+#[test]
+fn deploy_preflights_apply_before_hooks_but_not_for_deploy_only_jobs() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    fs::write(
+        manifest_path(root),
+        "base: shop
+hosts: {edge: {}, data: {}}
+services:
+  api: {hosts: [edge], artifact: api:v2}
+accessories:
+  db: {hosts: [data], artifact: postgres:17, env: {secret: [DB_PASSWORD]}}
+",
+    )
+    .unwrap();
+    let hooks = root.join("basedef/hooks");
+    fs::create_dir(&hooks).unwrap();
+    for hook in ["pre-build", "pre-deploy"] {
+        let path = hooks.join(hook);
+        fs::write(&path, "#!/bin/sh\necho ran >> events\nexit 9\n").unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    let cli = || basedef(root);
+    // The same Host filters apply to the full Manifest, even for a named Service.
+    for args in [
+        &["deploy", "api", "--version", "v2"][..],
+        &["deploy", "api", "-P"],
+        &["deploy", "--local-image"],
+    ] {
+        rejected(cli().args(args), "missing env-file key DB_PASSWORD");
+    }
+    rejected(
+        cli().args(["--host", "edge", "deploy", "api", "-P"]),
+        "no pinned endpoint",
+    );
+    rejected(
+        cli().args(["--host", "data", "deploy", "-P"]),
+        "no matching workloads",
+    );
+    rejected(cli().args(["deploy", "unknown", "-P"]), "unknown Service");
+    rejected(
+        cli().args(["deploy", "api", "--version", "bad/tag"]),
+        "valid Release tag",
+    );
+    assert!(!root.join("events").exists());
+
+    for auth in ["BASEDEF_DEPLOY_TOKEN", "BASEDEF_GITHUB_AUDIENCE"] {
+        rejected(
+            cli().env(auth, "test-only").args(["deploy", "api", "-P"]),
+            "hook pre-deploy",
+        );
+    }
+    rejected(
+        cli().args(["deploy", "api", "-P", "--skip-apply"]),
+        "hook pre-deploy",
+    );
+    assert_eq!(
+        fs::read_to_string(root.join("events")).unwrap(),
+        "ran\nran\nran\n"
     );
 }
 

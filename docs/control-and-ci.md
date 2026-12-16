@@ -51,6 +51,8 @@ Only share the **public** `basedef/<base>.pins.yml`. Record it for each destinat
 
 For a [cross-Base Wire](networking.md#connect-two-bases), exchange only the relevant Hosts' public `wire` values. Both operators must approve the peer pins and Callsign grants in their own Manifests. A Wire export permits application traffic, not control RPC. A Deploy grant doesn't authorize changing Wire membership, imports, exports or pins.
 
+A normal `deploy` sends an admin Apply before rollout. `BASEDEF_DEPLOY_TOKEN` and `BASEDEF_GITHUB_AUDIENCE` skip this step automatically. With a controller key limited to `deploy` or a Service, use `basedef deploy api -P --version v42 --skip-apply` explicitly. Apply failures, including authorization failures, abort rollout. Don't broaden grants to bypass a failure.
+
 ## Short-lived Deploy tokens
 
 A trusted admin can issue a token for one Base and optionally one workload. `--ttl` is in seconds, default 600, range 1–3600. The command writes a **secret** to stdout. Send it directly to a secure credential store, not a terminal transcript. For a private shell with tracing off:
@@ -109,7 +111,7 @@ jobs:
           persist-credentials: false
       - name: Install basedef
         env:
-          BASEDEF_VERSION: v0.6.0
+          BASEDEF_VERSION: v0.7.0
         run: |
           curl -fsSL "https://raw.githubusercontent.com/kush-js/basedef/$BASEDEF_VERSION/install.sh" -o "$RUNNER_TEMP/install.sh"
           sh "$RUNNER_TEMP/install.sh"

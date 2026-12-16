@@ -27,7 +27,7 @@ SSH. Docker access, including the agent's socket, is root-equivalent.
 basedef init                          # create basedef/basedef.yml; edit before deploying
 basedef manifest check
 basedef setup                         # enroll, apply, boot missing accessories, build + deploy
-basedef deploy api                    # buildx build --push, pull, health gate, switch
+basedef deploy api                    # apply, build, push, pull, health gate, switch
 basedef build push api --version v42  # alternatively build separately
 basedef deploy api -P --version v42   # no local build or push
 basedef service releases api
@@ -51,8 +51,9 @@ For separate enrollment, use `basedef host bootstrap`, then **commit the
 public pins** in `basedef/<base>.pins.yml` and run `basedef manifest apply`.
 Do not commit the operator key or any token. The agent persists its identity,
 approved Manifest and journal in the `bd-<base>-state` Docker volume. Use
-`manifest apply` after editing runtime settings. A Deploy does not authorize a
-new Manifest: a CI credential may choose a Release, not change mounts, secret
+`manifest apply` for infrastructure-only changes. An operator `deploy` applies
+once by default. Use `--skip-apply` to retain installed settings. Deploy tokens
+and GitHub OIDC skip Apply: CI may choose a Release, not change mounts, secret
 references or the registry. Use `host upgrade` for code alone. Re-enroll with
 `host bootstrap --replace` for policy or environment changes; pass the required `--env NAME`
 arguments again. The old agent is stopped and replaced; its state volume stays.
@@ -228,7 +229,7 @@ The CLI uses dotenv syntax, not shell execution. Single-quote literal `$`
 characters. Keep the files private and exclude them from **both** Git and
 Docker build contexts (`.gitignore` and `.dockerignore`).
 
-`basedef setup` and `basedef manifest apply` read only when file keys are
+`setup`, `manifest apply` and an operator `deploy` read only when file keys are
 requested. They reject missing or empty keys before contacting Hosts, and
 send only each Host's effective keys over the authenticated admin channel.
 Each agent keeps a separate mode `0600` plaintext snapshot in its state
@@ -589,7 +590,7 @@ necessarily all in the first milestone.
   plane); Tailscale is not required for Service-to-Service traffic.
 - Host Tailscale is optional; containerized Tailscale is the default Tailscale
   mode.
-- Env-file keys are installed at admin Apply, not on every Deploy. Host-side
+- Env-file keys are installed at admin Apply, including automatic Apply. Host-side
   adapters can be mixed with them without selecting a global provider.
 
 ## CLI command surface (Kamal-inspired)

@@ -1,5 +1,6 @@
 # Validate from the repository root: basedef -c docs/examples/basedef.yml manifest check
 # Replace addresses, repositories, build paths and secret sources before use.
+# An operator deploy applies the whole selected Base. Use --skip-apply for code only.
 base: inference-demo
 sites:
   cloud: {provider: example, region: eu-west}

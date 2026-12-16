@@ -41,7 +41,7 @@ basedef --host edge service logs api -n 20 -t
 basedef --host edge host logs -n 50 --grep 'log forwarding'
 ```
 
-For a new Base, follow [enrollment and first Deploy](getting-started.md) instead. Applying a change to `logging.otel` starts, changes or stops forwarding on the selected Hosts, including current containers. It doesn't create a new Release or replay an existing container's old history. **Deploy alone doesn't upload changed YAML.** Upgrade pre-v0.4 agents before applying these fields.
+For a new Base, follow [enrollment and first Deploy](getting-started.md) instead. Applying a change to `logging.otel` starts, changes or stops forwarding on the selected Hosts, including current containers. It doesn't create a new Release or replay an existing container's old history. An operator `deploy` applies these changes before rollout unless you pass `--skip-apply`. Upgrade pre-v0.4 agents before applying these fields.
 
 Send a recognizable request to your app, then search the backend for the same request ID, `service.name=api` and `basedef.base=shop`. A successful `secrets check` means the references resolve, not that the remote provider accepted a record. Don't use `service exec api echo ...` as a probe: Docker captures the output of exec separately from the main container process.
 

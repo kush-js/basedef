@@ -50,14 +50,14 @@ Review the public control and Wire identities in `basedef/platform-prod.pins.yml
 
 ```sh
 basedef manifest apply
-basedef deploy inference -P --version model-v7
+basedef deploy inference -P --version model-v7 --skip-apply
 basedef status inference
 ```
 
 This assumes the inference repository already has tag `model-v7`. Wait for `inference healthy 1/1 Release model-v7` before deploying the API's `api-v42` image. `-P` skips building and pushing, not pulling.
 
 ```sh
-basedef deploy api -P --version api-v42
+basedef deploy api -P --version api-v42 --skip-apply
 basedef status api
 basedef --host edge switchboard routes
 ```
@@ -72,15 +72,17 @@ Expect the model's health response. If the image has no shell tools, exercise an
 
 ## Release just one application
 
+An operator `deploy api` applies the **entire** Manifest once across selected Hosts before releasing only `api`. Use `--skip-apply` when the other Hosts or shared configuration must not change. The staged examples above use it because Apply already ran.
+
 For an API-only change, publish `api-v43` to the API repository, then run:
 
 ```sh
-basedef deploy api -P --version api-v43
+basedef deploy api -P --version api-v43 --skip-apply
 basedef service releases api
 basedef service releases inference
 ```
 
-The API's current entry should now say `api-v43`. Inference should still show `model-v7` and the same container IDs. For the next model update, publish its image and run `basedef deploy inference -P --version model-v8` instead. If you need to undo just the API update and `api-v42` is retained, use `basedef rollback api-v42 --service api`. Rollback uses current settings and secrets.
+The API's current entry should now say `api-v43`. Inference should still show `model-v7` and the same container IDs. For the next model update, publish its image and run `basedef deploy inference -P --version model-v8 --skip-apply` instead. If you need to undo just the API update and `api-v42` is retained, use `basedef rollback api-v42 --service api`. Rollback uses current settings and secrets.
 
 **Don't omit the Service name in a single-app job.** `basedef deploy` selects all matching Services in name order, not dependency order. Here `api` comes first. An explicit `--version` applies to every selected Service, and an error does not undo earlier successful Deploys. Use separate named commands when order or versions differ. `--host` narrows placement; it doesn't move a Service.
 

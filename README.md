@@ -35,6 +35,8 @@ The [installer](install.sh) fetches the latest stable [GitHub Release](https://g
 
 The same release publishes a [multi-architecture agent](https://github.com/kush-js/basedef/pkgs/container/basedef) for Linux AMD64 and ARM64. Bootstrap pulls the tag matching your CLI, not `latest`. For a registry-free installation, use `basedef host bootstrap --offline` with the matching binary. To update an enrolled Host without changing its policy or environment, [upgrade one Host at a time](docs/upgrading.md#upgrade-an-enrolled-host) with `basedef --host edge host upgrade`.
 
+**Upgrading to v0.7.0?** `deploy` now applies the Manifest before rollout. For code-only automation, [review the upgrade notes](docs/upgrading.md#from-v06x-to-v070) and use `--skip-apply`.
+
 **Upgrading from v0.2.x?** [Move your project files](docs/project-layout.md#migrate-an-existing-project) before using the new CLI. Installing it leaves existing Host agents untouched. Follow the [upgrade guide](docs/getting-started.md#change-or-upgrade) to update agents without losing their identities.
 
 ### 2. Run a private web server
@@ -119,10 +121,11 @@ Verify the SSH host key first. `host setup --yes` authorizes Docker installation
 ```sh
 basedef manifest check
 basedef --host dev host setup --yes
-basedef manifest apply
 ```
 
 Review and commit the public pins in `basedef/<base>.pins.yml`. Keep your controller key and secrets private. Docker Engine and containerd run on the Host; basedef installs no system service of its own.
+
+Review the **whole** Manifest before deploying. By default `basedef deploy api` runs `manifest apply` once on all selected Hosts, then releases only `api`. That first step can change networking, public routes and dotenv values. Narrow both steps with `--host`, `--site` or `--tag`. Deploy tokens and GitHub OIDC automatically use installed settings instead.
 
 Choose a deployment path:
 
@@ -132,9 +135,12 @@ basedef deploy api
 
 # Or deploy an image tag that CI already pushed.
 basedef deploy api -P --version v42
+
+# Or release only the image, keeping the configuration already on the Hosts.
+basedef deploy api -P --version v42 --skip-apply
 ```
 
-New replicas must pass readiness checks before traffic switches. Apply Manifest changes with `basedef manifest apply` before deploying affected Services. To inspect a rollout or return to a retained Release:
+`-P` skips building and pushing, not Apply. Use `basedef manifest apply` alone for infrastructure-only changes. New replicas must pass readiness checks before traffic switches. To inspect a rollout or return to a retained Release:
 
 ```sh
 basedef status api

@@ -51,7 +51,7 @@ pub fn hydrate(m: &mut Manifest) -> Result<()> {
     }
     Ok(())
 }
-fn ci_auth() -> bool {
+pub(crate) fn ci_auth() -> bool {
     std::env::var_os("BASEDEF_DEPLOY_TOKEN").is_some()
         || std::env::var_os("BASEDEF_GITHUB_AUDIENCE").is_some()
 }

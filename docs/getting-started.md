@@ -25,7 +25,7 @@ BASEDEF_INSTALL_DIR="$HOME/bin" sh install.sh
 The script downloads the static binary for your architecture from the [latest stable GitHub Release](https://github.com/kush-js/basedef/releases/latest). To pin a particular release, pass the tag to the installer:
 
 ```sh
-curl -fsSL https://basedef.sh/install.sh | BASEDEF_VERSION=v0.6.0 sh
+curl -fsSL https://basedef.sh/install.sh | BASEDEF_VERSION=v0.7.0 sh
 ```
 
 The installer checks the compressed archive's SHA-256 and the binary's reported version before replacing an existing installation. The checksum comes from the same release, so it detects corruption, not a compromised publisher. You can also build from source below.
@@ -42,7 +42,7 @@ Docker Engine and containerd are Host services. **One basedef agent container pe
 
 ### Which agent runs on the Host?
 
-Each release includes the CLI binaries and a matching multi-architecture [GHCR image](https://github.com/kush-js/basedef/pkgs/container/basedef). When creating a new agent, the CLI asks the target Docker Engine for its platform and pulls the matching tag, for example `ghcr.io/kush-js/basedef:v0.6.0`. There is no need to run the image yourself or copy the CLI to the Host. Repeating bootstrap without `--replace` reuses the existing agent.
+Each release includes the CLI binaries and a matching multi-architecture [GHCR image](https://github.com/kush-js/basedef/pkgs/container/basedef). When creating a new agent, the CLI asks the target Docker Engine for its platform and pulls the matching tag, for example `ghcr.io/kush-js/basedef:v0.7.0`. There is no need to run the image yourself or copy the CLI to the Host. Repeating bootstrap without `--replace` reuses the existing agent.
 
 If the registry pull fails, the CLI tries the local binary. Use `basedef --host dev host bootstrap --offline` to package it without trying GHCR. For a different target architecture, see [offline distribution](upgrading.md#without-a-registry-pull). These choices don't affect which registry you use for application images.
 
@@ -123,9 +123,9 @@ basedef host bootstrap
 basedef manifest apply
 basedef secrets check
 basedef accessory boot redis
-basedef deploy inference
+basedef deploy inference --skip-apply
 basedef status inference
-basedef deploy api
+basedef deploy api --skip-apply
 basedef status
 basedef switchboard routes
 ```
@@ -134,19 +134,23 @@ basedef switchboard routes
 
 Bootstrap writes the two **public** identities for each Host to `basedef/<base>.pins.yml`. Review and commit the pins with the Manifest so other operators and CI can authenticate the same machines. Keep `$HOME/.basedef/controller.key` private and backed up. Add `basedef/secrets*`, `.env` and any custom secret file to both `.gitignore` and `.dockerignore` before building.
 
-Enroll all Hosts before applying a multi-Host Wire. `manifest apply` installs the complete approved configuration on selected Hosts and reconciles infrastructure. It does not start a new application Release. For explicit vault references, [pair or provision the adapter](secrets.md) before deploying workloads that depend on it.
+The example uses `--skip-apply` because you already applied and checked the configuration. Normally `deploy` applies it once across selected Hosts before the first Release. Enroll all Hosts before applying a multi-Host Wire. `manifest apply` installs the complete approved configuration on selected Hosts and reconciles infrastructure. It does not start a new application Release. For explicit vault references, [pair or provision the adapter](secrets.md) before deploying workloads that depend on it.
 
 ## Change or upgrade
 
 | Change | Action |
 | --- | --- |
-| Application code only | `basedef deploy api` or pull an explicit prebuilt version with `-P`. |
-| Manifest runtime settings or dotenv values | `basedef manifest apply`, then deploy affected Services and reboot affected accessories. |
+| Application code only | `basedef deploy api --skip-apply` to leave settings untouched. Add `-P` for a prebuilt image. |
+| Manifest runtime settings or dotenv values | `basedef deploy api` applies and releases `api`. For infrastructure changes without a Release use `basedef manifest apply`. Reboot affected accessories separately. |
 | Proxy routes, Callsigns, Wire membership or peer grants | Apply on all affected agents, not just the backend. Recreate callers if their configured addresses changed. Verify actual paths. |
 | Agent version only | [Upgrade the existing agent](upgrading.md#upgrade-an-enrolled-host) with `basedef --host edge host upgrade`. It preserves the enrolled policy and environment. |
 | Control policy, agent environment or Host Tailscale address/port binding | `basedef --host edge host bootstrap --replace`, including **all** required `--env NAME` options again, then apply. |
 
 Replacement interrupts agent-managed traffic. Preserve the state volume and verify the returned pins. A new operator performing `host bootstrap --replace` becomes an admin; include other intended controllers in the enrollment policy. Never replace the agent just to restart an application. See [access](control-and-ci.md) and [operations](operations.md) before changing a production Host.
+
+### Upgrade from v0.6.x to v0.7.0
+
+The CLI now applies the complete Manifest once before `deploy`, including `-P` and `--local-image`. For a code-only release, use `basedef deploy api --skip-apply`. [Review scripts and permissions](upgrading.md#from-v06x-to-v070) before the first rollout. No agent replacement is needed for this change.
 
 ### Upgrade from v0.5.x to v0.6.0
 

@@ -104,7 +104,7 @@ A worker can be running without consuming jobs. Verify queue progress with an ap
 | Familiar action | basedef command and difference |
 | --- | --- |
 | `kamal setup` | Separate `basedef host setup --yes` for Docker provisioning from `basedef setup web`. The latter bootstraps, applies and boots **only missing accessories on matching Hosts** before the selected Service. |
-| `kamal deploy` | `basedef deploy web` builds, pushes, pulls and deploys. It **does not apply** changed runtime configuration. |
+| `kamal deploy` | `basedef deploy web` applies the Manifest, builds, pushes, pulls and deploys. Add `--skip-apply` to keep installed settings. |
 | `kamal deploy -P` | `basedef deploy web -P --version v42` still pulls. `--local-image` skips that too and requires admin. |
 | `output.file` and `output.otel` | [Save or export Deploy progress](telemetry.md) on the operator. Use `logging.otel` separately to forward application stdout and stderr from the Host. |
 | `kamal app logs` | `basedef logs web -f -n 50`. `app` is also an alias for `service`. |

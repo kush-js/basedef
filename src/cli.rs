@@ -47,8 +47,14 @@ enum Command {
         #[command(flatten)]
         agent: AgentSource,
     },
-    /// Build, push, pull, check and switch to a Release.
-    Deploy(Deploy),
+    /// Apply the Manifest, then build, push and roll out a Release.
+    Deploy {
+        #[command(flatten)]
+        options: Deploy,
+        /// Use installed settings and secrets. Automatic with Deploy tokens or GitHub OIDC.
+        #[arg(long)]
+        skip_apply: bool,
+    },
     /// Roll out a prebuilt Artifact without rebuilding.
     Redeploy(Deploy),
     /// Roll back to a retained Release, defaulting to the previous one.
@@ -125,7 +131,7 @@ impl Command {
     fn deploy_command(&self) -> Option<&'static str> {
         Some(match self {
             Self::Setup { .. } => "setup",
-            Self::Deploy(_) => "deploy",
+            Self::Deploy { .. } => "deploy",
             Self::Redeploy(_) => "redeploy",
             Self::Rollback { .. } => "rollback",
             Self::Build(Build::Dev(_)) => "build dev",
@@ -272,6 +278,7 @@ enum Workload {
     },
 }
 #[derive(Args)]
+#[group(id = "DeployOptions")]
 struct Deploy {
     /// By default deploy all Services in the Manifest.
     service: Option<String>,
@@ -324,7 +331,8 @@ fn selected(m: &Manifest, hosts: &[String], service: &str) -> Result<Vec<String>
 }
 
 #[derive(PartialEq, Clone, Copy)]
-enum Flow {
+enum Flow<'a> {
+    ApplyAndDeploy { destination: Option<&'a str> },
     Deploy,
     Push,
     Deliver,
@@ -334,7 +342,12 @@ enum Flow {
     SetupAccessory,
 }
 
-async fn deliver(m: &Manifest, hosts: &[String], opts: &Deploy, flow: Flow) -> Result<()> {
+async fn apply_manifest(m: &Manifest, hosts: &[String], destination: Option<&str>) -> Result<()> {
+    let files = secrets::dotenv::prepare(m, hosts, destination)?;
+    host::apply(m, hosts, files).await
+}
+
+async fn deliver(m: &Manifest, hosts: &[String], opts: &Deploy, flow: Flow<'_>) -> Result<()> {
     let accessory = matches!(flow, Flow::Accessory | Flow::SetupAccessory);
     let services = if accessory {
         &m.accessories
@@ -361,11 +374,18 @@ async fn deliver(m: &Manifest, hosts: &[String], opts: &Deploy, flow: Flow) -> R
         if target.is_empty() {
             continue;
         }
-        matched = true;
         let svc = &services[name];
-        output::service(name);
         let version = build::version(svc, opts.version.as_deref(), skip).await?;
         let image = build::artifact(svc, &version)?;
+        // Apply once, only after finding an actual rollout. The Service narrows
+        // Releases, not the Hosts that need the full Wire and ingress config.
+        if !matched && let Flow::ApplyAndDeploy { destination } = flow {
+            apply_manifest(m, hosts, destination)
+                .await
+                .context("Manifest Apply failed; no Services deployed")?;
+        }
+        matched = true;
+        output::service(name);
         output::release(&version);
         output::progress(format_args!("{name}: {image}"));
         if !skip {
@@ -384,7 +404,7 @@ async fn deliver(m: &Manifest, hosts: &[String], opts: &Deploy, flow: Flow) -> R
                 )
                 .await?
             }
-            Flow::Deploy | Flow::Accessory | Flow::SetupAccessory => {
+            Flow::ApplyAndDeploy { .. } | Flow::Deploy | Flow::Accessory | Flow::SetupAccessory => {
                 build::hook("pre-deploy", &m.base, name, &version).await?;
                 let request = if accessory {
                     Request::Accessory {
@@ -607,10 +627,7 @@ async fn dispatch(cli: Cli, mut m: Manifest) -> Result<()> {
         }
         Command::Manifest {
             action: Some(ManifestAction::Apply),
-        } => {
-            let files = secrets::dotenv::prepare(&m, &hosts, cli.destination.as_deref())?;
-            return host::apply(&m, &hosts, files).await;
-        }
+        } => return apply_manifest(&m, &hosts, cli.destination.as_deref()).await,
         Command::Host(HostCmd::Setup { yes, agent }) => {
             ensure!(
                 yes || hosts
@@ -669,7 +686,19 @@ async fn dispatch(cli: Cli, mut m: Manifest) -> Result<()> {
             }
             return Ok(());
         }
-        Command::Deploy(opts) => return deliver(&m, &hosts, &opts, Flow::Deploy).await,
+        Command::Deploy {
+            options,
+            skip_apply,
+        } => {
+            let flow = if skip_apply || host::ci_auth() {
+                Flow::Deploy
+            } else {
+                Flow::ApplyAndDeploy {
+                    destination: cli.destination.as_deref(),
+                }
+            };
+            return deliver(&m, &hosts, &options, flow).await;
+        }
         Command::Redeploy(mut opts) => {
             opts.skip_push = true;
             return deliver(&m, &hosts, &opts, Flow::Deploy).await;
@@ -864,7 +893,7 @@ mod tests {
         ])
         .unwrap();
         assert_eq!(cli.destination.as_deref(), Some("prod"));
-        let Command::Deploy(opts) = cli.cmd else {
+        let Command::Deploy { options: opts, .. } = cli.cmd else {
             panic!()
         };
         assert!(opts.skip_push && opts.version.as_deref() == Some("deadbeef"));

@@ -2,7 +2,7 @@
 
 [Docs](README.md) · [Skill source](../skills/basedef/SKILL.md) · [Agent Skills specification](https://agentskills.io/specification)
 
-The skill teaches a coding agent to work with basedef Manifests, deployments, Wire, ingress, credentials, OpenTelemetry log export and recovery. It targets [basedef v0.6.0](getting-started.md#install-basedef). It is not the **Host agent**. Installing or updating the skill neither installs the `basedef` binary nor authorizes a Deploy.
+The skill teaches a coding agent to work with basedef Manifests, deployments, Wire, ingress, credentials, OpenTelemetry log export and recovery. Skill v1.7.0 targets [basedef v0.7.0](getting-started.md#install-basedef). It is not the **Host agent**. Installing or updating the skill neither installs the `basedef` binary nor authorizes a Deploy.
 
 ## Install from GitHub
 
@@ -24,12 +24,12 @@ npx skills update basedef
 basedef --version
 ```
 
-The first two commands check installed skills and refresh just `basedef`. The last checks the operator CLI separately. For existing Bases, [migrate project files](project-layout.md#migrate-an-existing-project) and [upgrade the agents](upgrading.md) before using automatic health recovery.
+The first two commands check installed skills and refresh just `basedef`. The last checks the operator CLI separately. For v0.7.0, ask the agent to distinguish a full configuration Apply from a code-only `deploy --skip-apply`. For existing Bases, [migrate project files](project-layout.md#migrate-an-existing-project) and [upgrade the agents](upgrading.md) before using automatic health recovery.
 
 ## Prompts to try
 
 - “Review this `basedef/basedef.yml` and its production overlay. Show the effective Host list, public listeners and missing secret references. Don't contact any Hosts.”
-- “We built API image `v42` separately. Give me a canary Deploy and rollback plan for `edge` without rebuilding it.”
+- “We built API image `v42` separately. Plan a canary on `edge` using the installed configuration. Don’t apply local edits or contact any Hosts.”
 - “The orange-cloud endpoint returns 526. Separate edge and origin checks. Don't change the zone or print secret values.”
 
 A good response identifies the destination and target Hosts, separates read-only checks from changes, and states what would prove success. A plan is not a deployment.

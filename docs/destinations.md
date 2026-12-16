@@ -116,9 +116,9 @@ Since v0.2.1, `basedef where-api -c config/app.yml -d prod --host b` also select
 After independent enrollment, secrets setup and approval in each Base, promote a registry tag without rebuilding it. The production example starts with just `b`:
 
 ```sh
-basedef -c config/app.yml -d prod --host b deploy api -P --version v42
+basedef -c config/app.yml -d prod --host b deploy api -P --version v42 --skip-apply
 basedef -c config/app.yml -d prod --host b status api
 basedef -c config/app.yml -d prod --host b service releases api
 ```
 
-Verify the application, then target `a` with the same explicit tag. A Deploy doesn't send changed YAML. Apply the reviewed overlay to all affected Hosts first, including callers affected by placement changes. For a safe promotion and rollback plan, see [rollouts](rollout.md).
+Verify the application, then target `a` with the same explicit tag. Here `--skip-apply` keeps the installed settings; without it, an operator Deploy applies the overlay to the selected Hosts. Apply the reviewed overlay to all affected Hosts first, including callers affected by placement changes. For a safe promotion and rollback plan, see [rollouts](rollout.md).

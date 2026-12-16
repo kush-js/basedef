@@ -32,11 +32,11 @@ Save the following as `basedef/basedef.yml`. Replace the SSH destinations, domai
 basedef manifest check
 basedef host bootstrap
 basedef --host api-1,api-2 manifest apply
-basedef deploy api -P --version v42
+basedef deploy api -P --version v42 --skip-apply
 basedef status api
 ```
 
-Check for one ready `v42` replica on **each** API Host. For direct Let's Encrypt validation, point public DNS to `front` and allow TCP 443 before applying ingress. Alternatively enable [automatic Cloudflare records](cloudflare.md#manage-public-dns-automatically) in the commented block and allow Cloudflare to reach `front` on 443. Never point public records at the application Hosts.
+Keep `--skip-apply` on this first Deploy: otherwise the CLI would also configure `front` before the backends are ready. Check for one ready `v42` replica on **each** API Host. For direct Let's Encrypt validation, point public DNS to `front` and allow TCP 443 before applying ingress. Alternatively enable [automatic Cloudflare records](cloudflare.md#manage-public-dns-automatically) in the commented block and allow Cloudflare to reach `front` on 443. Never point public records at the application Hosts.
 
 ```sh
 basedef --host front manifest apply
@@ -45,7 +45,7 @@ basedef --host front ingress logs -n 20
 curl -fsS https://api.example.org/health
 ```
 
-A subsequent `basedef deploy api -P --version v43` rolls the same image across `api-1` and `api-2`, one Host at a time. It doesn't deploy anything on `front`. For a canary, use `basedef --host api-1 deploy api -P --version v43` and verify before updating `api-2`. `replicas` is **per Host**: set it to `2` for four containers total. HAProxy still sees two remote Host targets.
+A subsequent `basedef deploy api -P --version v43 --skip-apply` rolls the same image across `api-1` and `api-2`, one Host at a time. It doesn't deploy anything on `front`. For a canary, use `basedef --host api-1 deploy api -P --version v43 --skip-apply` and verify before updating `api-2`. `replicas` is **per Host**: set it to `2` for four containers total. HAProxy still sees two remote Host targets.
 
 During a backend outage, allow time for health checks to remove the failing path. Requests in flight can fail. The remaining healthy Host continues serving new requests; the recovered one rejoins after a successful check. A single `front` is still one point of failure for public traffic. [Add a second ingress Host](#add-a-second-public-entry-point) if needed.
 
@@ -92,9 +92,9 @@ Apply to **all** Hosts so both ends know the placements and pins. This example a
 
 ```sh
 basedef manifest apply
-basedef --host api-2 deploy api -P --version v42
+basedef --host api-2 deploy api -P --version v42 --skip-apply
 basedef --host api-2 status api
-basedef --host edge deploy api -P --version v42
+basedef --host edge deploy api -P --version v42 --skip-apply
 basedef status api
 basedef --host front-a switchboard routes
 basedef --host front-a ingress logs -n 50

@@ -29,7 +29,7 @@ Substitute your addresses and repositories. Enroll the new Host, arrange [regist
 The settings act in two places:
 
 - **CLI:** `boot.limit` caps concurrent Hosts per rolling batch. The CLI filters the Service's `hosts` list without reordering it. For an unfiltered Deploy here, `edge` finishes first, then the CLI waits `boot.wait` seconds before starting `edge2`. There is no wait after the last batch. Rollback and lifecycle changes also roll in batches. A `build pull` prefetch doesn't use this limit.
-- **Agent:** the installed Manifest determines the repository, replica count, health checks, drain, stop timeout and retention. A Deploy doesn't upload local changes. `basedef manifest` shows local intent, not the approved Host copy. Compare with the last successful Apply if a Host pulls an unexpected repository or reports a different desired count.
+- **Agent:** the installed Manifest determines the repository, replica count, health checks, drain, stop timeout and retention. An operator Deploy applies local changes to all selected Hosts before any rollout batch. `--skip-apply` preserves installed settings. `basedef manifest` shows local intent, not the approved Host copy. Compare with the last successful Apply if a Host pulls an unexpected repository or reports a different desired count.
 
 `replicas: 2` means two **per Host**. Budget for four API containers on a Host while replacing two running replicas. Overlapping workers can consume jobs before routing changes; avoid exclusive writable mounts and make background work safe to run concurrently. [Accessories](accessories.md) instead stop the active instance before creating its replacement.
 
@@ -50,12 +50,12 @@ After cutover, the agent periodically probes current containers and updates live
 
 ## Canary one Host
 
-Record Status and rollback options on both Hosts, then deploy only to `edge`:
+Record Status and rollback options on both Hosts, then release only on `edge`. Keep the configuration already reviewed and installed:
 
 ```sh
 basedef status api
 basedef service releases api
-basedef --host edge deploy api -P --version v42
+basedef --host edge deploy api -P --version v42 --skip-apply
 basedef --host edge status api
 basedef --host edge service releases api
 basedef --host edge switchboard routes
@@ -70,7 +70,7 @@ basedef --host gpu service exec inference curl -fsS http://api.edge.wire:3000/he
 basedef --host gpu service exec inference curl -fsS http://api.edge2.wire:3000/health
 ```
 
-Check a representative application request, error rate and latency as well. If satisfied, continue with `basedef --host edge2 deploy api -P --version v42`, then repeat `basedef status api`. These are separate invocations: no automatic `boot.wait` between them, and [hooks](hooks.md) run for each.
+Check a representative application request, error rate and latency as well. If satisfied, continue with `basedef --host edge2 deploy api -P --version v42 --skip-apply`, then repeat `basedef status api`. These are separate invocations: no automatic `boot.wait` between them, and [hooks](hooks.md) run for each.
 
 ## Know when traffic changed
 

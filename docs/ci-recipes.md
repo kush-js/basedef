@@ -2,7 +2,7 @@
 
 [Docs](README.md) · [Access and CI](control-and-ci.md) · [Controller grants](access-policy.md) · [Registry access](registry.md)
 
-How do you ship a reviewed commit to `edge` without giving the publisher Host access or the Deploy job a registry password? Use two clean runners. The first pushes `api` under a write-once commit tag. The second requests a Deploy of that tag over iroh. The agent pulls with its own credentials and starts the Service using its **installed** Manifest.
+How do you ship a reviewed commit to `edge` without giving the publisher Host access or the Deploy job a registry password? Use two clean runners. With `BASEDEF_DEPLOY_TOKEN` or `BASEDEF_GITHUB_AUDIENCE` the CLI automatically skips Manifest Apply. The first job pushes `api` under a write-once commit tag. The second requests a Deploy of that tag over iroh. The agent pulls with its own credentials and starts the Service using its **installed** Manifest.
 
 For [two application repositories sharing one Base](multiple-apps.md#one-repository-or-two), use a grant and a named Deploy per Service. Give both Deploy jobs the same reviewed Manifest and public pins, not independent partial Manifests to apply.
 
@@ -46,7 +46,7 @@ Run these as the administrator, not in CI. Resolve a lock with its owner. `secre
 
 ## Publish and deploy with GitHub Actions
 
-Save as `.github/workflows/ship-api.yml` on the default branch. Set the repository variable `BASEDEF_V060_SHA256` to the independently reviewed 64-digit checksum of the compressed Linux x86-64 asset from that Release. An unset or incorrect checksum fails installation. Dispatch from `main`. The [checkout revision](https://github.com/actions/checkout/releases/tag/v7.0.1) and compressed [v0.6.0 Linux x86-64 binary](https://github.com/kush-js/basedef/releases/tag/v0.6.0) are pinned. The YAML aliases repeat those steps on a **fresh** runner, not the previous runner's Docker login.
+Save as `.github/workflows/ship-api.yml` on the default branch. Set the repository variable `BASEDEF_V070_SHA256` to the independently reviewed 64-digit checksum of the compressed Linux x86-64 asset from that Release. An unset or incorrect checksum fails installation. Dispatch from `main`. The [checkout revision](https://github.com/actions/checkout/releases/tag/v7.0.1) and compressed [v0.7.0 Linux x86-64 binary](https://github.com/kush-js/basedef/releases/tag/v0.7.0) are pinned. The YAML aliases repeat those steps on a **fresh** runner, not the previous runner's Docker login.
 
 ```yaml
 name: Ship API
@@ -57,8 +57,8 @@ concurrency:
   group: inference-demo-api
   cancel-in-progress: false
 env:
-  CLI_URL: https://github.com/kush-js/basedef/releases/download/v0.6.0/basedef-x86_64-unknown-linux-musl.gz
-  CLI_SHA256: ${{ vars.BASEDEF_V060_SHA256 }}
+  CLI_URL: https://github.com/kush-js/basedef/releases/download/v0.7.0/basedef-x86_64-unknown-linux-musl.gz
+  CLI_SHA256: ${{ vars.BASEDEF_V070_SHA256 }}
 jobs:
   publish:
     if: github.ref == 'refs/heads/main'

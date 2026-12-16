@@ -31,7 +31,8 @@ Check `basedef --host edge audit` for `health restart` or `health rollback` befo
 
 | Last reliable evidence | Likely boundary | Next action |
 | --- | --- | --- |
-| Builder or `pre-build` failed | No new image from that build | Fix the build context, hook or builder credentials. Don't roll back a running Service for a build-only failure. |
+| Apply failed during `deploy` | No Service rollout started; some Hosts may have new settings | Check each Host’s audit log. Fix configuration or permissions before retrying. |
+| Builder or `pre-build` failed | No new image from that build; Apply may already have changed infrastructure | Fix the build context, hook or builder credentials. Don't roll back a running Service for a build-only failure. |
 | Push succeeded, `pre-deploy` failed | Registry may have the image; no Host rollout for that workload yet | Resolve the hook failure and verify the approved immutable image before using `-P`. |
 | Pull failed on a Host | Image selection, egress, credentials or architecture | Verify the installed repository and [pull identity](registry.md). Compare the other Hosts. |
 | `candidate rejected` | Creation, secrets, readiness or activation | Verify the previous Release is serving. An accessory may already have stopped; check its recovery separately. |

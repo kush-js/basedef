@@ -95,7 +95,7 @@ basedef service releases web
 basedef service exec web wget -qO- http://web.dev.wire/
 ```
 
-The current row should say `two`; the previous row should say `retained one`. The request should return `release two`. The Manifest hasn't changed, so another `setup` or `manifest apply` isn't needed. The Engine briefly needs room for four web containers during this replacement.
+The current row should say `two`; the previous row should say `retained one`. The request should return `release two`. The CLI applied the Manifest automatically. For an image-only rollout that leaves existing settings untouched, add `--skip-apply`. The Engine briefly needs room for four web containers during this replacement.
 
 ## Reject a bad release
 

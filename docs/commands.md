@@ -76,10 +76,13 @@ Both commands apply configuration and enroll an administrator when creating a ne
 | `basedef build deliver [service]` | Yes | Yes | Yes | No |
 | `basedef build pull [service]` | No | No | Yes | No |
 
-Build commands select **Services**. `build pull` does not activate the image. For a split pipeline use `build push` in the build job and `deploy -P` in the approved deployment job. A normal `deploy` does not bootstrap, upload configuration or reboot accessories.
+Build commands select **Services**. `build pull` does not activate the image. For a split pipeline use `build push` in the build job and `deploy -P` in the approved deployment job. `deploy` runs [Manifest Apply](deployments.md#automatic-manifest-apply) once before any build, hooks or rollout. This includes `-P` and `--local-image`. A Service name limits Releases, **not** the Apply recipients. Host filters limit both. `deploy` never bootstraps or reboots accessories.
+
+Use `--skip-apply` for a code-only change. Deploy tokens and GitHub OIDC skip Apply automatically. Other controllers need unscoped admin for Apply; a deploy-scoped controller must pass `--skip-apply`. A failed Apply stops the command, with no fallback to the old settings.
 
 | Deploy option | Meaning |
 | --- | --- |
+| `--skip-apply` | `deploy` only. Use installed runtime settings and dotenv values. Still validate the local Manifest and use its selection, build settings and hooks. |
 | `--version TAG` | Explicit Release tag. Without it, use a pinned prebuilt reference when skipping the build, otherwise derive from Git. `setup` does not pass a Service tag override to accessories. |
 | `-P, --skip-push` | Skip **both** build and push. `setup`/`deploy` still pull. Already implicit for `redeploy`, workload `boot`/`reboot` and `build pull`. |
 | `--local-image` | Skip build, push and pull for a Deploy. The image must already exist on every selected Host; requires admin. Also works on `setup`, `redeploy` and workload `boot`/`reboot`. |
@@ -96,11 +99,11 @@ basedef build push api --version v42
 # Optional: resolve the pull on one Host without switching its Release
 basedef --host edge build pull api --version v42
 
-# Bring that Host onto the published image
-basedef --host edge deploy api -P --version v42
+# Bring that Host onto the published image without changing its settings
+basedef --host edge deploy api -P --version v42 --skip-apply
 ```
 
-`basedef --host edge redeploy api --version v42` is an **alternative** to the last line. It doesn't restart the previous container or infer the last version from the Host journal. It follows prebuilt version selection and creates a new Release. All three commands above read the local Manifest, but only the last two contact `edge`. Neither of those sends new runtime settings.
+`basedef --host edge redeploy api --version v42` is an **alternative** to the last line. It doesn't restart the previous container or infer the last version from the Host journal. It follows prebuilt version selection and creates a new Release. All three commands above read the local Manifest, but only the last two contact `edge`. Neither sends new runtime settings in this example. Omit `--skip-apply` on `deploy` to install reviewed changes too.
 
 ### Rollback and retention
 
@@ -119,7 +122,7 @@ Rollback uses **current settings and secrets**, not a historical Manifest or dat
 
 ## Workload management
 
-The same commands exist under `service` and `accessory`. They target different maps. The `boot` and `reboot` forms accept the shared Deploy flags but always skip building; use a tagged prebuilt image. Other lifecycle commands do not take Deploy flags.
+The same commands exist under `service` and `accessory`. They target different maps. The `boot` and `reboot` forms use installed settings, do not take `--skip-apply` and always skip building; use a tagged prebuilt image. Other lifecycle commands do not take Deploy flags.
 
 | Service command | Accessory command | Effect |
 | --- | --- | --- |
