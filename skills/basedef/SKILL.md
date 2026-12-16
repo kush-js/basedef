@@ -2,10 +2,10 @@
 name: basedef
 description: Configure, deploy and troubleshoot Linux Docker Services with basedef. Use for basedef/basedef.yml Manifests, Host enrollment and upgrades, Kamal migrations, CI Deploys, Caddy or HAProxy, upstream-only load balancing, managed Cloudflare DNS, DNS-01 or Tunnel, Wire networking over iroh, WireGuard, Tailscale or Headscale, Callsigns, secret rotation, Docker logs, OTLP log export, readiness failures and rollback. Distinguish review from authorization to change a live Base.
 license: MIT
-compatibility: Targets basedef 0.5.0 on Linux. Local review needs project files. Validation needs the CLI. Bootstrap and builds require Docker access. Remote operations need authorized Host access.
+compatibility: Targets basedef 0.6.0 on Linux. Local review needs project files. Validation needs the CLI. Bootstrap and builds require Docker access. Remote operations need authorized Host access.
 metadata:
   author: kush-js
-  version: "1.5.0"
+  version: "1.6.0"
 ---
 
 # Operate basedef
@@ -48,6 +48,8 @@ Only the first command is local. Do not contact Hosts if the request is local-on
 | Create a project | `basedef init` at the project root creates a Manifest, private secrets template, inactive hook samples and ignore rules | Replacing a user's existing Manifest or committing secrets |
 | Prepare a remote Host | Verify the SSH fingerprint, target and privileges first. Only with authorization to install Docker, enable it at boot and grant Docker access: `basedef --host NAME host setup --yes` | Changing startup policy or granting root-equivalent access without consent, installing host agents, or using CI Deploy credentials |
 | Bootstrap a new Base | `host bootstrap`, review pins, `manifest apply`, then boot dependencies before Services | Re-running `setup` to debug a live deployment; it applies configuration and boots missing accessories |
+| Upgrade the agent binary | With approval, verify both pins and run `basedef --host NAME host upgrade` via Docker admin access. Verify routing before the next Host. | Re-enrolling with `--replace` for a code-only upgrade; trusting `latest` |
+| Provide a named secret | Default to `env.secret` list entries backed by private `basedef/secrets` or the destination file. | Configuring Deadbolt or 1Password unless selected, or printing secret values |
 | Deploy changed source | `basedef deploy api` from an authorized builder | Rebuilding a previously approved tag |
 | Deploy a pushed image | `basedef deploy api -P --version v42` | `--local-image` unless that image exists on every target and the caller is admin |
 | Change configuration | Review the entire merged Manifest, then `manifest apply` on affected Hosts, then recreate affected containers | Assuming `deploy` uploads YAML or `restart` reloads secrets |

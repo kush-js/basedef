@@ -14,7 +14,7 @@ basedef [GLOBAL OPTIONS] COMMAND [SUBCOMMAND] [ARGUMENTS] [OPTIONS]
 | --- | --- | --- |
 | Prepare a project or install changed settings | `init`, `manifest check`, `manifest apply` | [Local files versus installed configuration](project.md) |
 | Choose a destination or restrict a change | `-c`, `-d`, `--site`, `--tag`, `--host` | [Merge and inspect two environments](destinations.md) |
-| Enroll Docker or replace an agent | `host setup`, `host bootstrap` | [SSH and Docker access](hosts.md) · [Upgrade steps](upgrading.md) |
+| Enroll Docker or replace an agent | `host setup`, `host bootstrap`, `host upgrade` | [SSH and Docker access](hosts.md) · [Upgrade steps](upgrading.md) |
 | Publish or prefetch an Artifact | `build`, `registry` | [Buildx examples](builders.md) · [Test a private pull](registry.md#test-a-pull-without-switching-traffic) |
 | Change the serving version | `setup`, `deploy`, `redeploy`, `rollback` | [First Deploy](first-deploy.md) · [Canary rollout](rollout.md#canary-one-host) · [Hooks](hooks.md) |
 | Update one application in a shared Base | `deploy api`, `service releases api` | [Independent API and inference Deploys](multiple-apps.md) |
@@ -47,7 +47,7 @@ Host, Site and tag filters intersect. They select where a command runs; they don
 | `basedef manifest` | Print the normalized, merged local Manifest including public pins. Does not fetch a live Host's copy. |
 | `basedef manifest check` | [Lint the selected Manifest](manifest.md#validate-before-deploying) locally. Exits nonzero on error. Commands using a Manifest also validate automatically. No Host, vault or registry access. |
 | `basedef manifest apply` | Admin: send the entire approved Manifest and Host-specific dotenv values to selected enrolled agents. Reconcile Wire, adapters and applicable ingress. Does not create new application Releases. |
-| `basedef setup [service]` | Admin: bootstrap selected Hosts, apply, boot missing accessories only and deploy the selected Service or all Services. Accepts Deploy flags plus repeated `--env NAME`. Not an ordinary redeploy. |
+| `basedef setup [service]` | Admin: bootstrap selected Hosts, apply, boot missing accessories only and deploy the selected Service or all Services. Accepts Deploy flags, repeated `--env NAME` and `--offline` for the agent. Not an ordinary redeploy. |
 
 `setup api` requires `api` to be assigned to at least one selected Host. A miss fails before enrollment or Apply. The name limits only the **Service** step, not enrollment, Apply or the accessory step. `basedef --host data setup` without a Service name is valid on an accessory-only Host: it boots missing dependencies and keeps existing ones. All forms assume Docker works. For precise ordering use `host setup --yes` or `host bootstrap`, `manifest apply`, `accessory boot` and individual Deploys.
 
@@ -147,8 +147,9 @@ Services overlap old and new replicas during rollout. Accessories are stop-first
 
 | Command | Effect |
 | --- | --- |
-| `basedef host setup [--yes] [--env NAME] [--replace]` | Prepare Docker, then bootstrap the agent without applying or deploying. Remote SSH targets require `--yes` for Docker installation, enabling Docker at boot and root-equivalent group access. On `local`, require an existing Engine. [Prerequisites](getting-started.md#prepare-a-remote-host). |
-| `basedef host bootstrap [--env NAME] [--replace]` | Install or start the Host agent through Docker. `--env` is repeatable and takes names of exported variables. `--replace` replaces the agent and enrollment policy while keeping state. Pass all required variables again. |
+| `basedef host setup [--yes] [--env NAME] [--replace] [--offline]` | Prepare Docker, then bootstrap the agent without applying or deploying. Remote SSH targets require `--yes` for Docker installation, enabling Docker at boot and root-equivalent group access. On `local`, require an existing Engine. [Prerequisites](getting-started.md#prepare-a-remote-host). |
+| `basedef host bootstrap [--env NAME] [--replace] [--offline]` | Install or start the Host agent through Docker. `--env` is repeatable and takes names of exported variables. `--replace` replaces the agent and enrollment policy while keeping state. Pass all required variables again. |
+| `basedef host upgrade [--offline]` | Upgrade selected running agents to the CLI version, sequentially. Verify pins, keep enrollment policy, environment and state. Requires Docker admin access, not CI Deploy credentials. [Safe procedure](upgrading.md#upgrade-an-enrolled-host). |
 | `basedef host status` | Host and local workload health on selected Hosts. |
 | `basedef host logs` | Agent container output, not system logs. |
 | `basedef status [name]` | Report health for a Service or accessory, or all selected workloads. Inspect the text: a successful query can report `degraded`. |
@@ -158,6 +159,8 @@ Services overlap old and new replicas during rollout. Accessories are stop-first
 | `basedef ingress sync` | Reconcile the installed proxy, routes, certificates and optional tunnel on ingress Hosts. With [managed DNS](cloudflare.md#manage-public-dns-automatically) enabled this can create or update public A/AAAA records. |
 | `basedef ingress logs [--tunnel]` | Active proxy logs, or connector logs with `--tunnel`. |
 | `basedef audit` | Print the selected Hosts' local audit journals. |
+
+**Agent image:** `host setup`, `host bootstrap`, `host upgrade` and `setup` use `ghcr.io/kush-js/basedef:v<CLI version>`, never `latest`. A failed pull falls back to packaging the running Linux binary. `--offline` skips the pull; `BASEDEF_AGENT_BINARY` selects a specific matching static binary and also bypasses GHCR. These options only change how the agent is obtained. They do not prevent OS package installs, application pulls or other network access. `--local-image` refers to workload images instead.
 
 For an accessory `redis` with `callsign: cache`, `port: 6379`, `hosts: [data]` and `wires: [default, asia]`:
 
@@ -243,4 +246,4 @@ The prefix identifies the responding Host. `degraded 1/2`, `stopped 0/2` and `ap
 
 With `boot.limit: 1`, two selected Hosts receive Deploy, rollback, lifecycle or Apply operations in separate batches. `boot.wait` delays subsequent batches. Other requests, including `exec` and `build pull`, can contact all matching Hosts concurrently. Always select a single Host for a one-off command with side effects.
 
-The binary also has hidden container entry points: `agent` (including DNS and TCP forwarding), `internal-rpc` (private Docker exec bridge) and `deadbolt-join` (sidecar pairing). They are not operator commands or a stable scripting API. Let basedef start them.
+The binary also has hidden container entry points: `agent` (including DNS and TCP forwarding), `internal-rpc` (private Docker exec bridge), `internal-upgrade` (temporary Host-local upgrade helper) and `deadbolt-join` (sidecar pairing). They are not operator commands or a stable scripting API. Let basedef start them.

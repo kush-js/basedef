@@ -63,6 +63,7 @@ These are alternatives, not a script. Examples use the [API and inference Base](
 | `init` | Create local starter files. No Host contact. |
 | `manifest check` / `manifest apply` | [Lint locally](manifest.md#validate-before-deploying) / install the complete configuration on selected agents. Deploys validate automatically. Neither Manifest command rolls out an image. |
 | `host bootstrap` / `host setup --yes` | Enroll a Docker-ready machine / authorize remote Docker preparation and enrollment. Neither deploys the app. |
+| `host upgrade` | Install the CLI-matched agent on enrolled Hosts, preserving policy, environment and state. Use `--offline` to package a binary without a registry pull. |
 | `setup api` | Bootstrap, apply, boot missing accessories and deploy `api`. Use for initial setup, not every release. |
 | `deploy api` | Build, push and deploy only `api`. Bare `deploy` selects **all matching Services**. |
 | `redeploy api` | Create a Release from a prebuilt image, like `deploy api -P`. Specify a tag if needed. |

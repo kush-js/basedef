@@ -90,7 +90,7 @@ accessories:
 EOF
 printf 'FROM nginx:alpine\nCOPY version /usr/share/nginx/html/health\n' > Dockerfile
 echo v1 >version
-"$bin" host setup --env DEMO_VALUE
+"$bin" host setup --offline --env DEMO_VALUE
 cp "basedef/$base.pins.yml" enrolled.yml
 agent_id=$(docker inspect -f '{{.Id}}' "$prefix-agent")
 "$bin" host setup
@@ -108,6 +108,19 @@ printf 'basedef/secrets*\n' >.dockerignore
 '
 "$bin" accessory exec cache sh -ec 'test -z "${SHARED+x}${DOCS_KEY+x}"'
 [[ -z $(docker ps -aq --filter "name=^/$prefix-deadbolt$") ]]
+# A destination uses its own file over common keys. No provider, pairing or
+# agent environment is required, even if conflicting values are exported.
+printf 'base: %s\n' "$base" >basedef/basedef.prod.yml
+printf 'ORIGIN_KEY=production\n' >basedef/secrets.prod
+ORIGIN_KEY=operator "$bin" -d prod manifest apply
+"$bin" -d prod redeploy docs --local-image
+"$bin" service exec docs sh -ec '
+    test "$SHARED" = shared
+    test "$DOCS_KEY" = production
+    test "$(cat /run/secrets/CREDENTIAL)" = "$DOCS_KEY"
+'
+[[ -z $(docker ps -aq --filter "name=^/$prefix-deadbolt$") ]]
+[[ -z $(docker volume ls -q --filter "name=^$prefix-deadbolt-state$") ]]
 printf 'ORIGIN_KEY=rotated\n' >basedef/secrets
 "$bin" manifest apply
 mv basedef/secrets saved-env
@@ -211,7 +224,7 @@ reject 'no matching retained Release' rollback v2 --service api
 # Hold the running CLI at Manifest read while its install path disappears.
 cp "$bin" running-cli
 mkfifo bootstrap.yml
-./running-cli -c bootstrap.yml host bootstrap --replace --env DEMO_VALUE &
+./running-cli -c bootstrap.yml host bootstrap --replace --offline --env DEMO_VALUE &
 bootstrap=$!
 { rm running-cli; cat basedef/basedef.yml; } >bootstrap.yml
 wait "$bootstrap"

@@ -33,6 +33,8 @@ basedef --version
 
 The [installer](install.sh) fetches the latest stable [GitHub Release](https://github.com/kush-js/basedef/releases/latest), verifies the archive's SHA-256 and checks the binary's version. It needs no sudo and starts no daemon. [Pin a version](docs/getting-started.md#install-basedef) or [build from source](docs/getting-started.md#build-the-cli).
 
+The same release publishes a [multi-architecture agent](https://github.com/kush-js/basedef/pkgs/container/basedef) for Linux AMD64 and ARM64. Bootstrap pulls the tag matching your CLI, not `latest`. For a registry-free installation, use `basedef host bootstrap --offline` with the matching binary. To update an enrolled Host without changing its policy or environment, [upgrade one Host at a time](docs/upgrading.md#upgrade-an-enrolled-host) with `basedef --host edge host upgrade`.
+
 **Upgrading from v0.2.x?** [Move your project files](docs/project-layout.md#migrate-an-existing-project) before using the new CLI. Installing it leaves existing Host agents untouched. Follow the [upgrade guide](docs/getting-started.md#change-or-upgrade) to update agents without losing their identities.
 
 ### 2. Run a private web server
@@ -140,6 +142,10 @@ basedef logs api --lines 50
 basedef service releases api
 basedef rollback v41 --service api  # only if v41 is retained
 ```
+
+## Secrets
+
+Like Kamal, basedef reads named secrets from a dotenv file by default. Put `DATABASE_URL` in the private `basedef/secrets` file created by `basedef init`, then list it under your Service's `env.secret: [DATABASE_URL]`. With `-d prod`, use `basedef/secrets.prod` instead. Both read `basedef/secrets-common` first. **Deadbolt and 1Password are opt-in.** [How to apply and rotate secrets](docs/secrets.md).
 
 ## Logs
 

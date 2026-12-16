@@ -31,12 +31,47 @@ Check for a safe maintenance window. Replacing an agent interrupts that Host's D
 To reproduce the current guide's Linux CLI version:
 
 ```sh
-curl -fsSL https://basedef.sh/install.sh | BASEDEF_VERSION=v0.5.0 sh
+curl -fsSL https://basedef.sh/install.sh | BASEDEF_VERSION=v0.6.0 sh
 export PATH="$HOME/.local/bin:$PATH"
 basedef --version
 ```
 
-The installer selects the operator's architecture. Bootstrap packages that running binary by default. For mixed architectures, supply a verified **static Linux** `BASEDEF_AGENT_BINARY` matching each target and run separate bootstrap commands per architecture. Check that an old override in CI won't silently deploy the wrong agent. See [installation and verification](getting-started.md#build-the-cli).
+The installer selects the operator's architecture. **Installing the CLI never upgrades a Host.** New enrollments and upgrades ask each target Engine to pull the corresponding Linux AMD64 or ARM64 image, for example `ghcr.io/kush-js/basedef:v0.6.0`. The tag is the CLI version, not your application's version or `latest`. The CLI checks the executable's reported version before granting it access to the Docker socket. Use only trusted releases.
+
+## Upgrade an enrolled Host
+
+From v0.5.x to v0.6.0, install the CLI first. No Manifest migration, vault setup or application Deploy is required. For a code-only update, use `host upgrade` rather than `host bootstrap --replace`. Keep the current Manifest and public pins, pause concurrent Deploys and verify a backup of the agent state volume. Use the same Docker or SSH admin path as bootstrap. A Deploy-only CI credential cannot upgrade Hosts.
+
+```sh
+basedef manifest check
+basedef --host edge host status
+basedef --host edge host upgrade
+basedef --host edge host status
+basedef --host edge switchboard routes
+basedef --host edge secrets check
+```
+
+Verify the actual agent version on that Engine with the `docker exec` command above. Check an application request and a private connection before advancing to the next Host. The CLI processes selected Hosts one at a time and stops on error; previous successes stay upgraded. Use `--host` to pause between machines. Expect a brief interruption to control and private traffic on each changed Host.
+
+A temporary container on the target Engine handles the swap through the Docker socket. It verifies the existing agent's identity and checks the replacement against the same control and Wire pins. An identical image ID skips the restart. Offline imports can produce a new ID even for the same version. The enrolled policy, environment, state volume, Docker bindings and installed Manifest stay on the Host. This doesn't enroll the operator, apply local changes or redeploy applications. The new agent runs normal startup reconciliation.
+
+A failed startup or identity check triggers an attempt to restore the original container. Check Status and logs before continuing; this isn't a rollback of data or external services. After an interrupted command, inspect `bd-<base>-agent`, `bd-<base>-agent-next` and `bd-<base>-agent-previous` on the selected Engine. Never run two agents against one state volume. A leftover staging or backup name blocks another upgrade until you've verified which container to keep.
+
+To **change** the enrolled policy, agent environment or Host Tailscale binding, intentionally use `host bootstrap --replace` and pass all required `--env NAME` flags again. That's re-enrollment, not a code-only upgrade.
+
+### Without a registry pull
+
+If GHCR is unavailable, basedef reports the failed pull and tries to package its running executable. To bypass GHCR from the outset, choose the relevant command:
+
+```sh
+# Existing enrolled Host, same architecture as the operator
+basedef --host edge host upgrade --offline
+
+# New Docker-ready ARM64 Host, different architecture from the operator
+BASEDEF_AGENT_BINARY=./basedef-arm64 basedef --host gpu host bootstrap --offline
+```
+
+The override must be an **uncompressed**, verified static Linux binary matching both the target architecture and the CLI version. It bypasses registry pulls even without `--offline`; unset stale overrides when returning to GHCR. Group Hosts by architecture for offline enrollment. A wrong version or platform fails before a running agent is replaced. `--offline` applies to agent distribution only. Docker installation, workloads and configured integrations may still require network access.
 
 ## From v0.4.x to v0.5.0
 

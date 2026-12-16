@@ -65,11 +65,12 @@ Expect the intended account and `Linux`. If you plan to reuse an existing Engine
 | Existing, working Engine | `basedef --host edge-a host bootstrap` | Install or start the basedef agent through Docker. No package installation or systemd change. |
 | Fresh supported Debian or Ubuntu Host | `basedef --host edge-a host setup --yes` | Prepare Docker over SSH, check access and bootstrap. May install Docker packages, enable Docker at boot and grant the SSH account root-equivalent access. |
 | Existing local Engine | `basedef --host dev host setup` with a `dev` Host using `address: local` | Check and bootstrap the selected Engine only. No local package installation. |
-| Existing agent needs new code, policy or environment | `basedef --host edge-a host bootstrap --replace` | Replace the container, retaining agent state. Re-pass all `--env NAME` flags. Plan for interruptions. |
+| Running agent needs a code update | `basedef --host edge-a host upgrade` | Use the CLI version and existing trust, state and environment. [Upgrade one Host](upgrading.md#upgrade-an-enrolled-host). |
+| Existing agent needs new policy or environment | `basedef --host edge-a host bootstrap --replace` | Replace the container, retaining agent state. Re-pass all `--env NAME` flags. Plan for interruptions. |
 
 `host setup` does not upgrade an existing Docker installation or repair a broken daemon. When reusing an active systemd `docker.service` that's disabled at boot, it enables the service. A working `docker.socket` alone can leave containers offline after reboot. Use `host bootstrap` if you must not change startup policy.
 
-**Neither Host command applies the Manifest or deploys Services.** `basedef setup`, without `host`, is different: it assumes Docker works, enrolls selected Hosts, applies the complete configuration, boots missing selected accessories and deploys Services. Use it for an intentional initial rollout, not for checking access.
+**None of these Host commands applies the Manifest or deploys Services.** `basedef setup`, without `host`, is different: it assumes Docker works, enrolls selected Hosts, applies the complete configuration, boots missing selected accessories and deploys Services. Use it for an intentional initial rollout, not for checking access.
 
 ## Verify enrollment before Apply
 

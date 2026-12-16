@@ -18,5 +18,6 @@ cargo test --locked --bin basedef -- --ignored --exact \
     ingress::upstream_tests::docker_haproxy_iroh_upstream_only
 tests/acme.sh
 tests/docker.sh
+tests/upgrade.sh
 tests/health.sh
 cargo test --locked --test telemetry -- --ignored

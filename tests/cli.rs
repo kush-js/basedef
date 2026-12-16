@@ -475,6 +475,10 @@ fn destination_secrets_are_isolated_and_bad_bindings_fail_before_bootstrap() {
     let base = "base: demo\nhosts: {edge: {address: local}}\nservices:\n  api:\n    hosts: [edge]\n    artifact: api\n    env:\n";
     fs::write(&path, format!("{base}      secret: [TOKEN, PASSWORD]\n")).unwrap();
     rejected(
+        cli().args(["secrets", "init", "prod"]),
+        "requires a deadbolt:// reference",
+    );
+    rejected(
         cli().env("PASSWORD", "shell").args(["setup", "-d", "prod"]),
         "missing env-file key PASSWORD",
     );
@@ -604,6 +608,14 @@ fn ci_credentials_do_not_fall_back_to_local_docker_or_ssh() {
                     .env(variable, "test-only")
                     .args(["host", "setup", "--yes"]),
                 "CI Deploy credentials cannot use host setup",
+            );
+            rejected(
+                basedef(dir.path()).env(variable, "test-only").args([
+                    "host",
+                    "upgrade",
+                    "--offline",
+                ]),
+                "CI Deploy credentials cannot use host upgrade",
             );
         }
     }

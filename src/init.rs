@@ -16,6 +16,8 @@ pub(crate) const SECRETS_PATH: &str = "basedef/secrets";
 
 const SECRETS: &str = "\
 # Keep this file private. Only keys requested in the Manifest are sent to Hosts.
+# Default: env.secret lists read dotenv values here. No vault or pairing needed.
+# For -d prod, use basedef/secrets.prod instead. Shared keys go in basedef/secrets-common.
 # DATABASE_URL=postgres://user:password@db.internal/app
 # API_KEY=replace-with-a-real-api-key
 ";

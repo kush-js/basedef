@@ -1,5 +1,6 @@
 # Disposable private lab. Replace the three SSH destinations before enrollment.
 # Set LAB_REDIS_PASSWORD to a random hexadecimal string in basedef/secrets.
+# env.secret reads that file by default. No secrets.provider or vault is required.
 base: wirelab
 sites:
   cloud: {}

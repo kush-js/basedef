@@ -10,6 +10,7 @@ Editing `basedef/basedef.yml` doesn't change a running application. Three differ
 | `basedef manifest check` | Local YAML, optional destination, public pins | Nothing on a Host |
 | `basedef manifest` | Same local inputs | Normalized configuration on stdout |
 | `basedef host bootstrap` | Inventory, enrollment policy, operator identity and selected environment names | Agent resources and trust; public pins on the operator |
+| `basedef host upgrade` | Docker admin access, public pins and CLI version | Running agent image only; preserves enrolled policy, environment and state |
 | `basedef manifest apply` | Reviewed configuration and effective dotenv keys | Selected agents' runtime configuration and infrastructure |
 | `basedef deploy api -P --version v42` | Local target selection and tag; previously approved Host settings | A new `api` Release on each selected placement |
 
@@ -92,7 +93,7 @@ basedef --host edge status api
 basedef --host edge logs api -n 20
 ```
 
-Check the application-specific effect. A healthy process alone doesn't prove it uses the new setting. If changing shared Wire membership, routes or peer pins, apply to **all affected Hosts**, not just the one that runs the receiver. Controller policy, the agent binary, agent environment and a Host Tailscale port binding require [agent replacement](upgrading.md), not just Apply.
+Check the application-specific effect. A healthy process alone doesn't prove it uses the new setting. If changing shared Wire membership, routes or peer pins, apply to **all affected Hosts**, not just the one that runs the receiver. For the agent binary alone use [host upgrade](upgrading.md#upgrade-an-enrolled-host). Controller policy, the agent environment and a Host Tailscale port binding require `host bootstrap --replace`, not just Apply.
 
 ## Account for partial failure
 

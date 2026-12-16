@@ -25,7 +25,7 @@ BASEDEF_INSTALL_DIR="$HOME/bin" sh install.sh
 The script downloads the static binary for your architecture from the [latest stable GitHub Release](https://github.com/kush-js/basedef/releases/latest). To pin a particular release, pass the tag to the installer:
 
 ```sh
-curl -fsSL https://basedef.sh/install.sh | BASEDEF_VERSION=v0.5.0 sh
+curl -fsSL https://basedef.sh/install.sh | BASEDEF_VERSION=v0.6.0 sh
 ```
 
 The installer checks the compressed archive's SHA-256 and the binary's reported version before replacing an existing installation. The checksum comes from the same release, so it detects corruption, not a compromised publisher. You can also build from source below.
@@ -39,6 +39,12 @@ The installer checks the compressed archive's SHA-256 and the binary's reported 
 | Deploy-only CI | `basedef`, the checked-out Manifest and public pins, network access and a scoped token or OIDC. No Docker client or SSH key for an iroh `deploy -P` with an explicit version. |
 
 Docker Engine and containerd are Host services. **One basedef agent container per Base per Host** runs Switchboard, private DNS and TCP forwarding. No basedef binary or systemd unit is installed on the target filesystem. Workloads and optional third-party tools (Caddy or HAProxy, `cloudflared`, `wireproxy`, userspace Tailscale and Deadbolt) run in separate containers. Host Tailscale instead requires an existing Host node. A Host name refers to one Engine within a Base. Don't model multiple Hosts against the same Engine. Neither Compose nor Swarm is required.
+
+### Which agent runs on the Host?
+
+Each release includes the CLI binaries and a matching multi-architecture [GHCR image](https://github.com/kush-js/basedef/pkgs/container/basedef). When creating a new agent, the CLI asks the target Docker Engine for its platform and pulls the matching tag, for example `ghcr.io/kush-js/basedef:v0.6.0`. There is no need to run the image yourself or copy the CLI to the Host. Repeating bootstrap without `--replace` reuses the existing agent.
+
+If the registry pull fails, the CLI tries the local binary. Use `basedef --host dev host bootstrap --offline` to package it without trying GHCR. For a different target architecture, see [offline distribution](upgrading.md#without-a-registry-pull). These choices don't affect which registry you use for application images.
 
 ## Build the CLI
 
@@ -62,7 +68,7 @@ cargo build --locked --release --target x86_64-unknown-linux-musl
 ./target/x86_64-unknown-linux-musl/release/basedef --version
 ```
 
-By default bootstrap imports the running executable, even if you upgrade the CLI while setup is in progress. A native dynamic Linux build can bundle its loader and libraries using `ldd`. For a different target architecture, build a **static Linux** binary with the matching target and C cross-toolchain. Set `BASEDEF_AGENT_BINARY` to that binary's path on the operator and keep that file in place until enrollment finishes. Bootstrap one architecture group at a time. A foreign binary is not cross-compiled by `basedef`.
+To exercise **your own build**, use `host bootstrap --offline` on a fresh test Host. Otherwise a published image with the same version may be selected. Native Linux development builds can package the running executable and its dynamic loader and libraries via `ldd`. Prefer the static release binaries for production.
 
 ## Initialize a project
 
@@ -137,9 +143,14 @@ Enroll all Hosts before applying a multi-Host Wire. `manifest apply` installs th
 | Application code only | `basedef deploy api` or pull an explicit prebuilt version with `-P`. |
 | Manifest runtime settings or dotenv values | `basedef manifest apply`, then deploy affected Services and reboot affected accessories. |
 | Proxy routes, Callsigns, Wire membership or peer grants | Apply on all affected agents, not just the backend. Recreate callers if their configured addresses changed. Verify actual paths. |
-| Agent version, control policy, agent environment or Host Tailscale address/port binding | `basedef --host edge host bootstrap --replace`, including **all** required `--env NAME` options again, then apply. |
+| Agent version only | [Upgrade the existing agent](upgrading.md#upgrade-an-enrolled-host) with `basedef --host edge host upgrade`. It preserves the enrolled policy and environment. |
+| Control policy, agent environment or Host Tailscale address/port binding | `basedef --host edge host bootstrap --replace`, including **all** required `--env NAME` options again, then apply. |
 
-Replacement interrupts agent-managed traffic. Preserve the state volume and verify the returned pins. A new bootstrap operator becomes an admin; include other intended controllers in the enrollment policy. Never replace the agent just to restart an application. See [access](control-and-ci.md) and [operations](operations.md) before changing a production Host.
+Replacement interrupts agent-managed traffic. Preserve the state volume and verify the returned pins. A new operator performing `host bootstrap --replace` becomes an admin; include other intended controllers in the enrollment policy. Never replace the agent just to restart an application. See [access](control-and-ci.md) and [operations](operations.md) before changing a production Host.
+
+### Upgrade from v0.5.x to v0.6.0
+
+The new image distribution and `host upgrade` command don't require configuration changes. No agent is automatically replaced. Keep using `basedef/secrets` for file-backed credentials. [Upgrade one Host at a time](upgrading.md#upgrade-an-enrolled-host).
 
 ### Upgrade from v0.4.x to v0.5.0
 

@@ -43,9 +43,13 @@ git tag "$tag"
 git push origin "$tag"
 ```
 
-The [release workflow](../.github/workflows/release.yml) runs on `v*` tags. It rejects a tag that doesn't match Cargo, builds static Linux binaries on native x86-64 and ARM64 runners, and tests each archive with the installer. Only when both succeed does the publish job create a [GitHub Release](https://github.com/kush-js/basedef/releases) with the two `.gz` files, their `.sha256` checksums and a `VERSION` file. It uses the built-in GitHub token. Tags with a prerelease suffix such as `-rc.1` are marked as prereleases.
+The [release workflow](../.github/workflows/release.yml) runs on `v*` tags. It rejects a tag that doesn't match Cargo, builds static Linux binaries on native x86-64 and ARM64 runners and tests each archive with the installer. Its publish job uses the repository's `GITHUB_TOKEN` with `contents: write` and `packages: write`. No registry password belongs in the repo.
 
-If an existing tag has no workflow run and no release, use `gh workflow run release.yml --ref main -f tag="$tag"` with `tag` set to that unpublished tag. This still builds the tagged source, not the current branch. Don't move a published tag.
+The [agent image](../.github/agent.Dockerfile) contains only `/basedef` from the verified archives. The job publishes `ghcr.io/kush-js/basedef:<tag>`, checks the platform index and compares both image executables byte-for-byte with their release binaries. The main repository also tests upgrading a disposable offline agent to the published image. It then creates the [GitHub Release](https://github.com/kush-js/basedef/releases) with both `.gz` files, their SHA-256 checksums and `VERSION`. Only the latest stable release promotes its verified image index to `latest`. Prereleases such as `-rc.1` get a versioned tag only.
+
+On first publication, GitHub makes personal packages private even when the repository is public. An owner must [change the package visibility](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility#configuring-visibility-of-packages-for-your-personal-account) to make anonymous pulls work. This is irreversible. Verify a clean unauthenticated pull separately from the workflow's authenticated checks.
+
+If an existing tag has no workflow run and no release, use `gh workflow run release.yml --ref main -f tag="$tag"` with `tag` set to that unpublished tag. This still builds the tagged source, not the current branch. Don't move a published tag. To backfill **only** the image for a published version, run `gh workflow run release.yml --ref main -f tag=v0.5.0 -f image_only=true` with the intended tag. That mode reuses the release archives and does not update `latest` or change GitHub Release files.
 
 Never commit built executables or publish them to Pages. The installer resolves GitHub's latest stable release once, then fetches both the checksum and archive from that tag. New CLI releases don't require a website deployment.
 
@@ -97,6 +101,7 @@ The runner executes the regular tests and the opt-in checks below. Do not run al
 | `cargo test --locked --bin basedef -- --ignored --exact ingress::tests::docker_haproxy ingress::docker_tests::docker_proxy_switch` | Real proxy configuration, SNI, ALPN and forwarding, reload, certificate swap, engine handoff, rollback and private connector-origin behavior. Have both proxy images available. |
 | `cargo test --locked --bin basedef -- --ignored --exact ingress::upstream_tests::docker_haproxy_iroh_upstream_only` | A real HAProxy across two independent local iroh peers, including health failure and re-entry. Requires Linux Docker and `haproxy:3.4-alpine`. |
 | `./tests/acme.sh` | Let's Encrypt's Pebble test CA, not the public service. Exercises the agent challenge responder and Caddy issuance, storage reuse and renewal. |
+| `./tests/upgrade.sh` | A disposable local upgrade, including identity checks, preserved environment and private routing. |
 | `./tests/health.sh` | Live replica restart, automatic rollback, repeated setup, accessory isolation and maintenance locks on a disposable local Engine. |
 | `./tests/docker.sh` | Registry push and prebuilt pull, private DNS, secrets, health gating, lock refusal, rollback, pruning, Host replacement and accessory lifecycle. Requires the built debug CLI and the nginx and Redis images. `BASEDEF_BIN` can select another Linux build when running this script directly. |
 
@@ -107,7 +112,7 @@ On interruption, inspect resources from that run and remove only what it created
 | Topic | Entry points |
 | --- | --- |
 | CLI and Manifest | [cli.rs](../src/cli.rs), [manifest.rs](../src/manifest.rs) |
-| Bootstrap, control and permissions | [host.rs](../src/host.rs), [control.rs](../src/control.rs), [auth.rs](../src/control/auth.rs), [github.rs](../src/control/github.rs), [rpc.rs](../src/rpc.rs) |
+| Bootstrap, control and permissions | [host.rs](../src/host.rs), [upgrade.rs](../src/host/upgrade.rs), [control.rs](../src/control.rs), [auth.rs](../src/control/auth.rs), [github.rs](../src/control/github.rs), [rpc.rs](../src/rpc.rs) |
 | Agent state and Releases | [agent.rs](../src/agent.rs), [health recovery](../src/agent/recovery.rs), [deploy.rs](../src/deploy.rs), [docker.rs](../src/docker.rs), [build.rs](../src/build.rs) |
 | Wire and Switchboard | [wire.rs](../src/wire.rs), [DNS](../src/wire/dns.rs), [bridge](../src/wire/bridge.rs), [router.rs](../src/wire/router.rs), [sidecars.rs](../src/wire/sidecars.rs), [peer TLS](../src/wire/tls.rs) |
 | Ingress and ACME | [ingress.rs](../src/ingress.rs), [Caddy](../src/ingress/caddy.rs), [tls.rs](../src/tls.rs) |

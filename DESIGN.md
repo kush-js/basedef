@@ -12,8 +12,9 @@ table further down is a design comparison, not a list of shipped commands.
 Build with `cargo build --release` on Linux. For a static distribution use
 `cargo build --release --target x86_64-unknown-linux-musl` with the Rust musl
 target and matching C toolchain installed. Install the resulting `basedef`
-binary on the operator machine, not on every Host. If cross-deploying, set
-`BASEDEF_AGENT_BINARY` to the static Linux build for the target architecture.
+binary on the operator machine, not on every Host. Bootstrap pulls the matching
+GHCR image for the Engine platform. Offline, use `--offline` or set
+`BASEDEF_AGENT_BINARY` to the matching static Linux build for the target architecture.
 A native Linux development build can package its own loader and shared libraries.
 
 A Host needs Linux and Docker Engine (API 1.44 or later), and the operator needs
@@ -52,8 +53,8 @@ Do not commit the operator key or any token. The agent persists its identity,
 approved Manifest and journal in the `bd-<base>-state` Docker volume. Use
 `manifest apply` after editing runtime settings. A Deploy does not authorize a
 new Manifest: a CI credential may choose a Release, not change mounts, secret
-references or the registry. Re-enroll with `host bootstrap --replace` for
-agent upgrades or control policy changes; pass the required `--env NAME`
+references or the registry. Use `host upgrade` for code alone. Re-enroll with
+`host bootstrap --replace` for policy or environment changes; pass the required `--env NAME`
 arguments again. The old agent is stopped and replaced; its state volume stays.
 Do not delete the volume to fix a key mismatch. Verify the Host out of band.
 
@@ -242,8 +243,8 @@ reads a file inside the agent. Other managers can export a dotenv file or
 populate an agent variable or file. `secret://` is only valid when you
 explicitly set `secrets.provider` to `deadbolt` or `1password`. If you
 previously relied on implicit Deadbolt, set that field or use `deadbolt://`.
-Upgrade Host agents with `basedef host bootstrap --replace` before using
-the new Apply payload. Pass any required `--env NAME` options again.
+Upgrade enrolled Host agents with `basedef host upgrade` before using
+the new Apply payload.
 
 For a new Deadbolt vault, configure a `deadbolt://` reference or select
 `secrets.provider: deadbolt`, then use `basedef secrets init production` with
@@ -477,9 +478,8 @@ The diagram shows the planes: control (CLI/CI to Host agents), build/registry
     Deploys.
   - `basedef agent` — runs as a container on each Host with
     `--restart unless-stopped`, owns runtime networking/Deploy state.
-- Bootstrap without requiring a registry: upload the binary and create a
-  minimal scratch image via the Docker API (image import), then start the
-  agent container. (Implementation detail to finalize.)
+- Bootstrap pulls the CLI-matched multi-platform agent. Without a registry,
+  upload the binary and create a minimal image with Docker image import.
 - The agent runs with Docker socket access and project Docker networks; needs
   Host networking in some modes (e.g., Host Tailscale). Mounting
   `/var/run/docker.sock` is root-equivalent on the Host — accepted tradeoff.

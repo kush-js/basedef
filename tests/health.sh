@@ -92,11 +92,11 @@ services:
   web: {hosts: [edge]}
   observe: {hosts: [edge]}
 EOF
-bd -d data --host dev setup --local-image
+bd -d data --host dev setup --offline --local-image
 cache=$(running cache)
 cache_start=$(started "$cache")
 [[ $(body "$cache") == v1 && -z $(running api) ]]
-bd -d data --host dev setup --local-image
+bd -d data --host dev setup --offline --local-image
 [[ $(running cache) == "$cache" && $(started "$cache") == "$cache_start" ]]
 
 bd setup --local-image

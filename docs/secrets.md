@@ -2,7 +2,7 @@
 
 [Docs](README.md) · [Access and CI](control-and-ci.md) · [TLS](ingress.md)
 
-There is **no default secret manager**. Omit `secrets` unless you want to set an env-file path, configure 1Password Connect or choose the provider for `secret://`. Supply references in the Manifest, never literal credentials.
+**The default is a dotenv file, not a vault.** Like [Kamal](https://kamal-deploy.org/docs/configuration/environment-variables/#secrets), `env.secret: [DATABASE_URL]` reads a named value from the project secrets files. Use `basedef/secrets` here instead of `.kamal/secrets`. There is **no default secret manager**: neither Deadbolt nor 1Password starts because you listed a key. No pairing or `secrets init` is needed. Omit `secrets` unless you want to set an env-file path, configure 1Password Connect or choose the provider for `secret://`. Supply references in the Manifest, never literal credentials.
 
 Choose a walkthrough: [operator file to running replica](environment.md), [set up Deadbolt from your laptop](deadbolt.md) or [use 1Password Connect](secret-providers.md#use-1password-connect-instead).
 
@@ -27,7 +27,7 @@ services:
       secret: [DATABASE_URL, API_KEY:APP_TOKEN]
 ```
 
-`API_KEY:APP_TOKEN` (no space after the colon) gives the container `API_KEY` from the file's `APP_TOKEN`. List entries must be `NAME` or `NAME:SOURCE`, not reference URLs. To mix sources, use the mapping form below instead. Only referenced keys are sent. The CLI parses dotenv syntax, not executable shell scripts. Single-quote values containing literal dollar signs. A missing or empty requested key fails preflight.
+`API_KEY:APP_TOKEN` (no space after the colon) gives the container `API_KEY` from the file's `APP_TOKEN`. List entries must be `NAME` or `NAME:SOURCE`, not reference URLs. To mix sources, use the mapping form below instead. Only referenced keys are sent. The CLI parses dotenv syntax and never executes shell substitutions such as `$(...)`. Single-quote values containing literal dollar signs. A missing or empty requested key fails preflight.
 
 | Invocation | Operator file lookup, in increasing precedence |
 | --- | --- |

@@ -1,6 +1,7 @@
 //! One-time enrollment via Docker on the local machine or an SSH Docker context.
 
 mod provision;
+pub(crate) mod upgrade;
 pub(crate) use provision::setup;
 
 use crate::{
@@ -90,7 +91,7 @@ fn execute(host: &Host, args: &[&str], input: Option<&[u8]>) -> Result<String> {
     Ok(String::from_utf8(out.stdout)?.trim().to_owned())
 }
 
-fn package() -> Result<Vec<u8>> {
+fn package(platform: &str) -> Result<Vec<u8>> {
     // Pin the running executable even if the installer replaces its pathname
     // during setup. Use our PID, not /proc/self, so ldd sees the same file.
     let override_path = std::env::var_os("BASEDEF_AGENT_BINARY");
@@ -104,6 +105,18 @@ fn package() -> Result<Vec<u8>> {
     ensure!(
         bytes.starts_with(b"\x7fELF"),
         "supply a Linux binary with BASEDEF_AGENT_BINARY"
+    );
+    // Docker import assigns the daemon's architecture even for a foreign ELF.
+    // Check e_machine before importing, even when binfmt emulation is installed.
+    let machine = match platform {
+        "linux/amd64" => 62u16,
+        "linux/arm64" => 183u16,
+        _ => bail!("unsupported agent platform {platform}"),
+    };
+    ensure!(
+        bytes.get(4..6) == Some(&[2, 1])
+            && bytes.get(18..20) == Some(machine.to_le_bytes().as_slice()),
+        "agent binary is not for {platform}; set BASEDEF_AGENT_BINARY to the matching static Linux release"
     );
     docker::append_file(&mut tar, Path::new("basedef"), &bytes, 0o755, 0)?;
     // Release builds are static. Support local development builds when the
@@ -123,6 +136,118 @@ fn package() -> Result<Vec<u8>> {
         }
     }
     Ok(tar.into_inner()?)
+}
+
+// Resolve a concrete image ID on this Engine. Neither enrollment nor upgrade
+// follows a moving tag between the version check and mounting the Docker socket.
+fn agent_image(host: &Host, base: &str, offline: bool) -> Result<String> {
+    let platform = execute(
+        host,
+        &["version", "--format", "{{.Server.Os}}/{{.Server.Arch}}"],
+        None,
+    )?;
+    ensure!(
+        matches!(platform.as_str(), "linux/amd64" | "linux/arm64"),
+        "unsupported agent platform {platform}"
+    );
+    let version = env!("CARGO_PKG_VERSION");
+    let remote = format!("ghcr.io/kush-js/basedef:v{version}");
+    let packaged = offline || std::env::var_os("BASEDEF_AGENT_BINARY").is_some();
+    let id = if !packaged
+        && docker(host)?
+            .args(["pull", "--quiet", "--platform", &platform, &remote])
+            .stdout(Stdio::null())
+            .status()
+            .context("pulling the basedef agent")?
+            .success()
+    {
+        execute(
+            host,
+            &["image", "inspect", "--format", "{{.Id}}", &remote],
+            None,
+        )?
+    } else {
+        if !packaged {
+            eprintln!("Could not pull {remote}; packaging the local binary for {platform}");
+        }
+        let tag = format!("basedef-agent:{base}");
+        execute(
+            host,
+            &["image", "import", "--platform", &platform, "-", &tag],
+            Some(&package(&platform)?),
+        )?
+    };
+    let reported = execute(
+        host,
+        &[
+            "run",
+            "--rm",
+            "--pull=never",
+            "--platform",
+            &platform,
+            "--network",
+            "none",
+            "--read-only",
+            "--cap-drop",
+            "ALL",
+            "--entrypoint",
+            "/basedef",
+            &id,
+            "--version",
+        ],
+        None,
+    )
+    .context("checking the agent binary on the target Docker Engine")?;
+    ensure!(
+        reported == format!("basedef {version}"),
+        "agent version mismatch: expected basedef {version}"
+    );
+    Ok(id)
+}
+
+pub(crate) fn upgrade_agents(m: &Manifest, hosts: &[String], offline: bool) -> Result<()> {
+    ensure!(!ci_auth(), "CI Deploy credentials cannot use host upgrade");
+    for name in hosts {
+        let host = &m.hosts[name];
+        let (Some(endpoint), Some(wire)) = (host.endpoint.as_ref(), m.wire.peers.get(name)) else {
+            bail!(
+                "{name}: host upgrade requires pinned control and Wire keys; bootstrap the Host first"
+            );
+        };
+        output::note(format_args!(
+            "[{name}] preparing basedef {}",
+            env!("CARGO_PKG_VERSION")
+        ));
+        let id = agent_image(host, &m.base, offline)
+            .with_context(|| format!("{name}: prepare agent"))?;
+        // The temporary helper reads existing environment values through the
+        // Engine on the Host. They never travel back to the operator.
+        let result = execute(
+            host,
+            &[
+                "run",
+                "--rm",
+                "--pull=never",
+                "--network",
+                "none",
+                "-v",
+                "/var/run/docker.sock:/var/run/docker.sock",
+                "--entrypoint",
+                "/basedef",
+                &id,
+                "internal-upgrade",
+                &m.base,
+                name,
+                endpoint,
+                wire,
+                &id,
+            ],
+            None,
+        )
+        .with_context(|| format!("{name}: upgrade agent"))?;
+        output::progress(format_args!("[{name}] {result}"));
+    }
+    Ok(())
 }
 
 fn validate_env(env: &[String]) -> Result<()> {
@@ -217,7 +342,14 @@ fn wire_network(host: &Host, prefix: &str, base: &str) -> Result<String> {
     Ok(wire_endpoint(&network, subnet))
 }
 
-fn install(m: &Manifest, name: &str, host: &Host, env: &[String], replace: bool) -> Result<()> {
+fn install(
+    m: &Manifest,
+    name: &str,
+    host: &Host,
+    env: &[String],
+    replace: bool,
+    offline: bool,
+) -> Result<()> {
     let prefix = format!("bd-{}", m.base);
     let agent = format!("{prefix}-agent");
     let exists = |name: &str| -> Result<bool> {
@@ -250,6 +382,7 @@ fn install(m: &Manifest, name: &str, host: &Host, env: &[String], replace: bool)
             return Ok(());
         }
     }
+    validate_env(env)?;
     let mut policy = m.control.policy.clone();
     let admin = control::controller_id()?;
     policy
@@ -270,8 +403,7 @@ fn install(m: &Manifest, name: &str, host: &Host, env: &[String], replace: bool)
         0,
     )?;
     let tar = archive.into_inner()?;
-    let image = format!("basedef-agent:{}", m.base);
-    execute(host, &["image", "import", "-", &image], Some(&package()?))?;
+    let image = agent_image(host, &m.base, offline)?;
     let networks = execute(host, &["network", "ls", "--format", "{{.Name}}"], None)?;
     if !networks.lines().any(|n| n == prefix) {
         execute(
@@ -301,7 +433,6 @@ fn install(m: &Manifest, name: &str, host: &Host, env: &[String], replace: bool)
             "refusing to reuse unrelated network {prefix}"
         );
     }
-    validate_env(env)?;
     let wire_network = wire_network(host, &prefix, &m.base)?;
     if current {
         let sidecar = format!("{prefix}-wire-transport");
@@ -357,7 +488,13 @@ fn install(m: &Manifest, name: &str, host: &Host, env: &[String], replace: bool)
     for key in env {
         args.extend(["--env", key.as_str()]);
     }
-    args.extend([image.as_str(), "/basedef", "agent"]);
+    args.extend([
+        "--pull=never",
+        "--entrypoint",
+        "/basedef",
+        image.as_str(),
+        "agent",
+    ]);
     execute(host, &args, None)?;
     execute(host, &["cp", "-", &format!("{agent}:/state")], Some(&tar))?;
     execute(host, &["start", &agent], None)?;
@@ -369,12 +506,14 @@ pub async fn bootstrap(
     hosts: &[String],
     env: &[String],
     replace: bool,
+    offline: bool,
 ) -> Result<()> {
     let mut pins = load_pins(m)?;
     for name in hosts {
         let host = &m.hosts[name];
         output::note(format_args!("[{name}] enrolling Host"));
-        install(m, name, host, env, replace).with_context(|| format!("bootstrap {name}"))?;
+        install(m, name, host, env, replace, offline)
+            .with_context(|| format!("bootstrap {name}"))?;
         let mut line = String::new();
         local(m, name, &Request::Identity, |s| line = s.to_owned()).await?;
         let parts: Vec<_> = line.split_whitespace().collect();

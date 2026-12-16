@@ -4,10 +4,10 @@
 
 - Verify the SSH destination, host fingerprint and admin privileges. Only with explicit approval, `basedef --host NAME host setup --yes` may install Docker on Debian/Ubuntu, enable an active but disabled remote `docker.service` at boot and grant the SSH account root-equivalent Docker group access. A listening `docker.socket` alone is not enough for unattended recovery. Use `host bootstrap` to leave startup settings alone. Neither Host command applies the Manifest or deploys workloads. Top-level `basedef setup` does both. Never install a bare-host basedef daemon.
 - Use Linux Hosts with Docker Engine API 1.44+ and `/var/run/docker.sock`. `host bootstrap` uses the operator Docker CLI against its current context (`address: local`) or Docker over SSH (`address: deploy@host`). This grants Docker-level administrative access. Never expose Docker TCP to avoid SSH setup.
-- Bootstrap imports the operator process's running executable by default. When overriding with `BASEDEF_AGENT_BINARY`, use a static Linux binary matching the target architecture and keep its path stable throughout enrollment.
-- `basedef auth id` creates or reads `$HOME/.basedef/controller.key` and prints the public ID. Only the public ID is shareable. Creating or replacing an agent enrolls the current controller as admin **in addition to** configured grants. Installing the CLI grants no access.
+- Bootstrap pulls `ghcr.io/kush-js/basedef:v<CLI version>` for the Engine platform. A failed pull falls back to local packaging. `--offline` skips the agent pull, not workload pulls. `BASEDEF_AGENT_BINARY` bypasses GHCR: verify a matching static Linux release and target architecture first.
+- `basedef auth id` creates or reads `$HOME/.basedef/controller.key` and prints the public ID. Only the public ID is shareable. Creating or re-enrolling an agent with `--replace` enrolls the current controller as admin **in addition to** configured grants. Installing the CLI grants no access.
 - Review and commit `basedef/<base>.pins.yml` after trusted bootstrap. It stores control and Wire public keys. Never commit key files, tokens or agent state. If keys change unexpectedly, stop and verify the actual target, Engine and state backup through a trusted channel. Don't delete pins or re-enroll on suspicion alone.
-- `manifest apply` approves runtime settings and installs scoped dotenv keys, not new controller policy. Update policy, agent version or agent environment with a separately approved `host bootstrap --replace`, including all required `--env NAME` flags again. Replacing the agent can interrupt routing. Preserve `bd-<base>-state` and companion volumes.
+- `manifest apply` approves runtime settings and installs scoped dotenv keys, not new controller policy. Use `host upgrade` for a code-only update. Change policy or agent environment with a separately approved `host bootstrap --replace`, including all required `--env NAME` flags again. Replacing the agent can interrupt routing. Preserve `bd-<base>-state` and companion volumes.
 
 ## Control path and grants
 
@@ -40,7 +40,7 @@ control:
 
 ## Select secret sources
 
-No mandatory vault. Keep the Manifest reference-only. Use per-Service `env` rather than globals for limited credentials. Top-level `env` applies to Services, not accessories. `env.clear` holds non-secret strings only. `env.files` writes text to `/run/secrets/NAME` on a read-only Release volume (mode `0400`); set a numeric UID for non-root consumers. `env.secret` becomes Docker environment data, visible to Docker admins.
+Use `basedef/secrets` with list-style `env.secret` by default. No mandatory vault, Deadbolt installation or pairing. Keep the Manifest reference-only. Use per-Service `env` rather than globals for limited credentials. Top-level `env` applies to Services, not accessories. `env.clear` holds non-secret strings only. `env.files` writes text to `/run/secrets/NAME` on a read-only Release volume (mode `0400`); set a numeric UID for non-root consumers. `env.secret` becomes Docker environment data, visible to Docker admins.
 
 | Source | Selection and refresh |
 | --- | --- |

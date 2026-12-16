@@ -67,6 +67,7 @@ pub(crate) async fn setup(
     hosts: &[String],
     env: &[String],
     replace: bool,
+    offline: bool,
 ) -> Result<()> {
     ensure!(!ci_auth(), "CI Deploy credentials cannot use host setup");
     super::validate_env(env)?;
@@ -100,7 +101,7 @@ pub(crate) async fn setup(
             .with_context(|| format!("{name}: check Docker access and reconnect any shared SSH session after a group change"))?;
         check_engine(&version).with_context(|| format!("Docker on {name}"))?;
     }
-    bootstrap(m, hosts, env, replace).await
+    bootstrap(m, hosts, env, replace, offline).await
 }
 
 #[cfg(test)]

@@ -339,7 +339,7 @@ async fn exercise(p: &Project, addr: SocketAddr, mut rx: mpsc::Receiver<Event>) 
     fs::write(&secrets, format!("OTEL_AUTH='Bearer {}-first'\n", p.nonce))?;
     let endpoint = format!("http://{addr}/tenant");
     p.manifest(&endpoint, "")?;
-    p.run(BD, &["setup", "--local-image"]).await?;
+    p.run(BD, &["setup", "--offline", "--local-image"]).await?;
     let first = p.speaker().await?;
     let default_driver = p
         .run("docker", &["info", "-f", "{{.LoggingDriver}}"])

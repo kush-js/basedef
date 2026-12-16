@@ -44,6 +44,8 @@ enum Command {
         deploy: Deploy,
         #[arg(long)]
         env: Vec<String>,
+        #[command(flatten)]
+        agent: AgentSource,
     },
     /// Build, push, pull, check and switch to a Release.
     Deploy(Deploy),
@@ -104,6 +106,14 @@ enum Command {
     Agent,
     #[command(hide = true)]
     InternalRpc,
+    #[command(hide = true)]
+    InternalUpgrade {
+        base: String,
+        name: String,
+        endpoint: String,
+        wire: String,
+        image: String,
+    },
     #[command(hide = true)]
     DeadboltJoin,
     #[command(external_subcommand)]
@@ -185,11 +195,21 @@ enum HostCmd {
     },
     /// Enroll the agent through an existing Docker Engine (local or SSH).
     Bootstrap(Enrollment),
+    /// Upgrade enrolled agents to this CLI version without changing enrollment or environment.
+    Upgrade(AgentSource),
     Logs(Logs),
     Status,
 }
 #[derive(Args)]
+struct AgentSource {
+    /// Package the local Linux binary instead of pulling the agent from GHCR.
+    #[arg(long)]
+    offline: bool,
+}
+#[derive(Args)]
 struct Enrollment {
+    #[command(flatten)]
+    source: AgentSource,
     /// Forward an exported variable to the agent by name. Repeat for multiple variables.
     #[arg(long)]
     env: Vec<String>,
@@ -279,7 +299,7 @@ services:
     port: 3000
     # callsign: api  # Opt into receiving private TCP traffic at api.wire:3000
     health: {path: /health, timeout: 60, on_failure: restart}
-    # Optional: read only these names from basedef/secrets (or secrets.env_file).
+    # Default: env.secret reads basedef/secrets, no secret manager required.
     # env:
     #   secret: [DATABASE_URL, API_KEY]
 # Point DNS to the ingress Host, or explicitly enable Cloudflare manage_dns.
@@ -290,7 +310,7 @@ services:
 #   routes: {api.example.com: api}
 #   tls:
 #     email: ops@example.com
-#     cloudflare: {zone_id: YOUR_ZONE_ID, token: env://CF_API_TOKEN, proxied: true, manage_dns: false}
+#     cloudflare: {zone_id: YOUR_ZONE_ID, token: dotenv://CF_API_TOKEN, proxied: true, manage_dns: false}
 "#;
 
 fn selected(m: &Manifest, hosts: &[String], service: &str) -> Result<Vec<String>> {
@@ -520,6 +540,15 @@ pub async fn run() -> Result<()> {
     match cli.cmd {
         Command::Agent => return agent::serve().await,
         Command::InternalRpc => return agent::proxy().await,
+        Command::InternalUpgrade {
+            base,
+            name,
+            endpoint,
+            wire,
+            image,
+        } => {
+            return host::upgrade::replace(&base, &name, &endpoint, &wire, &image).await;
+        }
         Command::DeadboltJoin => return secrets::deadbolt_join().await,
         Command::Init => {
             crate::init::init(&cli.manifest, STARTER)?;
@@ -590,17 +619,28 @@ async fn dispatch(cli: Cli, mut m: Manifest) -> Result<()> {
                 "host setup on {} requires --yes to install Docker, enable startup at boot and grant root-equivalent Docker access over SSH",
                 hosts.join(", ")
             );
-            return host::setup(&mut m, &hosts, &agent.env, agent.replace).await;
+            return host::setup(
+                &mut m,
+                &hosts,
+                &agent.env,
+                agent.replace,
+                agent.source.offline,
+            )
+            .await;
         }
-        Command::Host(HostCmd::Bootstrap(agent)) => {
-            return host::bootstrap(&mut m, &hosts, &agent.env, agent.replace).await;
+        Command::Host(HostCmd::Bootstrap(opts)) => {
+            return host::bootstrap(&mut m, &hosts, &opts.env, opts.replace, opts.source.offline)
+                .await;
+        }
+        Command::Host(HostCmd::Upgrade(source)) => {
+            return host::upgrade_agents(&m, &hosts, source.offline);
         }
         Command::Host(HostCmd::Logs(options)) => Request::Logs {
             service: "@agent".into(),
             options,
         },
         Command::Host(HostCmd::Status) => Request::Status(None),
-        Command::Setup { deploy, env } => {
+        Command::Setup { deploy, env, agent } => {
             let placed = |s: &Service| s.hosts.iter().any(|h| hosts.contains(h));
             // An explicit target must match before enrollment or Apply. With no
             // target, a data-only Host can finish setup without a Service Deploy.
@@ -612,7 +652,7 @@ async fn dispatch(cli: Cli, mut m: Manifest) -> Result<()> {
                 ensure!(placed(service), "{name}: no matching Hosts");
             }
             let files = secrets::dotenv::prepare(&m, &hosts, cli.destination.as_deref())?;
-            host::bootstrap(&mut m, &hosts, &env, false).await?;
+            host::bootstrap(&mut m, &hosts, &env, false, agent.offline).await?;
             host::apply(&m, &hosts, files).await?;
             if m.accessories.values().any(placed) {
                 let opt = Deploy {
