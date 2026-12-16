@@ -37,7 +37,7 @@ basedef/
 .dockerignore
 ```
 
-On Windows, hook sample names end in `.ps1.sample` instead. The secrets template is created with owner-only access. Hook samples are inactive. `init` adds ignore rules for `.env`, `.env.*`, `basedef/secrets*`, `basedef/logs/`, `*.token` and `*.key` without deleting existing rules. It won't remove a previously committed secret from Git or protect a different Docker build context. Inspect nested contexts and any custom `secrets.env_file` separately.
+On Windows, hook sample names end in `.ps1.sample` instead. The secrets template is created with owner-only access. Hook samples are inactive. `init` adds ignore rules for `.env`, `.env.*`, `basedef/secrets*`, `basedef/logs/`, `basedef/*.ssh.json`, `basedef/*.cloud-init.sh`, `*.token` and `*.key` without deleting existing rules. It won't remove a previously committed secret from Git or protect a different Docker build context. Inspect nested contexts and any custom `secrets.env_file` separately.
 
 To put the Manifest under `config/`, start instead with `basedef -c config/app.yml init`. Missing parents are created. Hooks, secrets and public pins stay under `basedef/`. Run commands from the project root. Keep using `-c config/app.yml` for later commands. An existing Manifest is never replaced; a `File exists` error is a reason to inspect it, not to delete it.
 

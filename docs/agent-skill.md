@@ -2,7 +2,7 @@
 
 [Docs](README.md) · [Skill source](../skills/basedef/SKILL.md) · [Agent Skills specification](https://agentskills.io/specification)
 
-Skill **v1.9.0** targets [basedef v0.9.0](getting-started.md#install-basedef). It teaches coding agents to preview Deploys locally, interpret JSON and JSONL results, and troubleshoot Services, Wire, ingress, credentials and logs. It is not the **Host agent**. Installing or updating the skill neither installs the `basedef` binary nor authorizes a Deploy.
+Skill **v1.10.0** targets [basedef v0.10.0](getting-started.md#install-basedef). It distinguishes [private SSH setup](opkssh.md) on existing servers from cloud-init on new VPSs, explains how to preview Deploys and interpret JSON and JSONL, and covers troubleshooting Services, Wire, ingress, credentials and logs. It is not the **Host agent**. Installing or updating the skill neither installs the `basedef` binary nor authorizes changes.
 
 ## Install from GitHub
 
@@ -24,13 +24,14 @@ npx skills update basedef
 basedef --version
 ```
 
-The first two commands check installed skills and refresh just `basedef`. The last checks the operator CLI separately. If the installed CLI lacks `--dry-run`, the agent should validate the Manifest and review placement manually, never run a live Deploy in its place. [Upgrading from v0.8.x](upgrading.md#from-v08x-to-v090) doesn't require replacing Host agents.
+The first two commands check installed skills and refresh just `basedef`. The last checks the operator CLI separately. Confirm `basedef host --help` lists `access` and `cloud-init` before using those commands. [Upgrading from v0.9.x](upgrading.md#from-v09x-to-v0100) doesn't require replacing Host agents.
 
 ## Prompts to try
 
 - “Review this `basedef/basedef.yml` and its production overlay. Show the effective Host list, public listeners and missing secret references. Don't contact any Hosts.”
 - “We built API image `v42` separately. Plan a canary on `edge` using the installed configuration. Don’t apply local edits or contact any Hosts.”
 - “The orange-cloud endpoint returns 526. Separate edge and origin checks. Don't change the zone or print secret values.”
+- “Prepare cloud-init for a new Ubuntu VPS using our restricted OIDC issuer and the approved Linux account. Save user data locally; do not contact the VPS or deploy anything.”
 
 A good response identifies the destination and target Hosts, separates read-only checks from changes, and states what would prove success. A plan is not a deployment.
 

@@ -31,12 +31,20 @@ Check for a safe maintenance window. Replacing an agent interrupts that Host's D
 To reproduce the current guide's Linux or macOS CLI version:
 
 ```sh
-curl -fsSL https://basedef.sh/install.sh | BASEDEF_VERSION=v0.9.0 sh
+curl -fsSL https://basedef.sh/install.sh | BASEDEF_VERSION=v0.10.0 sh
 export PATH="$HOME/.local/bin:$PATH"
 basedef --version
 ```
 
-The installer selects the operator's architecture. **Installing the CLI never upgrades a Host.** New enrollments and upgrades ask each target Engine to pull the corresponding Linux AMD64 or ARM64 image, for example `ghcr.io/kush-js/basedef:v0.9.0`. The tag is the CLI version, not your application's version or `latest`. The CLI checks the executable's reported version before granting it access to the Docker socket. Use only trusted releases.
+The installer selects the operator's architecture. **Installing the CLI never upgrades a Host.** New enrollments and upgrades ask each target Engine to pull the corresponding Linux AMD64 or ARM64 image, for example `ghcr.io/kush-js/basedef:v0.10.0`. The tag is the CLI version, not your application's version or `latest`. The CLI checks the executable's reported version before granting it access to the Docker socket. Use only trusted releases.
+
+## From v0.9.x to v0.10.0
+
+Update the CLI and any pinned CI checksums. No Host agent replacement or Manifest migration is needed. Existing deployments, ordinary SSH, Tailscale and the Wire keep their current behavior. The new access path is opt-in.
+
+For [private SSH](opkssh.md), choose `host access` over an existing trusted SSH route or `host cloud-init` before creating a VPS. Neither deploys applications. The Ubuntu installer runs a separate loopback OpenSSH listener and Pigeons as systemd services. **Every identity admitted by your issuer for the configured client can use the selected Linux account.** Restrict the client before enabling access. Keep the provider console available until you have tested a reboot and a second login.
+
+Add `basedef/*.ssh.json` and `basedef/*.cloud-init.sh` to both `.gitignore` and `.dockerignore` in existing projects. New `basedef init` projects already have those exclusions. Keep sharing the separate verified `<base>.pins.yml` used by deployment clients.
 
 ## From v0.8.x to v0.9.0
 

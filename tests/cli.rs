@@ -193,6 +193,8 @@ fn init_scaffolds_private_secrets_inactive_hooks_and_ignore_entries() {
             ".env.*",
             "basedef/secrets*",
             "basedef/logs/",
+            "basedef/*.ssh.json",
+            "basedef/*.cloud-init.sh",
             "*.token",
             "*.key",
         ] {
@@ -252,11 +254,11 @@ fn init_preserves_existing_local_assets_and_appends_only_missing_ignores() {
     );
     assert_eq!(
         fs::read_to_string(root.join(".gitignore")).unwrap(),
-        "/target/\n.env\n.env.*\nbasedef/secrets*\nbasedef/logs/\n*.token\n*.key\n"
+        "/target/\n.env\n.env.*\nbasedef/secrets*\nbasedef/logs/\nbasedef/*.ssh.json\nbasedef/*.cloud-init.sh\n*.token\n*.key\n"
     );
     assert_eq!(
         fs::read_to_string(root.join(".dockerignore")).unwrap(),
-        "# build context\nbasedef/secrets*\n.env\n.env.*\nbasedef/logs/\n*.token\n*.key\n"
+        "# build context\nbasedef/secrets*\n.env\n.env.*\nbasedef/logs/\nbasedef/*.ssh.json\nbasedef/*.cloud-init.sh\n*.token\n*.key\n"
     );
 
     // The other samples are filled in without touching the custom one.
@@ -748,6 +750,16 @@ fn ci_credentials_do_not_fall_back_to_local_docker_or_ssh() {
                     .args(["host", "setup", "--yes"]),
                 "CI Deploy credentials cannot use host setup",
             );
+            for args in [
+                &["host", "access", "--yes"][..],
+                &["host", "setup", "--opkssh", "--yes"],
+                &["host", "bootstrap", "--opkssh", "--yes"],
+            ] {
+                rejected(
+                    basedef(dir.path()).env(variable, "test-only").args(args),
+                    "CI Deploy credentials cannot configure SSH access",
+                );
+            }
             rejected(
                 basedef(dir.path()).env(variable, "test-only").args([
                     "host",

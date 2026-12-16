@@ -14,6 +14,7 @@ basedef [GLOBAL OPTIONS] COMMAND [SUBCOMMAND] [ARGUMENTS] [OPTIONS]
 | --- | --- | --- |
 | Prepare a project or install changed settings | `init`, `manifest check`, `manifest apply` | [Local files versus installed configuration](project.md) |
 | Choose a destination or restrict a change | `-c`, `-d`, `--site`, `--tag`, `--host` | [Merge and inspect two environments](destinations.md) |
+| Set up private SSH with OIDC | `host access`, `host cloud-init` | [Existing server or first boot](opkssh.md) |
 | Enroll Docker or replace an agent | `host setup`, `host bootstrap`, `host upgrade` | [SSH and Docker access](hosts.md) · [Upgrade steps](upgrading.md) |
 | Publish or prefetch an Artifact | `build`, `registry` | [Buildx examples](builders.md) · [Test a private pull](registry.md#test-a-pull-without-switching-traffic) |
 | Change the serving version | `setup`, `deploy`, `redeploy`, `rollback` | [First Deploy](first-deploy.md) · [Canary rollout](rollout.md#canary-one-host) · [Hooks](hooks.md) |
@@ -154,8 +155,10 @@ Services overlap old and new replicas during rollout. Accessories are stop-first
 
 | Command | Effect |
 | --- | --- |
-| `basedef host setup [--yes] [--env NAME] [--replace] [--offline]` | Prepare Docker, then bootstrap the agent without applying or deploying. Remote SSH targets require `--yes` for Docker installation, enabling Docker at boot and root-equivalent group access. On `local`, require an existing Engine. [Prerequisites](getting-started.md#prepare-a-remote-host). |
-| `basedef host bootstrap [--env NAME] [--replace] [--offline]` | Install or start the Host agent through Docker. `--env` is repeatable and takes names of exported variables. `--replace` replaces the agent and enrollment policy while keeping state. Pass all required variables again. |
+| `basedef host access [--yes]` | Set up [opkssh + Pigeons](opkssh.md) for one Ubuntu Host, or renew the developer login from a verified profile. No Docker or Deploy. |
+| `basedef host cloud-init [--yes]` | Write [first-boot user data](opkssh.md#new-vps-with-cloud-init) to `basedef/<base>.<host>.cloud-init.sh` locally. No existing SSH path required. |
+| `basedef host setup [--opkssh] [--yes] [--env NAME] [--replace] [--offline]` | Prepare Docker, then bootstrap the agent without applying or deploying. Remote preparation needs approval for Docker installation, enabling Docker at boot and root-equivalent group access. On `local`, require an existing Engine. [Prerequisites](getting-started.md#prepare-a-remote-host). |
+| `basedef host bootstrap [--opkssh] [--env NAME] [--replace] [--offline]` | Install or start the Host agent through Docker. `--env` is repeatable and takes names of exported variables. `--replace` replaces the agent and enrollment policy while keeping state. Pass all required variables again. |
 | `basedef host upgrade [--offline]` | Upgrade selected running agents to the CLI version, sequentially. Verify pins, keep enrollment policy, environment and state. Requires Docker admin access, not CI Deploy credentials. [Safe procedure](upgrading.md#upgrade-an-enrolled-host). |
 | `basedef host status` | Host and local workload health on selected Hosts. |
 | `basedef host logs` | Agent container output, not system logs. |
@@ -168,6 +171,20 @@ Services overlap old and new replicas during rollout. Accessories are stop-first
 | `basedef audit` | Print the selected Hosts' local audit journals. |
 
 **Agent image:** `host setup`, `host bootstrap`, `host upgrade` and `setup` use `ghcr.io/kush-js/basedef:v<CLI version>`, never `latest`. A failed pull falls back to the running Linux binary or, on macOS and Windows releases, the embedded Linux payload selected by the target Engine architecture. `--offline` skips the pull; `BASEDEF_AGENT_BINARY` selects a specific matching static binary and also bypasses GHCR. These options only change how the agent is obtained. They do not prevent OS package installs, application pulls or other network access. `--local-image` refers to workload images instead.
+
+### Private SSH options
+
+Use `host access` for access alone, or pass `--opkssh` to `host setup` or `host bootstrap` to also enroll through the resulting route. The [SSH guide](opkssh.md) covers prerequisites and recovery. Select one Host. This feature requires **basedef v0.10.0 or later**.
+
+| Option | Meaning |
+| --- | --- |
+| `--issuer URL` | HTTPS issuer of your existing, restricted OIDC provider. Required on first setup and `host cloud-init` unless entered at the prompt. |
+| `--client-id ID` | Dedicated public client ID. Defaults to `opkssh`. |
+| `--ssh-user NAME` | Existing Linux account shared by **every identity** accepted for that client. No Linux accounts for developers are created. |
+| `--identity PATH` | Existing opkssh private key path with matching `-cert.pub` instead of a browser login. Not for `host cloud-init`. |
+| `--yes` | Approve the requested changes. The private SSH path prompts on an interactive terminal if omitted. Required in unattended mode. |
+
+For subsequent access, `basedef/<base>.<host>.ssh.json` supplies the policy and server pins. An issuer, client or user override must match. `--non-interactive`, `--json` and `--jsonl` never initiate a browser login. They require a current credential for connection, not for cloud-init generation.
 
 For an accessory `redis` with `callsign: cache`, `port: 6379`, `hosts: [data]` and `wires: [default, asia]`:
 
@@ -270,6 +287,7 @@ basedef --jsonl --host edge logs api -n 20 --follow
 | Event | Fields to use |
 | --- | --- |
 | `check`, `manifest`, `init` | `base` and `valid` on successful validation, the merged `manifest` object, or the new `path`. |
+| `access`, `cloud_init` | Verified SSH `host`, `user`, `alias` and `profile` path; or selected `host` and local user-data `path`. |
 | `plan` | One per matched Service: `base`, `service`, `version`, `artifact`, `build`, `pull`, `hosts`, `apply_hosts`. |
 | `host`, `status` | Responding `host` with `base`, then workload rows with `service`, `state`, `ready`, `replicas`, `release`. Counts and Release are null for `not deployed`. |
 | `route`, `release` | `host` with `address` and `target`, or `state`, `version`, `image` and a `containers` array. |

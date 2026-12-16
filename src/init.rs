@@ -25,11 +25,13 @@ const SECRETS: &str = "\
 ";
 const HOOKS: [&str; 3] = ["pre-build", "pre-deploy", "post-deploy"];
 // Public Manifests, hooks and <base>.pins.yml files belong in version control.
-const IGNORED: [&str; 6] = [
+const IGNORED: [&str; 8] = [
     ".env",
     ".env.*",
     "basedef/secrets*",
     "basedef/logs/",
+    "basedef/*.ssh.json",
+    "basedef/*.cloud-init.sh",
     "*.token",
     "*.key",
 ];

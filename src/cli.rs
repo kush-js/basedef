@@ -240,14 +240,12 @@ enum Auth {
 }
 #[derive(Subcommand)]
 enum HostCmd {
+    /// Install or renew opkssh + Pigeons for one Host, without touching Docker.
+    Access(host::access::Login),
+    /// Write a self-contained Ubuntu cloud-init script for a new VPS. No SSH needed.
+    CloudInit(host::access::Options),
     /// Prepare Docker over SSH, then enroll the containerized agent. Does not deploy Services.
-    Setup {
-        /// Allow remote Docker installation, startup at boot and root-equivalent Docker group access.
-        #[arg(long)]
-        yes: bool,
-        #[command(flatten)]
-        agent: Enrollment,
-    },
+    Setup(Enrollment),
     /// Enroll the agent through an existing Docker Engine (local or SSH).
     Bootstrap(Enrollment),
     /// Upgrade enrolled agents to this CLI version without changing enrollment or environment.
@@ -267,6 +265,11 @@ struct AgentSource {
 struct Enrollment {
     #[command(flatten)]
     source: AgentSource,
+    /// Establish and verify opkssh + Pigeons, then enroll over that private SSH route.
+    #[arg(long)]
+    opkssh: bool,
+    #[command(flatten)]
+    access: host::access::Login,
     /// Forward an exported variable to the agent by name. Repeat for multiple variables.
     #[arg(long)]
     env: Vec<String>,
@@ -274,6 +277,37 @@ struct Enrollment {
     #[arg(long)]
     replace: bool,
 }
+
+impl Enrollment {
+    async fn run(self, m: &mut Manifest, hosts: &[String], setup: bool) -> Result<()> {
+        if self.opkssh {
+            host::validate_env(&self.env)?;
+            self.access
+                .connect(m, hosts, if setup { "setup" } else { "bootstrap" })?;
+        } else {
+            self.access.require_plain()?;
+            ensure!(
+                !setup
+                    || self.access.options.yes
+                    || hosts
+                        .iter()
+                        .all(|h| m.hosts[h].address.as_deref() == Some("local")),
+                "host setup on {} requires --yes to install Docker, enable startup at boot and grant root-equivalent Docker access over SSH",
+                hosts.join(", ")
+            );
+            ensure!(
+                setup || !self.access.options.yes,
+                "host bootstrap --yes requires --opkssh"
+            );
+        }
+        if setup {
+            host::setup(m, hosts, &self.env, self.replace, self.source.offline).await
+        } else {
+            host::bootstrap(m, hosts, &self.env, self.replace, self.source.offline).await
+        }
+    }
+}
+
 #[derive(Subcommand)]
 enum Ingress {
     /// Reconcile installed routes, certificates, DNS and tunnels.
@@ -780,28 +814,21 @@ async fn dispatch(cli: Cli, mut m: Manifest) -> Result<()> {
         Command::Manifest {
             action: Some(ManifestAction::Apply),
         } => return apply_manifest(&m, &hosts, cli.destination.as_deref()).await,
-        Command::Host(HostCmd::Setup { yes, agent }) => {
-            terminal::heading("host setup", &m.base);
-            ensure!(
-                yes || hosts
-                    .iter()
-                    .all(|h| m.hosts[h].address.as_deref() == Some("local")),
-                "host setup on {} requires --yes to install Docker, enable startup at boot and grant root-equivalent Docker access over SSH",
-                hosts.join(", ")
-            );
-            return host::setup(
-                &mut m,
-                &hosts,
-                &agent.env,
-                agent.replace,
-                agent.source.offline,
-            )
-            .await;
+        Command::Host(HostCmd::Access(options)) => {
+            terminal::heading("host access", &m.base);
+            return options.connect(&mut m, &hosts, "access");
         }
-        Command::Host(HostCmd::Bootstrap(opts)) => {
+        Command::Host(HostCmd::CloudInit(options)) => {
+            terminal::heading("host cloud-init", &m.base);
+            return options.cloud_init(&m, &hosts);
+        }
+        Command::Host(HostCmd::Setup(options)) => {
+            terminal::heading("host setup", &m.base);
+            return options.run(&mut m, &hosts, true).await;
+        }
+        Command::Host(HostCmd::Bootstrap(options)) => {
             terminal::heading("host bootstrap", &m.base);
-            return host::bootstrap(&mut m, &hosts, &opts.env, opts.replace, opts.source.offline)
-                .await;
+            return options.run(&mut m, &hosts, false).await;
         }
         Command::Host(HostCmd::Upgrade(source)) => {
             terminal::heading("host upgrade", &m.base);

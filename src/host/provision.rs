@@ -5,7 +5,7 @@ use crate::{manifest::Manifest, output};
 use anyhow::{Context as _, Result, ensure};
 use std::{io::Write, process::Command, process::Stdio};
 
-fn ssh_uri(address: &str) -> Result<String> {
+pub(super) fn ssh_uri(address: &str) -> Result<String> {
     let dest = address.strip_prefix("ssh://").unwrap_or(address);
     let uri = format!("ssh://{dest}");
     let parsed = reqwest::Url::parse(&uri).context("invalid SSH destination")?;
@@ -23,21 +23,25 @@ fn ssh_uri(address: &str) -> Result<String> {
     Ok(uri)
 }
 
-fn provision(uri: &str) -> Result<()> {
+pub(super) fn ssh(uri: &str) -> Command {
     let mut ssh = Command::new("ssh");
     output::child(&mut ssh);
-    let mut child = ssh
-        .args([
-            "-T",
-            "-oBatchMode=yes",
-            "-oStrictHostKeyChecking=yes",
-            "-oConnectTimeout=15",
-            "-oForwardAgent=no",
-            "-oClearAllForwardings=yes",
-            "--",
-            uri,
-            "sh -s",
-        ])
+    ssh.args([
+        "-T",
+        "-oBatchMode=yes",
+        "-oStrictHostKeyChecking=yes",
+        "-oConnectTimeout=15",
+        "-oForwardAgent=no",
+        "-oClearAllForwardings=yes",
+        "--",
+        uri,
+    ]);
+    ssh
+}
+
+fn provision(uri: &str) -> Result<()> {
+    let mut child = ssh(uri)
+        .arg("sh -s")
         .stdin(Stdio::piped())
         .spawn()
         .context("starting OpenSSH")?;

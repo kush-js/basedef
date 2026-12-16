@@ -39,6 +39,12 @@ Use one logical Host per Engine **within a Base**. The agent controls the Engine
 
 A client using enrolled iroh pins can omit `address` if it won't bootstrap. Keep a trusted inventory for future recovery. `control.transport: ssh` and `control.transport: tailscale` instead reach Docker over SSH and have administrative access. Tailscale control requires a working SSH path over a tailnet you already manage. It doesn't enroll nodes or change `wire.transport`.
 
+## Private SSH with your own identity provider
+
+[Set up opkssh and Pigeons](opkssh.md) for normal `ssh` from macOS or Linux to an Ubuntu Host. This opt-in path runs two systemd units independent of Docker. Existing machine: `host access` uses the trusted `address` once. New machine: `host cloud-init` creates user data without SSH; omit `address` and use the public profile from the provider console. Reuse that profile for other developers and credential renewal.
+
+`host setup --opkssh` and `host bootstrap --opkssh` run the access flow first and verify the resulting SSH alias before using it for enrollment. They do not select a new control or Wire transport. Require an explicit approval of the **whole** issuer/client membership for the chosen Linux account before enabling this option.
+
 ## Configure SSH on the operator
 
 For example, put this in your own `~/.ssh/config`, not in `basedef/basedef.yml`:

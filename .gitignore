@@ -8,6 +8,8 @@
 /basedef/*.token
 /basedef/secrets*
 /basedef/logs/
+/basedef/*.ssh.json
+/basedef/*.cloud-init.sh
 /site/.astro/
 /site/node_modules/
 /site/dist/

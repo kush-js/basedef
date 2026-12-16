@@ -1,8 +1,8 @@
 # basedef documentation
 
-[basedef v0.9.0](https://github.com/kush-js/basedef/releases/tag/v0.9.0) runs on Linux, macOS and Windows. It deploys Docker services across Linux hosts and connects them by name on a private Wire. Start with the [private nginx demo](examples.md#run-a-private-web-server) or [upgrade an existing installation](getting-started.md#change-or-upgrade).
+[basedef v0.10.0](https://github.com/kush-js/basedef/releases/tag/v0.10.0) runs on Linux, macOS and Windows. It deploys Docker services across Linux hosts and connects them by name on a private Wire. Start with the [private nginx demo](examples.md#run-a-private-web-server) or [upgrade an existing installation](getting-started.md#change-or-upgrade).
 
-**New in v0.9.0:** [Preview a Deploy](deployments.md#preview-a-deploy) without connecting to a Host. Use [JSON results and live event streams](commands.md#result-and-event-formats) in CI and coding agents. These features only require updating the CLI.
+**New in v0.10.0:** [Bootstrap private SSH](opkssh.md) from macOS or Linux using your own OIDC provider. Start with an existing SSH connection or [generate cloud-init user data](opkssh.md#new-vps-with-cloud-init) for a new Ubuntu VPS. SSH access is optional and independent of Docker enrollment.
 
 New to the terminology? Start with the [CLI quick reference](quick-reference.md). For the exact syntax in your version, use `basedef --version` and `basedef <command> --help`. The [original design](../DESIGN.md) also discusses proposals that aren't commands.
 
@@ -30,6 +30,7 @@ Already operating a Base? Jump to the [CLI reference](commands.md), [troubleshoo
 | Ship a Release | [Deploy and rollback](deployments.md) · [Hooks](hooks.md) · [Readiness, batching and canaries](rollout.md) |
 | Connect workloads | [Callsigns, Switchboard and cross-Base contracts](networking.md) · [iroh](iroh.md) · [WireGuard](wireguard.md) · [Tailscale and Headscale](tailscale.md) |
 | Publish HTTPS | [Ingress choices](ingress.md) · [Certificates and rotation](certificates.md) · [Cloudflare proxy or Tunnel](cloudflare.md) · [Dedicated load balancers](load-balancers.md) · [Automatic DNS](cloudflare.md#manage-public-dns-automatically) |
+| Bootstrap private SSH access | [Existing SSH server](opkssh.md#existing-server) · [New VPS with cloud-init](opkssh.md#new-vps-with-cloud-init) · [Developer login](opkssh.md#developer-login) |
 | Authorize operators and CI | [Control paths](control-and-ci.md) · [Controller grants and revocation](access-policy.md) · [GitHub Actions and other CI systems](ci-recipes.md) |
 | Manage credentials | [Secret sources](secrets.md) · [Set up Deadbolt](deadbolt.md) · [1Password Connect](secret-providers.md#use-1password-connect-instead) |
 | Export logs | [Deploy files and application logs over OpenTelemetry](telemetry.md) · [Docker rotation](logging.md#set-a-rotation-policy) |

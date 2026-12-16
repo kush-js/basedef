@@ -261,6 +261,176 @@ services:
 }
 
 #[test]
+fn cloud_init_is_local_private_and_never_overwrites_other_user_data() {
+    let dir = project("base: lab\nhosts: {edge: {}, worker: {}}\n");
+    let root = dir.path();
+    let options = [
+        "--json",
+        "--host",
+        "edge",
+        "host",
+        "cloud-init",
+        "--issuer",
+        "https://login.example.org/dex",
+        "--client-id",
+        "ops",
+        "--ssh-user",
+        "ubuntu",
+    ];
+    let file = root.join("basedef/lab.edge.cloud-init.sh");
+    let denied = machine(root, &options, 1);
+    assert!(denied["error"].as_str().unwrap().contains("--yes"));
+    assert!(!file.exists());
+    let mut approved = options.to_vec();
+    approved.push("--yes");
+    let result = machine(root, &approved, 0);
+    let path = result["results"][0]["path"].as_str().unwrap();
+    assert_eq!(root.join(path), file);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(file.metadata().unwrap().permissions().mode() & 0o077, 0);
+    }
+    fs::write(&file, "my provider settings").unwrap();
+    machine(root, &approved, 1);
+    assert_eq!(fs::read_to_string(file).unwrap(), "my provider settings");
+}
+
+#[test]
+fn enrollment_rejects_unsafe_access_before_installing_anything() {
+    let dir = project("base: lab\nhosts: {edge: {address: admin@box}, laptop: {address: local}}\n");
+    let root = dir.path();
+    for (args, message) in [
+        (&["host", "access", "--yes"][..], "exactly one Host"),
+        (
+            &["--host", "laptop", "host", "setup", "--opkssh", "--yes"],
+            "remote Host",
+        ),
+        (
+            &[
+                "--host",
+                "edge",
+                "host",
+                "bootstrap",
+                "--issuer",
+                "https://login.example.org",
+            ],
+            "--opkssh",
+        ),
+        (
+            &[
+                "--host",
+                "edge",
+                "host",
+                "access",
+                "--issuer",
+                "https://login.example.org",
+                "--ssh-user",
+                "ubuntu",
+            ],
+            "--yes",
+        ),
+        (
+            &["--host", "edge", "host", "bootstrap", "--opkssh", "--yes"],
+            "--issuer",
+        ),
+    ] {
+        let data = report(
+            basedef(root).arg("--json").args(args).output().unwrap(),
+            false,
+            1,
+        );
+        assert!(
+            data["error"].as_str().unwrap().contains(message),
+            "{args:?}: {data}"
+        );
+    }
+    for (flag, value) in [
+        ("--issuer", "https://bad.example/$(id)"),
+        ("--issuer", "https://user:secret@id.example.org"),
+        ("--issuer", "http://login.example.org"),
+        ("--issuer", "https://login.example.org/../admin"),
+        ("--issuer", "https://login.example.org:0"),
+        ("--client-id", "ops:all"),
+        ("--ssh-user", "ubuntu;id"),
+    ] {
+        let issuer = if flag == "--issuer" {
+            value
+        } else {
+            "https://id.example.org"
+        };
+        let user = if flag == "--ssh-user" {
+            value
+        } else {
+            "ubuntu"
+        };
+        let client = if flag == "--client-id" {
+            value
+        } else {
+            "opkssh"
+        };
+        let result = machine(
+            root,
+            &[
+                "--json",
+                "--host",
+                "edge",
+                "host",
+                "cloud-init",
+                "--issuer",
+                issuer,
+                "--client-id",
+                client,
+                "--ssh-user",
+                user,
+                "--yes",
+            ],
+            1,
+        );
+        assert!(result["error"].as_str().unwrap().contains(flag));
+        assert!(!result.to_string().contains("secret"));
+    }
+    assert!(!root.join("basedef/lab.edge.cloud-init.sh").exists());
+    assert!(!root.join("basedef/lab.edge.ssh.json").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn first_boot_requires_trusted_pins_and_rejects_conflicting_issuers() {
+    let dir = project("base: lab\nhosts: {edge: {}}\n");
+    let root = dir.path();
+    let args = ["--jsonl", "host", "access", "--yes"];
+    let data = machine(root, &args, 1);
+    assert!(
+        data["error"]
+            .as_str()
+            .unwrap()
+            .contains("lab.edge.ssh.json")
+    );
+    let profile = root.join("basedef/lab.edge.ssh.json");
+    fs::write(&profile, r#"{"issuer":"https://login.example.org","client_id":"opkssh","user":"ubuntu","roost":"bad","host_key":"bad"}"#).unwrap();
+    let data = machine(root, &args, 1);
+    assert!(data["error"].as_str().unwrap().contains("Pigeons endpoint"));
+    let data = machine(
+        root,
+        &[
+            "--json",
+            "host",
+            "access",
+            "--issuer",
+            "https://different.example.org",
+            "--yes",
+        ],
+        1,
+    );
+    assert!(data["error"].as_str().unwrap().contains("conflicts"));
+    fs::remove_file(&profile).unwrap();
+    std::os::unix::fs::symlink("basedef.yml", &profile).unwrap();
+    let data = machine(root, &args, 1);
+    assert!(data["error"].as_str().unwrap().contains("symlink"));
+}
+
+#[test]
 fn automation_never_approves_removal() {
     let dir =
         project("base: lab\nhosts: {edge: {}}\nservices: {api: {hosts: [edge], artifact: app}}\n");

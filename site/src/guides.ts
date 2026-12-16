@@ -25,7 +25,8 @@ export const groups = [
     ['load-balancers', 'Load balancing'],
   ] },
   { title: 'Access & secrets', pages: [
-    ['control-and-ci', 'Control & CI'], ['access-policy', 'Controller grants'], ['ci-recipes', 'CI workflows'],
+    ['opkssh', 'opkssh & Pigeons'], ['control-and-ci', 'Control & CI'],
+    ['access-policy', 'Controller grants'], ['ci-recipes', 'CI workflows'],
     ['secrets', 'Secret sources'], ['deadbolt', 'Set up Deadbolt'],
     ['secret-providers', 'Vaults & 1Password'],
   ] },

@@ -1,5 +1,6 @@
 //! One-time enrollment via Docker on the local machine or an SSH Docker context.
 
+pub(crate) mod access;
 pub(crate) mod archive;
 mod provision;
 #[cfg(target_os = "linux")]
@@ -217,7 +218,7 @@ pub(crate) fn upgrade_agents(m: &Manifest, hosts: &[String], offline: bool) -> R
     Ok(())
 }
 
-fn validate_env(env: &[String]) -> Result<()> {
+pub(crate) fn validate_env(env: &[String]) -> Result<()> {
     for key in env {
         ensure!(
             key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
