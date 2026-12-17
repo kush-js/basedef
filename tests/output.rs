@@ -53,7 +53,7 @@ fn project(output: &str) -> TempDir {
         &root.join("docker"),
         r#"
 case "$1" in
-  exec) IFS= read -r body || :; printf '%s' "$body" >request; echo 'Host progress' ;;
+  exec) IFS= read -r body || :; printf '%s\n' "$body" >>request; echo 'Host progress' ;;
   buildx) echo 'build progress' >&2 ;;
   login) IFS= read -r password || :; echo 'registry session' ;;
   *) exit 10 ;;
@@ -88,14 +88,14 @@ fn a_failed_alias_keeps_console_streams_and_private_unique_logs() {
         &root.join("basedef/hooks/pre-deploy"),
         r#"
 echo 'hook stdout'
-echo "$BASEDEF_DEPLOY_TOKEN"
+echo "$GITHUB_TOKEN"
 echo "$BUILDER_AUTH"
 printf 'hook stderr' >&2
 exit 12"#,
     );
     for _ in 0..2 {
         let result = cli(root, &["ship"])
-            .env("BASEDEF_DEPLOY_TOKEN", "ci-private")
+            .env("GITHUB_TOKEN", "ci-private")
             .env("BUILDER_AUTH", "registry-private")
             .output()
             .unwrap();
@@ -107,7 +107,12 @@ exit 12"#,
         );
         assert!(stderr.contains("hook stderr") && stderr.contains("hook pre-deploy"));
     }
-    assert!(!root.join("request").exists());
+    // A rejected hook still needs to unwind its reservation. No rollout or
+    // configuration request may reach the Host.
+    for line in fs::read_to_string(root.join("request")).unwrap().lines() {
+        let request: serde_json::Value = serde_json::from_str(line).unwrap();
+        assert!(request.get("DeployLock").is_some());
+    }
     let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
     assert_eq!(mode(&root.join("reports")), 0o700);
     assert_eq!(mode(&root.join("reports/deploys")), 0o700);
@@ -170,8 +175,9 @@ fn apply_keeps_output_operator_only_and_non_deploy_commands_do_not_open_sinks() 
     let result = cli(root, &["manifest", "apply"]).output().unwrap();
     assert!(result.status.success());
     assert!(String::from_utf8_lossy(&result.stderr).contains("output.otel"));
-    let request = fs::read_to_string(root.join("request")).unwrap();
-    let json: serde_json::Value = serde_json::from_str(&request).unwrap();
+    let requests = fs::read_to_string(root.join("request")).unwrap();
+    let request = requests.lines().next_back().unwrap();
+    let json: serde_json::Value = serde_json::from_str(request).unwrap();
     let apply = &json["Apply"];
     assert_eq!(apply["manifest"]["base"], "lab");
     assert!(apply["manifest"].get("output").is_none());
@@ -400,14 +406,14 @@ async fn otlp_exports_actual_records_and_sink_failures_preserve_the_deploy_resul
             // The inaccessible directory and the rejected export are independent of the rollout.
             fs::write(root.join("logs"), "unchanged").unwrap();
         } else {
-            cmd.env("BASEDEF_DEPLOY_TOKEN", "ci-private")
+            cmd.env("GITHUB_TOKEN", "ci-private")
                 .env("BUILDER_AUTH", "registry-private");
             executable(
                 &root.join("basedef/hooks/pre-deploy"),
                 r#"
 echo 'migration blocked' >&2
 echo 'Bearer destination-secret'
-echo "$BASEDEF_DEPLOY_TOKEN"
+echo "$GITHUB_TOKEN"
 echo "$BUILDER_AUTH"
 exit 9"#,
             );

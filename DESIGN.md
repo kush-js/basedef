@@ -322,8 +322,8 @@ These terms are used consistently for basedef concepts:
   - `tailscale` — with a choice of containerized userspace Tailscale or the
     Host's existing Tailscale.
 - **Callsigns and Switchboard**: Services and accessories opt into receiving
-  Wire traffic with an explicit Callsign and port. Each Host agent runs
-  Switchboard, which resolves names and routes member workloads' connections.
+  Wire traffic with an explicit Callsign and port. A stable Switchboard container
+  resolves names and routes connections across agent upgrades.
 - **Closed ports by default**: the only public listener is the reverse proxy
   on 443 (when proxy ingress is used). With Cloudflare Tunnel ingress, no
   inbound ports are open at all.
@@ -473,18 +473,20 @@ The diagram shows the planes: control (CLI/CI to Host agents), build/registry
 
 ## Binary, Base, Host, and Site model
 
-- One **native Rust executable per platform**. Static Linux builds support two modes:
+- One **native Rust executable per platform**. Static Linux builds support these roles:
   - `basedef` — operator CLI on the workstation/CI: reads the Manifest,
     connects to Host agents over the configured control transport (iroh RPC
     or SSH), drives the Docker Engine API on Linux Hosts using plain Docker
     containers (no Compose/Swarm, no Host `docker` CLI required), orchestrates
     Deploys.
   - `basedef agent` — runs as a container on each Host with
-    `--restart unless-stopped`, owns runtime networking/Deploy state.
+    `--restart unless-stopped`, owns control, health and Deploy state.
+  - `basedef internal-switchboard` — keeps DNS and Wire connections live in
+    a separate container while the agent is upgraded.
 - Bootstrap pulls the CLI-matched multi-platform agent. Without a registry,
   upload the binary and create a minimal image with Docker image import.
-- The agent runs with Docker socket access and project Docker networks; needs
-  Host networking in some modes (e.g., Host Tailscale). Mounting
+- Both components use the Docker socket and project networks. Switchboard
+  owns the private bridge and any Host Tailscale port binding. Mounting
   `/var/run/docker.sock` is root-equivalent on the Host — accepted tradeoff.
 - No Host-level installs or daemons. SSH (or cloud-init/preinstalled agent)
   is used for bootstrap/inspection.
@@ -665,7 +667,7 @@ Adopt Kamal's push-from-anywhere model:
 ### Modes
 
 - **Upstream-only**: set `ingress.upstream_only: true` to reserve ingress Hosts
-  for agent and proxy only. HAProxy balances one private listener per remote
+  for agent, Switchboard and proxy only. HAProxy balances one private listener per remote
   Host. Each listener reaches only that pinned iroh peer; the receiving agent
   chooses a ready replica. See the [Manifest](docs/examples/upstream.yml).
 - **Optional public DNS**: `ingress.tls.cloudflare.manage_dns` publishes

@@ -35,18 +35,21 @@ control:
 3. Create [protected GitHub environments](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments) `api-publish` and `production`, restricted to `main`. Require independent approval before production. Store `API_PUSH_TOKEN` only in `api-publish`. Don't give either job SSH, a controller key, the pull password or application secrets.
 4. As administrator, put `SESSION_KEY` and `API_REGISTRY_PULL` in the private [operator secrets file](secrets.md), outside Git and build contexts. [Enroll all Hosts](getting-started.md#staged-enrollment-for-multiple-hosts) with the reviewed policy or [replace affected agents](access-policy.md) to change existing trust. Apply approved settings, then verify dependencies `redis` and `inference` are running before the first API Deploy.
 
+On existing Hosts, wait for active work to finish, coordinate any maintenance freeze with its owner and [upgrade agents for automatic Deploy locks](deployments.md#automatic-deploy-locks). Run these checks and Apply as the administrator, not in CI:
+
 ```sh
 basedef manifest check
+basedef lock status
+# Proceed only when all selected Hosts are free.
 basedef manifest apply
 basedef --host edge secrets check
-basedef --host edge lock status
 ```
 
-Run these as the administrator, not in CI. Resolve a lock with its owner. `secrets check` verifies references, not registry acceptance. Commit the reviewed Manifest and public `basedef/inference-demo.pins.yml`. If using [a destination](destinations.md), use its Base, audience, secrets and pins and pass `-d` consistently, including when issuing tokens.
+`secrets check` verifies references, not registry acceptance. Commit the reviewed Manifest and public `basedef/inference-demo.pins.yml`. If using [a destination](destinations.md), use its Base, audience, secrets and pins and pass `-d` consistently, including when issuing tokens.
 
 ## Publish and deploy with GitHub Actions
 
-Save as `.github/workflows/ship-api.yml` on the default branch. Set the repository variable `BASEDEF_V0110_SHA256` to the independently reviewed 64-digit checksum of the compressed Linux x86-64 asset from that Release. An unset or incorrect checksum fails installation. Dispatch from `main`. The [checkout revision](https://github.com/actions/checkout/releases/tag/v7.0.1) and compressed [v0.11.0 Linux x86-64 binary](https://github.com/kush-js/basedef/releases/tag/v0.11.0) are pinned. The YAML aliases repeat those steps on a **fresh** runner, not the previous runner's Docker login.
+Save as `.github/workflows/ship-api.yml` on the default branch. Set the repository variable `BASEDEF_V0120_SHA256` to the independently reviewed 64-digit checksum of the compressed Linux x86-64 asset from that Release. An unset or incorrect checksum fails installation. Dispatch from `main`. The [checkout revision](https://github.com/actions/checkout/releases/tag/v7.0.1) and compressed [v0.12.0 Linux x86-64 binary](https://github.com/kush-js/basedef/releases/tag/v0.12.0) are pinned. The YAML aliases repeat those steps on a **fresh** runner, not the previous runner's Docker login.
 
 ```yaml
 name: Ship API
@@ -57,8 +60,8 @@ concurrency:
   group: inference-demo-api
   cancel-in-progress: false
 env:
-  CLI_URL: https://github.com/kush-js/basedef/releases/download/v0.11.0/basedef-x86_64-unknown-linux-musl.gz
-  CLI_SHA256: ${{ vars.BASEDEF_V0110_SHA256 }}
+  CLI_URL: https://github.com/kush-js/basedef/releases/download/v0.12.0/basedef-x86_64-unknown-linux-musl.gz
+  CLI_SHA256: ${{ vars.BASEDEF_V0120_SHA256 }}
 jobs:
   publish:
     if: github.ref == 'refs/heads/main'
@@ -111,6 +114,8 @@ jobs:
         run: basedef --jsonl deploy api -P --version "$GITHUB_SHA"
 ```
 
+Keep `concurrency` with `cancel-in-progress: false`. It serializes matching runs in this repository without canceling a live rollout. Host locks don't schedule jobs or cover the separate publish step. They protect the Deploy even against a laptop or another repository targeting the same Host.
+
 `build push` uses Buildx and local Docker authentication; it never pulls on a Host. `-P` skips both build and push **but still runs Deploy hooks**. Every step in the Deploy job can potentially request a GitHub identity token. Don't run untrusted code there or print the environment. Review the build's registry digest before approving. If Deploy fails, inspect the live Release before rerunning only the failed job; don't overwrite an existing tag.
 
 For a stronger Host-side restriction, build against a taggable repository, then have an administrator pin `services.api.artifact` to that repository followed by `@sha256:` and the verified registry digest in the deployment Manifest. Apply it, use that same Manifest on the runner and run `basedef deploy api -P` **without** `--version`. This is a separate promotion flow: the combined workflow above can't build a digest pin or override it with a commit tag.
@@ -137,7 +142,7 @@ BASEDEF_DEPLOY_TOKEN="${token:?}" basedef deploy api -P --version "${APPROVED_SH
 unset token
 ```
 
-Destroy the job's secret mount on exit. Token creation is local; success doesn't prove authority. Each Host requires a live issuer admin grant covering the token's scope, the same Base, and `issued ≤ now < expires`. Tokens are reusable until expiry. Mint just before dispatch, not before a long build or approval queue.
+Destroy the job's secret mount on exit. Token creation is local; success doesn't prove authority. Each Host requires a live issuer admin grant covering the token's scope, the same Base, and `issued ≤ now < expires`. Tokens are reusable until expiry. Mint just before dispatch, not before a long build or approval queue. Allow enough time for the rollout, including lock renewals and release.
 
 ## Preview the exact job
 
@@ -164,4 +169,5 @@ Check the current version against the approved SHA and confirm healthy replicas;
 
 - **No token or conflicting credentials:** set exactly one of `BASEDEF_GITHUB_AUDIENCE` and `BASEDEF_DEPLOY_TOKEN`. Check job-level `id-token: write`; let GitHub supply the request URL and token. The CLI binds the audience to each connection. Don't construct or log JWTs.
 - **`control request denied`:** check enrolled policy, exact workflow ref, environment, audience, Host time and HTTPS access to `token.actions.githubusercontent.com/.well-known/jwks`. Signing-key lookups, including misses, are cached for 60 seconds. Check issuer scope and expiry for a non-GitHub token.
-- **Pull or rollout failure:** confirm the installed repository, tag, platform and Host pull account. A Deploy principal can use `basedef build pull api --version "$APPROVED_SHA"` to test a pull without activation. A disconnect or failed post-deploy hook doesn't undo accepted work. Check [partial rollouts](operations.md#recover-a-partial-rollout); leave Apply, lock changes and rollback to an administrator.
+- **Deploy lock refused or lost:** ask a Host-wide reader to check `basedef --host edge lock status` and [inspect each target](recovery.md#establish-what-is-serving). A Service's Deploy grant covers its automatic reservation. Don't add manual lock commands or grant CI admin access.
+- **Pull or rollout failure:** confirm the installed repository, tag, platform and Host pull account. A Deploy principal can use `basedef build pull api --version "$APPROVED_SHA"` to test a pull without activation. A disconnect or failed post-deploy hook doesn't undo accepted work. Check [partial rollouts](operations.md#recover-a-partial-rollout); leave Apply, maintenance lock changes and rollback to an administrator.

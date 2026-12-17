@@ -6,7 +6,7 @@ use crate::{
     build, control, host,
     manifest::{Manifest, Service},
     output, report,
-    rpc::{Logs, Request},
+    rpc::{LeaseId, Logs, Request},
     secrets, terminal, wire,
 };
 use anyhow::{Context as _, Result, bail, ensure};
@@ -145,6 +145,9 @@ enum Command {
     Agent,
     #[cfg(target_os = "linux")]
     #[command(hide = true)]
+    InternalSwitchboard,
+    #[cfg(target_os = "linux")]
+    #[command(hide = true)]
     InternalRpc,
     #[cfg(target_os = "linux")]
     #[command(hide = true)]
@@ -196,6 +199,8 @@ enum ManifestAction {
 enum Switchboard {
     /// Show private addresses, local targets and remote peers.
     Routes,
+    /// Read the stable Wire networking container's logs.
+    Logs(Logs),
 }
 #[derive(Subcommand)]
 enum Lock {
@@ -434,16 +439,17 @@ enum Flow<'a> {
     Pull,
     Dev,
     Accessory,
-    SetupAccessory,
+    SetupAccessory(LeaseId),
+    SetupService(LeaseId),
 }
 
 async fn apply_manifest(m: &Manifest, hosts: &[String], destination: Option<&str>) -> Result<()> {
     let files = secrets::dotenv::prepare(m, hosts, destination)?;
-    host::apply(m, hosts, files).await
+    host::apply(m, hosts, files, None).await
 }
 
 async fn deliver(m: &Manifest, hosts: &[String], opts: &Deploy, flow: Flow<'_>) -> Result<()> {
-    let accessory = matches!(flow, Flow::Accessory | Flow::SetupAccessory);
+    let accessory = matches!(flow, Flow::Accessory | Flow::SetupAccessory(_));
     let services = if accessory {
         &m.accessories
     } else {
@@ -461,6 +467,7 @@ async fn deliver(m: &Manifest, hosts: &[String], opts: &Deploy, flow: Flow<'_>) 
         "build requires a buildable Artifact"
     );
     let mut matched = false;
+    let mut releases = Vec::new();
     for name in services
         .keys()
         .filter(|name| opts.service.as_ref().is_none_or(|s| s == *name))
@@ -507,23 +514,15 @@ async fn deliver(m: &Manifest, hosts: &[String], opts: &Deploy, flow: Flow<'_>) 
             matched = true;
             continue;
         }
-        // Apply once, only after finding an actual rollout. The Service narrows
-        // Releases, not the Hosts that need the full Wire and ingress config.
-        if !matched && let Flow::ApplyAndDeploy { destination } = flow {
-            apply_manifest(m, hosts, destination)
-                .await
-                .context("Manifest Apply failed; no Services deployed")?;
-        }
         matched = true;
-        output::service(name);
-        output::release(&version);
-        output::progress(format_args!("{name}: {image}"));
-        if !skip {
-            build::build(m, name, &version, opts.no_cache, flow != Flow::Dev).await?;
-        }
-        match flow {
-            Flow::Push | Flow::Dev | Flow::Plan { .. } => {}
-            Flow::Deliver | Flow::Pull => {
+        if matches!(flow, Flow::Push | Flow::Dev | Flow::Deliver | Flow::Pull) {
+            output::service(name);
+            output::release(&version);
+            output::progress(format_args!("{name}: {image}"));
+            if !skip {
+                build::build(m, name, &version, opts.no_cache, flow != Flow::Dev).await?;
+            }
+            if matches!(flow, Flow::Deliver | Flow::Pull) {
                 host::batch(
                     m,
                     &target,
@@ -532,31 +531,75 @@ async fn deliver(m: &Manifest, hosts: &[String], opts: &Deploy, flow: Flow<'_>) 
                         version,
                     },
                 )
-                .await?
+                .await?;
             }
-            Flow::ApplyAndDeploy { .. } | Flow::Deploy | Flow::Accessory | Flow::SetupAccessory => {
-                build::hook("pre-deploy", &m.base, name, &version).await?;
-                let request = if accessory {
-                    Request::Accessory {
-                        service: name.clone(),
-                        version: version.clone(),
-                        local: opts.local_image,
-                        replace: flow == Flow::Accessory,
-                    }
-                } else {
-                    Request::Deploy {
-                        service: name.clone(),
-                        version: version.clone(),
-                        local: opts.local_image,
-                    }
-                };
-                host::batch(m, &target, request).await?;
-                build::hook("post-deploy", &m.base, name, &version).await?;
-            }
+        } else {
+            releases.push((name, target, version, image));
         }
     }
     ensure!(matched, "no matching workloads on the selected Hosts");
-    Ok(())
+    if releases.is_empty() {
+        return Ok(());
+    }
+
+    // Finish local validation before contacting any Host. Reserve even the
+    // last batch before installing a Manifest or starting the first hook.
+    let files = match flow {
+        Flow::ApplyAndDeploy { destination } => {
+            Some(secrets::dotenv::prepare(m, hosts, destination)?)
+        }
+        _ => None,
+    };
+    let mut targets = Vec::new();
+    if !matches!(flow, Flow::SetupAccessory(_) | Flow::SetupService(_)) {
+        for host in hosts {
+            if files.is_some() {
+                targets.push((host.as_str(), None));
+            } else if let Some((service, ..)) =
+                releases.iter().find(|(_, to, ..)| to.contains(host))
+            {
+                let scope = (!opts.local_image).then_some(service.as_str());
+                targets.push((host.as_str(), scope));
+            }
+        }
+    }
+    let deploy = async |owner| {
+        if let Some(files) = files {
+            host::apply(m, hosts, files, Some(owner))
+                .await
+                .context("Manifest Apply failed; no Services deployed")?;
+        }
+        for (name, target, version, image) in releases {
+            output::service(name);
+            output::release(&version);
+            output::progress(format_args!("{name}: {image}"));
+            if !skip {
+                build::build(m, name, &version, opts.no_cache, true).await?;
+            }
+            build::hook("pre-deploy", &m.base, name, &version).await?;
+            let request = if accessory {
+                Request::Accessory {
+                    service: name.clone(),
+                    version: version.clone(),
+                    local: opts.local_image,
+                    replace: flow == Flow::Accessory,
+                }
+            } else {
+                Request::Deploy {
+                    service: name.clone(),
+                    version: version.clone(),
+                    local: opts.local_image,
+                }
+            };
+            host::batch(m, &target, host::lease::locked(owner, request)).await?;
+            build::hook("post-deploy", &m.base, name, &version).await?;
+        }
+        Ok(())
+    };
+    match flow {
+        Flow::SetupAccessory(owner) | Flow::SetupService(owner) => deploy(owner).await,
+        _ => host::lease::run(m, targets, deploy).await,
+    }
 }
 
 async fn workload(m: &Manifest, hosts: &[String], op: Workload, accessory: bool) -> Result<()> {
@@ -703,6 +746,8 @@ pub async fn run() -> Result<()> {
     match cli.cmd {
         #[cfg(target_os = "linux")]
         Command::Agent => return agent::serve().await,
+        #[cfg(target_os = "linux")]
+        Command::InternalSwitchboard => return wire::serve().await,
         #[cfg(target_os = "linux")]
         Command::InternalRpc => return agent::proxy().await,
         #[cfg(target_os = "linux")]
@@ -852,21 +897,25 @@ async fn dispatch(cli: Cli, mut m: Manifest) -> Result<()> {
             }
             let files = secrets::dotenv::prepare(&m, &hosts, cli.destination.as_deref())?;
             host::bootstrap(&mut m, &hosts, &env, false, agent.offline).await?;
-            host::apply(&m, &hosts, files).await?;
-            if m.accessories.values().any(placed) {
-                let opt = Deploy {
-                    service: None,
-                    version: None,
-                    skip_push: true,
-                    local_image: deploy.local_image,
-                    no_cache: false,
-                };
-                deliver(&m, &hosts, &opt, Flow::SetupAccessory).await?;
-            }
-            if m.services.values().any(placed) {
-                deliver(&m, &hosts, &deploy, Flow::Deploy).await?;
-            }
-            return Ok(());
+            let targets = hosts.iter().map(|h| (h.as_str(), None)).collect();
+            return host::lease::run(&m, targets, async |owner| {
+                host::apply(&m, &hosts, files, Some(owner)).await?;
+                if m.accessories.values().any(placed) {
+                    let opt = Deploy {
+                        service: None,
+                        version: None,
+                        skip_push: true,
+                        local_image: deploy.local_image,
+                        no_cache: false,
+                    };
+                    deliver(&m, &hosts, &opt, Flow::SetupAccessory(owner)).await?;
+                }
+                if m.services.values().any(placed) {
+                    deliver(&m, &hosts, &deploy, Flow::SetupService(owner)).await?;
+                }
+                Ok(())
+            })
+            .await;
         }
         Command::Deploy {
             options,
@@ -910,14 +959,14 @@ async fn dispatch(cli: Cli, mut m: Manifest) -> Result<()> {
             if let Some(version) = &version {
                 output::release(version);
             }
-            return host::batch(
-                &m,
-                &target,
-                Request::Rollback {
+            let targets = target.iter().map(|h| (h.as_str(), None)).collect();
+            return host::lease::run(&m, targets, async |owner| {
+                let request = Request::Rollback {
                     service: name,
                     version,
-                },
-            )
+                };
+                host::batch(&m, &target, host::lease::locked(owner, request)).await
+            })
             .await;
         }
         Command::Service(op) => return workload(&m, &hosts, op, false).await,
@@ -957,6 +1006,10 @@ async fn dispatch(cli: Cli, mut m: Manifest) -> Result<()> {
             return host::batch(&m, &targets, req).await;
         }
         Command::Switchboard(Switchboard::Routes) => Request::Routes,
+        Command::Switchboard(Switchboard::Logs(options)) => Request::Logs {
+            service: "@switchboard".into(),
+            options,
+        },
         Command::Callsign { service, wire } => {
             let svc = m.workload(&service)?;
             let callsign = svc.callsign.as_deref().with_context(|| {

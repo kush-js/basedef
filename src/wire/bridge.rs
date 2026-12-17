@@ -1,4 +1,4 @@
-//! An internal Docker bridge reserves its lower half for the agent's listeners.
+//! An internal Docker bridge reserves its lower half for Switchboard listeners.
 //! One virtual address per route keeps equal TCP ports distinct without NAT or
 //! running a forwarder container for each workload.
 
@@ -12,7 +12,7 @@ use std::{
     fs,
     net::Ipv4Addr,
     path::Path,
-    sync::Arc,
+    sync::{Arc, atomic::AtomicU64},
 };
 use tokio::{sync::RwLock, task::JoinSet};
 
@@ -23,36 +23,42 @@ pub(crate) struct Bridge {
     pub name: String,
     pub ip: Ipv4Addr,
     pub access: Access,
+    // Only the worker holds a remote generation. It never binds Wire sockets.
+    pub(super) remote: Option<Arc<AtomicU64>>,
     records: Arc<RwLock<Records>>,
 }
 
-#[cfg(test)]
 impl Default for Bridge {
     fn default() -> Self {
-        Self::new("test", Ipv4Addr::LOCALHOST)
+        if cfg!(test) {
+            Self::new("test", Ipv4Addr::LOCALHOST)
+        } else {
+            Self::new("", Ipv4Addr::UNSPECIFIED)
+        }
     }
 }
 
 impl Bridge {
-    fn new(prefix: &str, ip: Ipv4Addr) -> Self {
+    pub(super) fn new(prefix: &str, ip: Ipv4Addr) -> Self {
         Self {
             name: format!("{prefix}-wire"),
             ip,
             access: Default::default(),
+            remote: None,
             records: Default::default(),
         }
     }
 
     pub(crate) async fn start(
         docker: &Docker,
-        agent: &str,
+        switchboard: &str,
         prefix: &str,
         workers: &mut JoinSet<()>,
     ) -> Result<Self> {
         let info = docker
-            .inspect(agent)
+            .inspect(switchboard)
             .await?
-            .context("missing agent container")?;
+            .context("missing Switchboard container")?;
         let ip = info["NetworkSettings"]["Networks"][format!("{prefix}-wire")]["IPAddress"]
             .as_str()
             .context("missing Wire bridge; run host bootstrap --replace")?
@@ -130,7 +136,7 @@ impl Bridge {
             .execute()
             .try_next()
             .await?
-            .context("agent Wire interface not found")?
+            .context("Switchboard Wire interface not found")?
             .header
             .index;
         let pool = Ipv4Net::new(self.ip, 21)?;

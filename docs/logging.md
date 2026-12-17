@@ -48,6 +48,21 @@ basedef --host gpu logs inference -f -n 20 --grep 'request_id='
 
 For automation, `basedef --json logs api -n 50` returns a bounded result. Use `basedef --jsonl logs api -n 0 -f` for a live stream. Each `log` event carries the `host` and `line` separately, including the component or container prefix in the line. `--json` rejects `--follow` because the stream may never end. [Framing, error handling and examples](commands.md#result-and-event-formats)
 
+## Read color-coded logs
+
+In an interactive terminal, the Host is cyan, the container or component is magenta, and `-t` timestamps are dim. The original level label stays visible: errors and fatal events are **red**, warnings **yellow**, info and notices **green**, debug **blue**, and trace **dim**. `audit` distinguishes started, successful and failed operations. These colors also work during `--follow`.
+
+```sh
+basedef logs api -f -t
+basedef accessory logs redis -n 30
+basedef switchboard logs -n 20
+basedef --non-interactive service logs api -n 100
+```
+
+The CLI recognizes common text levels, `level=warn`, top-level JSON fields such as `level` or `severity`, Pino numeric levels and Redis markers. It doesn't assume every stderr line is an error. Unknown messages keep their original text. `switchboard logs` reads the private networking container on v0.12.0 and later; `host logs` reads the control agent.
+
+Use `NO_COLOR=1` or `--non-interactive` for plain output. Pipes, redirection, `CI`, `TERM=dumb`, `--json` and `--jsonl` disable basedef styling. Colors are applied **after** filtering, only on the workstation. They don't change Docker records, file exports or OpenTelemetry. Application-provided escape sequences are still application data.
+
 ## Isolate a replica or an ingress failure
 
 The [production overlay](examples/basedef.prod.yml) uses two API replicas and Cloudflare Tunnel on `edge`. Use the same destination on every command:
@@ -113,7 +128,7 @@ For iroh, these are the minimum controller scopes. `--host` narrows targets, not
 | --- | --- |
 | Named Status, logs or Release history | `read` covering that workload key |
 | All-workload Status, `host status`, `audit`, `switchboard routes` | `read` without a Service restriction |
-| Agent, proxy or Tunnel logs | `read` covering `@agent`, `@ingress` or `@cloudflared` respectively; an `api` grant doesn't cover them |
+| Agent, Switchboard, proxy or Tunnel logs | `read` covering `@agent`, `@switchboard`, `@ingress` or `@cloudflared` respectively; an `api` grant doesn't cover them |
 | Run a command | `exec` covering the workload; `read` alone isn't enough |
 
 Unrestricted `admin` includes all of these. Deploy-only credentials can't run diagnostics. Docker-based control is administrative. A Deploy lock does not block authorized `exec`.

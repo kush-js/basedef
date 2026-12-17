@@ -17,7 +17,7 @@ The lab and the application example are **different Bases**. Don't merge their f
 
 ## Run a private web server
 
-Use an empty directory and a disposable Linux Docker Engine. Run `docker context show` first. The agent gets administrative access to that Engine via the Docker socket. This example runs one agent and one web container and publishes **no ports**.
+Use an empty directory and a disposable Linux Docker Engine. Run `docker context show` first. The agent gets administrative access to that Engine via the Docker socket. This example runs the agent, Switchboard and one web container and publishes **no ports**.
 
 Run `basedef init` and replace the generated `basedef/basedef.yml` with:
 

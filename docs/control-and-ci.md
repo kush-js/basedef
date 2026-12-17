@@ -45,7 +45,9 @@ Replace the example ID before checking the Manifest. `service` and `expires` (Un
 | `read` | Status, Release history, logs, routes, audit, secret status, lock status and Host identity |
 | `deploy` | Pull or deploy a registry version of an approved workload, including prebuilt `boot` and `reboot`; no local-image selection |
 | `exec` | Execute a command inside the workload. Treat as access to all its secrets. |
-| `admin` | Includes the other scopes; unscoped admin is required for Apply, lock changes, `start`, `stop`, `restart`, `remove`, rollback, pruning, pairing, secret checks, ingress sync and `--local-image`. |
+| `admin` | Includes the other scopes; unscoped admin is required for Apply, maintenance lock changes, `start`, `stop`, `restart`, `remove`, rollback, pruning, pairing, secret checks, ingress sync and `--local-image`. |
+
+[Automatic Deploy locks](deployments.md#automatic-deploy-locks) use the same Host agents over every control path. For a registry rollout without Apply, `deploy` on the target workload suffices to reserve, renew and release the Host. For multiple workloads, the first one targeted on each Host determines the reservation's scope. Each rollout still needs its own authorization. A Deploy with Apply, rollback or `--local-image` needs unscoped `admin` for the reservation too. Inspecting `lock status` requires unscoped `read`.
 
 Only share the **public** `basedef/<base>.pins.yml`. Record it for each destination. `endpoint` authenticates the control agent; `wire` authenticates its Wire peer. Never silence a mismatch by blindly deleting the file. Check the target Engine and restore the old state or verify a deliberate replacement out of band.
 
@@ -111,7 +113,7 @@ jobs:
           persist-credentials: false
       - name: Install basedef
         env:
-          BASEDEF_VERSION: v0.11.0
+          BASEDEF_VERSION: v0.12.0
         run: |
           curl -fsSL "https://raw.githubusercontent.com/kush-js/basedef/$BASEDEF_VERSION/install.sh" -o "$RUNNER_TEMP/install.sh"
           sh "$RUNNER_TEMP/install.sh"

@@ -7,7 +7,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
-    net::{IpAddr, Ipv4Addr},
+    net::{IpAddr, Ipv4Addr, SocketAddrV4},
     sync::Arc,
     time::Duration,
 };
@@ -17,7 +17,27 @@ use tokio::{
 };
 
 const MISS_INTERVAL: Duration = Duration::from_millis(250);
-type Owners = BTreeMap<Ipv4Addr, String>;
+
+#[derive(Default)]
+struct Owners {
+    wire: BTreeMap<Ipv4Addr, String>,
+    // The same container's Base address -> Wire address, from one Docker scan.
+    replicas: BTreeMap<Ipv4Addr, Ipv4Addr>,
+}
+
+impl Owners {
+    fn accepts(&self, name: &str, port: Option<&u16>, target: &str) -> bool {
+        let Ok(addr) = target.parse::<SocketAddrV4>() else {
+            return false;
+        };
+        port == Some(&addr.port())
+            && self
+                .replicas
+                .get(addr.ip())
+                .and_then(|ip| self.wire.get(ip))
+                .is_some_and(|owner| owner == name)
+    }
+}
 
 #[derive(Clone, Default)]
 pub(crate) struct Access(Arc<Inner>);
@@ -41,7 +61,7 @@ struct State {
 impl State {
     // A known caller outside this Wire must not trigger another Docker lookup.
     fn allows(&self, source: Ipv4Addr, scope: &str) -> Option<bool> {
-        let key = self.owners.get(&source)?;
+        let key = self.owners.wire.get(&source)?;
         Some(
             self.members
                 .get(key)
@@ -85,6 +105,23 @@ impl Access {
         self.scan(None).await
     }
 
+    // An agent can select ready replicas, never a general-purpose TCP destination.
+    pub(super) async fn validate_targets<'a>(
+        &self,
+        ports: &BTreeMap<String, u16>,
+        targets: impl IntoIterator<Item = (&'a String, &'a Vec<String>)>,
+    ) -> Result<()> {
+        let state = self.0.state.read().await;
+        for (name, ready) in targets {
+            let port = ports.get(name);
+            ensure!(
+                ready.iter().all(|s| state.owners.accepts(name, port, s)),
+                "Wire target is not a running replica on its declared Service port"
+            );
+        }
+        Ok(())
+    }
+
     async fn scan(&self, miss: Option<Ipv4Addr>) -> Result<()> {
         let Some(docker) = &self.0.docker else {
             return Ok(());
@@ -94,7 +131,7 @@ impl Access {
         if let (Some(ip), Some(start)) = (miss, *last) {
             // Share a scan started after our miss. Delay, rather than reject,
             // a second container starting just after the previous scan began.
-            if start >= requested || self.0.state.read().await.owners.contains_key(&ip) {
+            if start >= requested || self.0.state.read().await.owners.wire.contains_key(&ip) {
                 return Ok(());
             }
             if start.elapsed() < MISS_INTERVAL {
@@ -106,8 +143,7 @@ impl Access {
         let mut state = self.0.state.write().await;
         *last = Some(started);
         // Never retain a previous owner's grants on a failed refresh.
-        state.owners.clear();
-        state.owners = result?;
+        state.owners = result.inspect_err(|_| state.owners = Owners::default())?;
         Ok(())
     }
 
@@ -131,6 +167,7 @@ impl Access {
             .write()
             .await
             .owners
+            .wire
             .insert(ip, workload.into());
     }
 }
@@ -154,7 +191,8 @@ struct Labels {
 }
 
 fn owners(rows: Vec<Container>, base: &str, network: &str) -> Result<Owners> {
-    let mut owners = Owners::new();
+    let mut owners = Owners::default();
+    let bridge = format!("bd-{base}");
     for row in rows {
         if row.state != "running"
             || row.labels.base.as_deref() != Some(base)
@@ -172,9 +210,18 @@ fn owners(rows: Vec<Container>, base: &str, network: &str) -> Result<Owners> {
             continue;
         };
         ensure!(
-            owners.insert(ip, key).is_none(),
+            owners.wire.insert(ip, key).is_none(),
             "ambiguous Wire source {ip}"
         );
+        if let Some(addr) = row.network_settings["Networks"][&bridge]["IPAddress"]
+            .as_str()
+            .and_then(|s| s.parse().ok())
+        {
+            ensure!(
+                owners.replicas.insert(addr, ip).is_none(),
+                "ambiguous Base address {addr}"
+            );
+        }
     }
     Ok(owners)
 }
@@ -205,8 +252,15 @@ mod tests {
             *invalid.pointer_mut(field).unwrap() = json!(value);
             rows.push(invalid);
         }
-        let expected = Owners::from([(Ipv4Addr::new(10, 1, 4, 9), "job".into())]);
-        assert_eq!(read(Value::Array(rows))?, expected);
+        let owners = read(Value::Array(rows))?;
+        let expected = BTreeMap::from([(Ipv4Addr::new(10, 1, 4, 9), "job".into())]);
+        assert_eq!(owners.wire, expected);
+        assert!(owners.accepts("job", Some(&80), "10.0.0.9:80"));
+        assert!(!owners.accepts("job", Some(&80), "10.0.0.9:443"));
+        assert!(!owners.accepts("job", Some(&80), "127.0.0.1:80"));
+        assert!(!owners.accepts("job", Some(&80), "10.1.4.9:80"));
+        assert!(!owners.accepts("other", Some(&80), "10.0.0.9:80"));
+        assert!(!owners.accepts("job", None, "10.0.0.9:80"));
         assert!(read(json!([row, row])).is_err());
         Ok(())
     }

@@ -157,15 +157,16 @@ Services overlap old and new replicas during rollout. Accessories are stop-first
 | --- | --- |
 | `basedef host access [--yes]` | Set up [opkssh + Pigeons](opkssh.md) for one Linux Host, or renew the developer login from a verified profile. No Docker or Deploy. |
 | `basedef host cloud-init [--yes]` | Write [first-boot user data](opkssh.md#new-vps-with-cloud-init) to `basedef/<base>.<host>.cloud-init.sh` locally. No existing SSH path required. |
-| `basedef host setup [--opkssh] [--yes] [--env NAME] [--replace] [--offline]` | Prepare Docker, then bootstrap the agent without applying or deploying. Remote preparation needs approval for Docker installation, enabling Docker at boot and root-equivalent group access. On `local`, require an existing Engine. [Prerequisites](getting-started.md#prepare-a-remote-host). |
-| `basedef host bootstrap [--opkssh] [--env NAME] [--replace] [--offline]` | Install or start the Host agent through Docker. `--env` is repeatable and takes names of exported variables. `--replace` replaces the agent and enrollment policy while keeping state. Pass all required variables again. |
-| `basedef host upgrade [--offline]` | Upgrade selected running agents to the CLI version, sequentially. Verify pins, keep enrollment policy, environment and state. Requires Docker admin access, not CI Deploy credentials. [Safe procedure](upgrading.md#upgrade-an-enrolled-host). |
+| `basedef host setup [--opkssh] [--yes] [--env NAME] [--replace] [--offline]` | Prepare Docker, then bootstrap the agent and Switchboard without applying or deploying. Remote preparation needs approval for Docker installation, enabling Docker at boot and root-equivalent group access. On `local`, require an existing Engine. [Prerequisites](getting-started.md#prepare-a-remote-host). |
+| `basedef host bootstrap [--opkssh] [--env NAME] [--replace] [--offline]` | Install or start the agent and Switchboard through Docker. `--replace` re-enrolls the Host and recreates both containers, keeping state but interrupting Wire connections. Repeat `--env NAME` for every required exported variable. |
+| `basedef host upgrade [--offline]` | Upgrade running agents to the CLI version sequentially, verifying pins and retaining enrollment, environment and state. Leave a separate Switchboard running. Plan maintenance for the first migration from a combined agent. Requires Docker admin access, not CI Deploy credentials. [Safe procedure](upgrading.md#upgrade-an-enrolled-host). |
 | `basedef host status` | Host and local workload health on selected Hosts. |
 | `basedef host logs` | Agent container output, not system logs. |
 | `basedef status [name]` | Report health for a Service or accessory, or all selected workloads. Inspect the text: a successful query can report `degraded`. |
 | `basedef logs <name>` | Shortcut for current workload logs across matching Hosts. |
 | `basedef callsign <name> [--wire NAME]` | Compute nearest addresses locally, one per joined Wire. Use `--wire` to select one and `--host` for an exact placement. Errors without an explicit Callsign. No port means no DNS or TCP target. |
 | `basedef switchboard routes` | Show the installed Wire directory, local ready targets and remote peer assignments. A listed peer isn't a live connection test. |
+| `basedef switchboard logs` | Read the stable Wire networking container's logs. Requires a v0.12.0 or newer agent and `read` covering `@switchboard`. |
 | `basedef ingress sync` | Reconcile the installed proxy, routes, certificates and optional tunnel on ingress Hosts. With [managed DNS](cloudflare.md#manage-public-dns-automatically) enabled this can create or update public A/AAAA records. |
 | `basedef ingress logs [--tunnel]` | Active proxy logs, or connector logs with `--tunnel`. |
 | `basedef audit` | Print the selected Hosts' local audit journals. |
@@ -195,13 +196,13 @@ basedef --host data callsign redis --wire asia   # cache.data.asia.wire:6379
 basedef --host edge switchboard routes           # inspect the caller's agent
 ```
 
-Here `--host data` selects the **receiver** for `callsign`; it doesn't test the connection from `data`. Check from a [caller on the same Wire](networking.md#addressing-and-traffic). To change the agent's Docker binding for Host Tailscale, use `host bootstrap --replace` or `host setup --yes --replace`, re-pass the required environment and then apply. See [upgrades](getting-started.md#change-or-upgrade).
+Here `--host data` selects the **receiver** for `callsign`; it doesn't test the connection from `data`. Check from a [caller on the same Wire](networking.md#addressing-and-traffic). Changing Switchboard's Docker binding for Host Tailscale requires [planned re-enrollment](upgrading.md#upgrade-an-enrolled-host) with `host bootstrap --replace`, not `host upgrade`. Repeat all required `--env NAME` options and then apply.
 
 ### Log options
 
 These commands read Docker, not your remote log backend. For automatic forwarding or a local file per deployment, configure [log export](telemetry.md) in the Manifest.
 
-All five `logs` entry points accept the same options:
+All `logs` commands [color sources and log levels](logging.md#read-color-coded-logs) in a terminal, including while following. Use `--non-interactive` or `NO_COLOR=1` for plain text. Select `--jsonl` for automation with `-f`. All viewers accept the same options:
 
 | Option | Behavior |
 | --- | --- |
@@ -229,13 +230,13 @@ basedef --host data accessory exec redis redis-cli ping
 | `basedef secrets check` | Admin: resolve installed Host references without printing values. Can contact external providers. |
 | `basedef registry login` | Log the local builder in using the configured `env://` or `dotenv://` password over stdin. |
 | `basedef registry logout` | Log the local Docker client out of the configured registry. |
-| `basedef lock status` | Show the persistent mutation lock on each selected Host. |
-| `basedef lock acquire` | Block new administrative changes and Deploys on the selected Hosts. Not a global transaction. |
-| `basedef lock release` | Remove the mutation lock. Check why it is held before releasing. |
+| `basedef lock status` | Show each Host's [lock state](deployments.md#if-a-deploy-is-blocked-or-interrupted): unlocked, automatic Deploy with countdown, operation still in progress or manual maintenance. Requires Host-wide read access. |
+| `basedef lock acquire` | Admin: block new changes and Deploys with a persistent maintenance lock per Host. Not a global transaction. |
+| `basedef lock release` | Admin: release a maintenance lock only. Cannot clear an automatic Deploy lock. |
 
 `auth id` and `auth token` run locally. Creating a token does not check its issuer's live grants. `secrets init` also runs locally; `secrets pair-host` is an administrative request to one agent. Follow [Set up Deadbolt](deadbolt.md) for the install order and [hidden invitation input](deadbolt.md#pair-the-host). `secrets status` and `secrets check` inspect the installed configuration, not unsubmitted edits.
 
-`lock acquire` blocks your own mutations too. It isn't a prerequisite for `deploy` and doesn't prevent an authorized `exec`. Before releasing, [establish who holds the lock](recovery.md#use-a-lock-for-maintenance-not-for-deployment).
+[Automatic Deploy locks](deployments.md#automatic-deploy-locks) need no `lock` commands. `lock acquire` blocks your own mutations too and doesn't prevent an authorized `exec`. Before releasing a maintenance lock, [establish who holds it](recovery.md#use-a-lock-for-maintenance-not-for-deployment).
 
 For `BASEDEF_DEPLOY_TOKEN` / `BASEDEF_GITHUB_AUDIENCE`, see [access and CI](control-and-ci.md). For `BASEDEF_AGENT_BINARY`, see [agent upgrades](upgrading.md). For `BASEDEF_BASE`, `BASEDEF_SERVICE` and `BASEDEF_RELEASE`, see [hook inputs](hooks.md#what-a-hook-receives).
 
@@ -322,4 +323,4 @@ The prefix identifies the responding Host. `degraded 1/2`, `stopped 0/2` and `ap
 
 With `boot.limit: 1`, two selected Hosts receive Deploy, rollback, lifecycle or Apply operations in separate batches. `boot.wait` delays subsequent batches. Other requests, including `exec` and `build pull`, can contact all matching Hosts concurrently. Always select a single Host for a one-off command with side effects.
 
-The binary also has hidden container entry points: `agent` (including DNS and TCP forwarding), `internal-rpc` (private Docker exec bridge), `internal-upgrade` (temporary Host-local upgrade helper) and `deadbolt-join` (sidecar pairing). They are not operator commands or a stable scripting API. Let basedef start them.
+The binary also has hidden container entry points: `agent` (control and orchestration), `internal-switchboard` (Wire DNS, TCP forwarding and peer connections), `internal-rpc` (private Docker exec bridge), `internal-upgrade` (temporary Host-local upgrade helper) and `deadbolt-join` (sidecar pairing). They are not operator commands or a stable scripting API. Use `host upgrade` for agent updates.

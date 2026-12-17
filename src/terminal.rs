@@ -1,5 +1,7 @@
 //! Human-only terminal presentation. Keep the wire protocol and captured records plain.
 
+mod logs;
+
 use crate::{
     report::{self, Row},
     rpc::Request,
@@ -105,14 +107,14 @@ pub(crate) fn progress(message: fmt::Arguments<'_>) {
 }
 
 pub(crate) fn host(name: &str, req: &Request, line: &str) {
-    if !enabled()
-        || matches!(
-            req,
-            Request::Logs { .. } | Request::Exec { .. } | Request::Audit
-        )
-    {
+    if !enabled() || matches!(req, Request::Exec { .. }) {
         println!("[{name}] {line}");
         return;
+    }
+    match req {
+        Request::Logs { options, .. } => return logs::print(name, line, options.timestamps),
+        Request::Audit => return logs::audit(name, line),
+        _ => {}
     }
     above_progress(|| {
         let host = style(name).cyan();

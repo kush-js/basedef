@@ -428,15 +428,13 @@ pub(crate) fn child(cmd: &mut std::process::Command) {
 }
 
 pub(crate) async fn status(cmd: &mut Command) -> io::Result<ExitStatus> {
+    // A lost Deploy lease cancels the command even without a capture sink.
+    cmd.kill_on_drop(true);
     child(cmd.as_std_mut());
     if !active() {
         return cmd.status().await;
     }
-    let mut child = cmd
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true)
-        .spawn()?;
+    let mut child = cmd.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
     let stdout = child.stdout.take().unwrap();
     wait(&mut child, async {
         if report::machine() {

@@ -1,6 +1,9 @@
 //! Only Release operations are available to scoped CI credentials. Manifest changes are administrative.
 
 #[cfg(target_os = "linux")]
+pub(crate) mod lease;
+
+#[cfg(target_os = "linux")]
 use crate::{Context, build, control, deploy, ingress, save, wire};
 use crate::{manifest::Manifest, secrets};
 #[cfg(target_os = "linux")]
@@ -33,6 +36,16 @@ pub struct Logs {
     /// Keep lines containing this exact substring.
     #[arg(long)]
     pub grep: Option<String>,
+}
+
+pub type LeaseId = [u8; 16];
+pub const LEASE_TTL: std::time::Duration = std::time::Duration::from_secs(120);
+
+#[derive(Serialize, Deserialize, Copy, Clone, PartialEq, Eq, Debug)]
+pub enum LeaseAction {
+    Acquire,
+    Renew,
+    Release,
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -79,15 +92,39 @@ pub enum Request {
     History(String),
     Audit,
     Lock(Option<bool>),
+    DeployLock {
+        action: LeaseAction,
+        owner: LeaseId,
+        service: Option<String>,
+    },
+    Locked {
+        owner: LeaseId,
+        request: Box<Request>,
+    },
     SecretsStatus,
     SecretsCheck,
     Pair(String),
     Ingress,
 }
 impl Request {
+    fn lockable(&self) -> bool {
+        matches!(
+            self,
+            Self::Apply { .. }
+                | Self::Deploy { .. }
+                | Self::Accessory { .. }
+                | Self::Rollback { .. }
+        )
+    }
+
     pub fn scope(&self) -> (&'static str, Option<&str>) {
         match self {
-            Self::Deploy {
+            Self::Locked { request, .. } if request.lockable() => request.scope(),
+            Self::DeployLock {
+                service: Some(service),
+                ..
+            }
+            | Self::Deploy {
                 service,
                 local: false,
                 ..
@@ -153,7 +190,7 @@ async fn logs(
     out: &Sender<String>,
 ) -> Result<()> {
     let containers = match name {
-        "@agent" | "@cloudflared" => vec![ctx.component(&name[1..])],
+        "@agent" | "@switchboard" | "@cloudflared" => vec![ctx.component(&name[1..])],
         "@ingress" => {
             let ingress = m
                 .ingress
@@ -213,7 +250,30 @@ async fn status(
 }
 
 #[cfg(target_os = "linux")]
+fn assigned(ctx: &Context, m: &Manifest, service: &str) -> Result<()> {
+    ensure!(
+        m.workload(service)?.hosts.contains(&ctx.host),
+        "{service} is not assigned to this Host"
+    );
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
 pub async fn run(ctx: &Context, req: Request, out: Sender<String>) -> Result<()> {
+    let (owner, req) = match req {
+        Request::Locked { owner, request } => {
+            ensure!(request.lockable(), "invalid locked operation");
+            (Some(owner), *request)
+        }
+        // Neither heartbeat nor cleanup needs Docker. An accepted mutation
+        // retains its own admission guard even if the caller goes away.
+        Request::DeployLock {
+            action,
+            owner,
+            service,
+        } if action != LeaseAction::Acquire => return ctx.lease.change(action, owner, service),
+        req => (None, req),
+    };
     let lock_path = ctx.root.join("deploy.lock");
     match &req {
         Request::Identity => {
@@ -222,16 +282,12 @@ pub async fn run(ctx: &Context, req: Request, out: Sender<String>) -> Result<()>
             return send(&out, format!("{} {id} {peer}", ctx.host)).await;
         }
         Request::Lock(None) => {
-            return send(
-                &out,
-                if lock_path.try_exists()? {
-                    "locked"
-                } else {
-                    "unlocked"
-                }
-                .into(),
-            )
-            .await;
+            let status = if lock_path.try_exists()? {
+                "locked (manual)".into()
+            } else {
+                ctx.lease.status()
+            };
+            return send(&out, status).await;
         }
         Request::Audit => {
             let file = ctx.root.join("audit.log");
@@ -326,7 +382,16 @@ pub async fn run(ctx: &Context, req: Request, out: Sender<String>) -> Result<()>
         }
         _ => {}
     }
+    let mutation = if matches!(req, Request::SecretsStatus | Request::SecretsCheck) {
+        None
+    } else {
+        Some(ctx.lease.admit(owner)?)
+    };
     let _guard = ctx.gate.lock().await;
+    if mutation.is_some() {
+        // The lease may have expired or been released while the supervisor ran.
+        ctx.lease.check(owner)?;
+    }
     if let Request::Lock(Some(acquire)) = req {
         if acquire {
             ensure!(!lock_path.try_exists()?, "already locked");
@@ -343,8 +408,19 @@ pub async fn run(ctx: &Context, req: Request, out: Sender<String>) -> Result<()>
             },
         );
     }
-    if lock_path.try_exists()? && !matches!(req, Request::SecretsStatus | Request::SecretsCheck) {
+    if mutation.is_some() && lock_path.try_exists()? {
         bail!("Deploy lock is held")
+    }
+    if let Request::DeployLock {
+        action,
+        owner,
+        service,
+    } = req
+    {
+        if let Some(name) = &service {
+            assigned(ctx, &ctx.manifest()?, name)?;
+        }
+        return ctx.lease.change(action, owner, service);
     }
     if let Request::Apply { manifest, dotenv } = req {
         let mut manifest = Arc::unwrap_or_clone(manifest);
@@ -368,11 +444,7 @@ pub async fn run(ctx: &Context, req: Request, out: Sender<String>) -> Result<()>
         | Request::Pull { service, .. }
         | Request::Lifecycle { service, .. }
         | Request::Prune(service) => {
-            let svc = m.workload(service)?;
-            ensure!(
-                svc.hosts.contains(&ctx.host),
-                "{service} is not assigned to this Host"
-            );
+            assigned(ctx, &m, service)?;
             format!(
                 "{} {service}",
                 match req {

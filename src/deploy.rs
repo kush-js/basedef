@@ -5,7 +5,7 @@ use crate::{
     agent::logs,
     build, ingress,
     manifest::{Manifest, Service},
-    otel, save, secrets,
+    otel, save, secrets, wire,
 };
 use anyhow::{Context as _, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
@@ -189,7 +189,7 @@ async fn create(
         // A newly created ID has no history from before logging was enabled.
         logs::start(ctx, name, &release.version, id, 0).await;
     }
-    ctx.wire.access.refresh().await
+    wire::members(ctx).await
 }
 
 fn address(v: &Value, network: &str, port: u16) -> Option<String> {
@@ -297,8 +297,17 @@ pub(crate) struct Refresh {
     pub starting: Vec<String>,
 }
 
+// Standby preflight and configuration need a private snapshot. Never publish
+// a partially probed list, or a new Manifest's targets under the old plan.
+pub(crate) async fn scan(ctx: &Context, m: &Manifest) -> Result<Refresh> {
+    sample(ctx, m, false).await
+}
+
 pub(crate) async fn refresh(ctx: &Context, m: &Manifest) -> Result<Refresh> {
-    ctx.wire.access.refresh().await?;
+    sample(ctx, m, true).await
+}
+
+async fn sample(ctx: &Context, m: &Manifest, publish: bool) -> Result<Refresh> {
     let mut current = BTreeMap::new();
     let mut report = Refresh::default();
     for (name, svc) in m.workloads().filter(|(_, s)| s.hosts.contains(&ctx.host)) {
@@ -316,12 +325,23 @@ pub(crate) async fn refresh(ctx: &Context, m: &Manifest) -> Result<Refresh> {
             current.insert(name.clone(), result.targets);
         }
     }
+    if publish {
+        report.changed = wire::refresh(ctx, m, &current).await?;
+    }
     let mut live = ctx.live.write().await;
-    report.changed = *live != current;
-    if report.changed {
+    if *live != current {
         *live = current;
+        report.changed = true;
     }
     Ok(report)
+}
+
+async fn restore_wire(ctx: &Context, name: &str) {
+    let live = ctx.live.read().await;
+    let previous = live.get(name).map(Vec::as_slice).unwrap_or_default();
+    if let Err(restore) = wire::publish(ctx, name, previous).await {
+        eprintln!("restore Wire: {restore:#}");
+    }
 }
 
 async fn route(
@@ -331,6 +351,12 @@ async fn route(
     targets: Vec<String>,
     h: &History,
 ) -> Result<()> {
+    // Acknowledge the private cutover before changing ingress or committing
+    // the Release. On an ambiguous disconnect, restore both views as well.
+    if let Err(err) = wire::publish(ctx, name, &targets).await {
+        restore_wire(ctx, name).await;
+        return Err(err);
+    }
     let previous = ctx.live.write().await.insert(name.to_owned(), targets);
     let result = async {
         ingress::reconcile(ctx, m).await?;
@@ -338,10 +364,13 @@ async fn route(
     }
     .await;
     if let Err(err) = result {
-        ctx.live
-            .write()
-            .await
-            .insert(name.to_owned(), previous.unwrap_or_default());
+        let mut live = ctx.live.write().await;
+        match previous {
+            Some(targets) => live.insert(name.to_owned(), targets),
+            None => live.remove(name),
+        };
+        drop(live);
+        restore_wire(ctx, name).await;
         if let Err(restore) = ingress::reconcile(ctx, m).await {
             eprintln!("restore ingress: {restore:#}");
         }
@@ -355,7 +384,15 @@ async fn stop(ctx: &Context, m: &Manifest, release: &Release) -> Result<()> {
         ctx.docker.stop(id, m.boot.stop_timeout).await?;
         logs::stop(ctx, id).await;
     }
-    ctx.wire.access.refresh().await
+    wire::members(ctx).await
+}
+
+// A stop-first operation can reuse the old IP before the new process is
+// ready. Withdraw it explicitly rather than relying on a failed TCP dial.
+async fn withdraw(ctx: &Context, name: &str) -> Result<()> {
+    wire::publish(ctx, name, &[]).await?;
+    ctx.live.write().await.remove(name);
+    Ok(())
 }
 
 pub(crate) enum Rollout<'a> {
@@ -417,6 +454,7 @@ pub(crate) async fn roll(
         && !h.stopped
         && let Some(old) = h.releases.first()
     {
+        withdraw(ctx, name).await?;
         stop(ctx, m, old).await?;
     }
     let mut next = Release {
@@ -443,7 +481,11 @@ pub(crate) async fn roll(
             && !original.stopped
             && let Some(active) = original.releases.first()
         {
-            start_existing(ctx, name, active).await?;
+            let targets = start_existing(ctx, name, svc, active).await?;
+            wire::publish(ctx, name, &targets).await?;
+            ctx.live.write().await.insert(name.to_owned(), targets);
+        } else if let Err(refresh) = wire::members(ctx).await {
+            eprintln!("refresh Wire membership: {refresh:#}");
         }
         return Err(err.context(format!("{name} candidate rejected")));
     }
@@ -455,13 +497,19 @@ pub(crate) async fn roll(
     prune(ctx, name, m.boot.retain).await
 }
 
-async fn start_existing(ctx: &Context, name: &str, release: &Release) -> Result<()> {
+async fn start_existing(
+    ctx: &Context,
+    name: &str,
+    svc: &Service,
+    release: &Release,
+) -> Result<Vec<String>> {
     let since = otel::now();
     for id in &release.containers {
         ctx.docker.start(id).await?;
         logs::start(ctx, name, &release.version, id, since).await;
     }
-    Ok(())
+    wire::members(ctx).await?;
+    wait_ready(ctx, svc, release).await
 }
 
 pub async fn lifecycle(ctx: &Context, m: &Manifest, name: &str, action: &str) -> Result<()> {
@@ -480,11 +528,10 @@ pub async fn lifecycle(ctx: &Context, m: &Manifest, name: &str, action: &str) ->
         }
         "start" | "restart" => {
             if action == "restart" {
+                withdraw(ctx, name).await?;
                 stop(ctx, m, active).await?;
             }
-            start_existing(ctx, name, active).await?;
-            ctx.wire.access.refresh().await?;
-            let targets = wait_ready(ctx, svc, active).await?;
+            let targets = start_existing(ctx, name, svc, active).await?;
             h.stopped = false;
             route(ctx, m, name, targets, &h).await?;
         }

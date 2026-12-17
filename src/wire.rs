@@ -1,4 +1,4 @@
-//! Each agent serves its own DNS directory and pinned Host-to-Host streams.
+//! A Host's Switchboard owns DNS and pinned streams independently of its agent.
 #[cfg(target_os = "linux")]
 mod access;
 #[cfg(target_os = "linux")]
@@ -8,6 +8,8 @@ mod catalog;
 mod dns;
 #[cfg(target_os = "linux")]
 mod router;
+#[cfg(target_os = "linux")]
+mod runtime;
 #[cfg(target_os = "linux")]
 mod sidecars;
 #[cfg(target_os = "linux")]
@@ -24,8 +26,6 @@ use iroh::EndpointId;
 #[cfg(target_os = "linux")]
 use iroh::SecretKey;
 use serde::{Deserialize, Serialize};
-#[cfg(target_os = "linux")]
-use std::{fs, io::ErrorKind};
 
 #[cfg(target_os = "linux")]
 use crate::Context;
@@ -36,8 +36,10 @@ pub(crate) use bridge::Bridge;
 pub(crate) use catalog::{Network, entries, suffix};
 #[cfg(target_os = "linux")]
 pub use router::Switchboard;
+#[cfg(target_os = "linux")]
+pub(crate) use runtime::{attach, members, publish, refresh, serve};
 
-// These are private to an agent's container network namespace. Only the
+// These are private to the Switchboard's network namespace. Only the
 // optional WireGuard listener or Tailscale node has any Host-facing sockets.
 pub(crate) const PEER_PORT: u16 = 16421;
 #[cfg(target_os = "linux")]
@@ -344,43 +346,35 @@ pub fn secret_refs<'a>(m: &'a Manifest, host: &str) -> Vec<&'a str> {
 
 #[cfg(target_os = "linux")]
 fn wire_key(ctx: &Context) -> Result<SecretKey> {
-    let path = ctx.root.join("wire.key");
-    let bytes = match fs::read(&path) {
-        Ok(bytes) => bytes,
-        Err(e) if e.kind() == ErrorKind::NotFound => {
-            // A bootstrap command and a starting agent can race. Publish the
-            // complete owner-only file without ever overwriting a prior key.
-            let key = SecretKey::generate();
-            let temp = ctx.root.join(format!(".wire-{}", key.public()));
-            crate::save(&temp, &key.to_bytes())?;
-            let linked = fs::hard_link(&temp, &path);
-            fs::remove_file(temp)?;
-            match linked {
-                Ok(()) => return Ok(key),
-                Err(e) if e.kind() == ErrorKind::AlreadyExists => fs::read(&path)?,
-                Err(e) => return Err(e.into()),
-            }
-        }
-        Err(e) => return Err(e.into()),
-    };
-    let raw: [u8; 32] = bytes
-        .try_into()
-        .map_err(|_| anyhow::anyhow!("invalid persisted Wire key"))?;
-    Ok(SecretKey::from_bytes(&raw))
+    crate::state::private_key(&ctx.root, "wire.key")
 }
 
 #[cfg(target_os = "linux")]
 pub async fn identity(ctx: &Context) -> Result<String> {
+    if ctx.wire.remote.is_some() {
+        return runtime::identity(ctx).await;
+    }
     Ok(wire_key(ctx)?.public().to_string())
 }
 
 #[cfg(target_os = "linux")]
 pub async fn reconcile(ctx: &Context, m: &Manifest) -> Result<()> {
+    if ctx.wire.remote.is_some() {
+        let targets = ctx.live.read().await;
+        return runtime::configure(ctx, m, &targets).await;
+    }
     validate(m)?;
+    ctx.wire.access.refresh().await?;
+    apply(ctx, m).await
+}
+
+#[cfg(target_os = "linux")]
+async fn apply(ctx: &Context, m: &Manifest) -> Result<()> {
     let mut board = ctx.switchboard.lock().await;
     if !active(m) {
         board.shutdown().await;
         ctx.wire.clear().await;
+        ctx.wire.access.set_members(BTreeMap::new()).await;
         return sidecars::retire(ctx).await;
     }
     ensure!(m.hosts.contains_key(&ctx.host), "Host not in Base");
@@ -401,7 +395,17 @@ pub async fn reconcile(ctx: &Context, m: &Manifest) -> Result<()> {
         None
     };
     let topology = sidecars::apply(ctx, m).await?;
-    board.apply(ctx, m, topology, key).await
+    board.apply(ctx, m, topology, key).await?;
+    ctx.wire
+        .access
+        .set_members(
+            m.workloads()
+                .filter(|(_, s)| s.hosts.contains(&ctx.host))
+                .map(|(name, s)| (name.clone(), s.wires.clone()))
+                .collect(),
+        )
+        .await;
+    Ok(())
 }
 
 /// The proxy dials local healthy replicas directly; each remote Host gets its
@@ -418,9 +422,13 @@ pub async fn backends(ctx: &Context, m: &Manifest, service: &str) -> Result<Vec<
         Vec::new()
     };
     if svc.callsign.is_some() && svc.hosts.iter().any(|host| host != &ctx.host) {
-        let board = ctx.switchboard.lock().await;
-        for host in svc.hosts.iter().filter(|host| **host != ctx.host) {
-            targets.push(board.backend(service, host)?.to_string());
+        if ctx.wire.remote.is_some() {
+            targets.extend(runtime::backends(ctx, service, &svc.hosts).await?);
+        } else {
+            let board = ctx.switchboard.lock().await;
+            for host in svc.hosts.iter().filter(|host| **host != ctx.host) {
+                targets.push(board.backend(service, host)?.to_string());
+            }
         }
     }
     Ok(targets)

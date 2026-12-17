@@ -35,7 +35,7 @@ A Site preference is based on matching `site` keys, not measured latency or matc
 
 `basedef` runs directly in macOS, Windows PowerShell or Linux. On Docker Desktop, choose **Linux containers**. For `address: local`, check the target with `docker version --format '{{.Server.Os}}/{{.Server.Arch}}'`. A Windows container Engine cannot run the agent. With remote Docker over SSH you do not need Docker Desktop running on your laptop.
 
-Use one logical Host per Engine **within a Base**. The agent controls the Engine via `/var/run/docker.sock`. Do not expose an unauthenticated Docker TCP listener. Selecting `local` doesn't force the Engine to be on your laptop: a remote Docker context or `DOCKER_HOST` can change the actual target.
+Use one logical Host per Engine **within a Base**. Both the agent and Switchboard mount `/var/run/docker.sock` and share the enrolled environment and private state. Treat both as Host administrators. Do not expose an unauthenticated Docker TCP listener. Selecting `local` doesn't force the Engine to be on your laptop: a remote Docker context or `DOCKER_HOST` can change the actual target.
 
 A client using enrolled iroh pins can omit `address` if it won't bootstrap. Keep a trusted inventory for future recovery. `control.transport: ssh` and `control.transport: tailscale` instead reach Docker over SSH and have administrative access. Tailscale control requires a working SSH path over a tailnet you already manage. It doesn't enroll nodes or change `wire.transport`.
 
@@ -70,11 +70,11 @@ Expect the intended account and `Linux`. If you plan to reuse an existing Engine
 
 | Situation | Authorized action | What changes |
 | --- | --- | --- |
-| Existing, working Engine | `basedef --host edge-a host bootstrap` | Install or start the basedef agent through Docker. No package installation or systemd change. |
+| Existing, working Engine | `basedef --host edge-a host bootstrap` | Install or start the agent and Switchboard through Docker. No package installation or systemd change. |
 | Fresh Linux Host with a supported package source | `basedef --host edge-a host setup --yes` | Prepare Docker over SSH, check access and bootstrap. May install Docker packages, enable Docker at boot and grant the SSH account root-equivalent access. |
 | Existing local Engine | `basedef --host dev host setup` with a `dev` Host using `address: local` | Check and bootstrap the selected Engine only. No local package installation. |
-| Running agent needs a code update | `basedef --host edge-a host upgrade` | Use the CLI version and existing trust, state and environment. [Upgrade one Host](upgrading.md#upgrade-an-enrolled-host). |
-| Existing agent needs new policy or environment | `basedef --host edge-a host bootstrap --replace` | Replace the container, retaining agent state. Re-pass all `--env NAME` flags. Plan for interruptions. |
+| Running agent needs a code update | `basedef --host edge-a host upgrade` | Keep enrollment and the running Switchboard. Allow a [one-time maintenance window](upgrading.md#upgrade-an-enrolled-host) for a legacy combined agent. |
+| Refresh Switchboard, change policy, environment or Host Tailscale binding | `basedef --host edge-a host bootstrap --replace` | Re-enroll and recreate **both** containers, retaining state but interrupting private connections. Repeat all required `--env NAME` flags. |
 
 For remote setup, the SSH user needs root, `sudo -n` or `doas -n` for privileged changes. A working Engine with a usable Unix socket needs no package installation. On a fresh machine, choose an image with a package source for Docker Engine API 1.44+:
 
@@ -100,7 +100,7 @@ basedef manifest check
 basedef host bootstrap
 ```
 
-Review `basedef/atlas.pins.yml`. Each Host has a public control `endpoint` and a separate `wire` key. Protect the bootstrap path: whoever creates or replaces the agent becomes an administrator in addition to configured controllers. Never share `$HOME/.basedef/controller.key`.
+Review `basedef/atlas.pins.yml`. Each Host has a public control `endpoint` and a separate `wire` key. Initial enrollment and `--replace` add the current controller as an administrator in addition to configured grants. `host upgrade` does not. Use an approved enrollment identity and never share `$HOME/.basedef/controller.key`.
 
 - Commit the reviewed public pins with the Manifest so other operators and CI can authenticate Hosts. Explicit Manifest pins take precedence over the saved values.
 - Stop on a mismatch. Check that the SSH alias still reaches the right Engine and the private `bd-atlas-state` volume is intact. Repeating `--replace` or deleting the pin isn't proof that an identity is legitimate.

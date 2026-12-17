@@ -1,5 +1,6 @@
 //! A trusted Host agent owns Docker state. Only typed operations cross control RPC.
 
+pub(crate) mod handoff;
 pub(crate) mod logs;
 mod recovery;
 
@@ -20,12 +21,13 @@ use std::{
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
     net::{UnixListener, UnixStream},
-    signal::unix::{SignalKind, signal},
     sync::{Mutex, RwLock, mpsc},
     time::{Instant, sleep},
 };
 
-const SOCKET: &str = "/state/control.sock";
+// Container-local, never shared through /state. A standby must answer its own
+// readiness checks even while the current agent still owns the Base.
+const SOCKET: &str = "/.basedef-control.sock";
 
 #[derive(Clone)]
 pub struct Context {
@@ -42,6 +44,7 @@ pub struct Context {
     pub switchboard: Arc<Mutex<wire::Switchboard>>,
     pub(crate) wire: wire::Bridge,
     pub(crate) logs: Arc<Mutex<logs::Forwarders>>,
+    pub(crate) lease: Arc<rpc::lease::State>,
     pub gate: Arc<Mutex<()>>,
 }
 
@@ -64,6 +67,7 @@ pub(crate) fn test_context(root: &Path) -> Result<Context> {
         http: reqwest::Client::new(),
         live: Default::default(),
         switchboard: Default::default(),
+        lease: Default::default(),
         gate: Default::default(),
         logs: Default::default(),
     })
@@ -117,17 +121,8 @@ impl Context {
 
     async fn configure(&self, m: &Manifest) -> Result<deploy::Refresh> {
         secrets::reconcile(self, m).await?;
-        let report = deploy::refresh(self, m).await?;
+        let report = deploy::scan(self, m).await?;
         wire::reconcile(self, m).await?;
-        self.wire
-            .access
-            .set_members(
-                m.workloads()
-                    .filter(|(_, s)| s.hosts.contains(&self.host))
-                    .map(|(name, s)| (name.clone(), s.wires.clone()))
-                    .collect(),
-            )
-            .await;
         // Only issue certificates when a route is first needed or this Host is a dedicated LB.
         if let Some(ing) = &m.ingress
             && ing.hosts.contains(&self.host)
@@ -257,17 +252,27 @@ impl Supervisor {
     }
 }
 
-// The local control socket lives inside the agent's private volume. Docker exec
-// already requires Host-admin access; never publish it on the workload network.
-async fn local(ctx: Context, mut stream: UnixStream) -> Result<()> {
+// Only Docker administrators can reach this socket. Handoff commands are not
+// part of the remotely authenticated Request protocol.
+async fn local(
+    ctx: Context,
+    mut stream: UnixStream,
+    handoff: mpsc::Sender<handoff::Command>,
+) -> Result<()> {
     let mut payload = Vec::new();
     (&mut stream)
         .take(4 * 1024 * 1024)
         .read_to_end(&mut payload)
         .await?;
-    let request = serde_json::from_slice(&payload)?;
     let (tx, mut rx) = mpsc::channel(64);
-    let task = tokio::spawn(async move { rpc::run(&ctx, request, tx).await });
+    let task = tokio::spawn(async move {
+        if let Ok(action) = serde_json::from_slice::<handoff::Action>(&payload) {
+            return handoff::request(handoff, action).await;
+        }
+        let req = serde_json::from_slice(&payload)?;
+        drop(payload);
+        rpc::run(&ctx, req, tx).await
+    });
     while let Some(line) = rx.recv().await {
         stream
             .write_all(&serde_json::to_vec(&Ok::<_, String>(line))?)
@@ -299,18 +304,17 @@ pub async fn proxy() -> Result<()> {
     anyhow::bail!("Host agent disconnected")
 }
 
-pub async fn serve() -> Result<()> {
+pub(crate) async fn context(switchboard: bool) -> Result<Context> {
     let root = PathBuf::from("/state");
     let enrollment: Enrollment = serde_json::from_slice(&fs::read(root.join("host.json"))?)?;
     enrollment.policy.validate()?;
     let prefix = format!("bd-{}", enrollment.base);
     let docker = Docker::new()?;
-    let agent = format!("{prefix}-agent");
-    let mut dns_workers = tokio::task::JoinSet::new();
-    let wire = wire::Bridge::start(&docker, &agent, &prefix, &mut dns_workers).await?;
-    let ctx = Context {
+    let component = if switchboard { "switchboard" } else { "agent" };
+    let agent = format!("{prefix}-{component}");
+    Ok(Context {
         docker,
-        wire,
+        wire: Default::default(),
         network: prefix.clone(),
         agent,
         prefix,
@@ -324,54 +328,28 @@ pub async fn serve() -> Result<()> {
             .timeout(Duration::from_secs(3))
             .build()?,
         live: Default::default(),
+        lease: Default::default(),
         gate: Default::default(),
         switchboard: Default::default(),
         logs: Default::default(),
-    };
+    })
+}
+
+pub async fn serve() -> Result<()> {
     if Path::new(SOCKET).exists() {
         fs::remove_file(SOCKET)?;
     }
-    let _ = control::agent_id(&ctx)?;
-    let _ = wire::identity(&ctx).await?;
     let socket = UnixListener::bind(SOCKET)?;
     fs::set_permissions(SOCKET, fs::Permissions::from_mode(0o600))?;
-    // Queue local clients until previously deployed Callsigns have listeners again.
-    // A configuration failure must still allow an operator to repair the Host.
-    let mut supervisor = Supervisor {
-        monitor: recovery::Monitor::default(),
-        refresh_at: Instant::now(),
-        interval: Duration::from_secs(1),
-    };
-    supervisor.tick(&ctx).await;
-    tokio::spawn(supervisor.run(ctx.clone()));
-    let mut terminate = signal(SignalKind::terminate())?;
-    let endpoint = control::bind(&ctx).await?;
-    let remote = control::serve(ctx.clone(), &endpoint);
-    tokio::pin!(remote);
-    loop {
-        tokio::select! {
-            _ = terminate.recv() => {
-                // Docker stops the agent with SIGTERM. Notify both kinds of
-                // QUIC peers instead of leaving them waiting for idle expiry.
-                tokio::join!(endpoint.close(), logs::shutdown(&ctx), async {
-                    ctx.switchboard.lock().await.close_iroh().await;
-                });
-                return Ok(());
-            }
-            result=&mut remote=>return result,
-            client=socket.accept()=>{
-                let (stream,_)=client?;
-                let ctx=ctx.clone();
-                tokio::spawn(async move {if let Err(e)=local(ctx,stream).await{eprintln!("local request: {e:#}");}});
-            }
-        }
-    }
+    let mut ctx = context(false).await?;
+    wire::attach(&mut ctx).await?;
+    handoff::serve(&ctx, socket).await
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::rpc::Request;
+    use crate::rpc::{LeaseAction, Request};
 
     // Exercise the same Unix socket framing as `docker exec ... internal-rpc`.
     async fn request(ctx: &Context, req: Request) -> Result<Vec<String>> {
@@ -392,7 +370,8 @@ mod tests {
             }
             anyhow::bail!("missing terminal response")
         };
-        let (_, output) = tokio::try_join!(local(ctx.clone(), server), exchange)?;
+        let (_, output) =
+            tokio::try_join!(local(ctx.clone(), server, mpsc::channel(1).0), exchange)?;
         Ok(output)
     }
 
@@ -421,6 +400,13 @@ mod tests {
             manifest: Arc::new(edited),
             dotenv: Default::default(),
         };
+        let acquire = Request::DeployLock {
+            action: LeaseAction::Acquire,
+            owner: [1; 16],
+            service: None,
+        };
+        let err = request(&restarted, acquire).await.unwrap_err();
+        assert!(err.to_string().contains("Deploy lock"));
         let err = request(&restarted, update.clone()).await.unwrap_err();
         assert!(err.to_string().contains("Deploy lock"));
         let status = request(&restarted, Request::Status(None)).await?;
@@ -439,6 +425,61 @@ mod tests {
                 .count(),
             2
         );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn automatic_lock_requires_its_owner_and_is_lost_on_restart() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let ctx = test_context(tmp.path())?;
+        let owner = [1; 16];
+        let lease = |action| Request::DeployLock {
+            action,
+            owner,
+            service: None,
+        };
+        let locked = |owner, request| Request::Locked {
+            owner,
+            request: Box::new(request),
+        };
+        let apply = Request::Apply {
+            manifest: Arc::new(serde_json::from_value(json!({
+                "base": ctx.base, "hosts": {"edge": {}}
+            }))?),
+            dotenv: Default::default(),
+        };
+
+        assert!(request(&ctx, lease(LeaseAction::Acquire)).await?.is_empty());
+        for req in [
+            Request::Lock(Some(true)),
+            Request::Lock(Some(false)),
+            apply.clone(),
+            locked([2; 16], apply.clone()),
+            locked(owner, Request::Lock(Some(true))),
+            locked(owner, locked(owner, apply.clone())),
+        ] {
+            assert!(request(&ctx, req).await.is_err());
+        }
+        let status = request(&ctx, Request::Lock(None)).await?;
+        assert!(status[0].starts_with("locked (automatic Deploy, expires in "));
+        request(&ctx, locked(owner, apply.clone())).await?;
+        assert_eq!(
+            request(&ctx, Request::Status(None)).await?,
+            [format!("Host edge online; Base {}", ctx.base)]
+        );
+
+        let mut restarted = test_context(tmp.path())?;
+        restarted.base = ctx.base;
+        assert_eq!(
+            request(&restarted, Request::Lock(None)).await?,
+            ["unlocked"]
+        );
+        assert!(
+            request(&restarted, lease(LeaseAction::Renew))
+                .await
+                .is_err()
+        );
+        assert!(request(&restarted, locked(owner, apply)).await.is_err());
         Ok(())
     }
 

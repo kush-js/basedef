@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# Local Linux Engine with nginx:alpine already cached. No registry or public ports.
+# Local Linux Engine with nginx:alpine and redis:7-alpine cached. No registry or public ports.
 set -euo pipefail
 bin=$(realpath "${BASEDEF_BIN:-target/debug/basedef}")
 work=$(mktemp -d)
 base=upgrade-$(< /proc/sys/kernel/random/uuid)
 prefix=bd-$base
 agent=$prefix-agent
+switchboard=$prefix-switchboard
 tag=basedef-agent:$base
 isolated=(env -i "PATH=$PATH" "HOME=$work" DOCKER_HOST=unix:///var/run/docker.sock)
 docker() { "${isolated[@]}" docker "$@"; }
@@ -52,17 +53,22 @@ reject() {
         exit 1
     fi
 }
-agent_record() { docker inspect -f '{{.Id}} {{.Image}} {{.State.StartedAt}}' "$agent"; }
+container_record() { docker inspect -f '{{.Id}} {{.Image}} {{.State.StartedAt}}' "$1"; }
 identity() { printf '"Identity"\n' | docker exec -i "$agent" /basedef internal-rpc; }
-api_record() {
+workload_record() {
     local id
-    id=$(docker ps -q --no-trunc --filter "label=basedef.base=$base" --filter label=basedef.service=api)
-    docker inspect -f '{{.Id}} {{.State.StartedAt}}' "$id"
+    id=$(docker ps -q --no-trunc --filter "label=basedef.base=$base" --filter "label=basedef.service=$1")
+    container_record "$id"
 }
 continuity() {
-    local file
+    local expected=$1 file workers
+    # Also catch stopped backups and candidates left behind after a failure.
+    workers=$(docker ps -aq --no-trunc --filter "name=^/$agent(-next|-previous)?$")
+    [[ $workers == "${expected%% *}" && $(container_record "$agent") == "$expected" ]]
+    [[ $(container_record "$switchboard") == "$board" ]]
+    [[ $(workload_record api) == "$api" && $(workload_record cache) == "$cache" ]]
     cmp enrolled.yml "$pins"
-    [[ $(identity) == "$keys" && $(api_record) == "$api" ]]
+    [[ $(identity) == "$keys" ]]
     [[ $(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/state"}}{{.Name}}{{end}}{{end}}' "$agent") == "$prefix-state" ]]
     for file in host.json manifest.json; do
         docker cp "$agent:/state/$file" current.json
@@ -73,9 +79,57 @@ continuity() {
     grep -Fq 'api healthy 1/1' output
     bd service exec api wget -T 3 -qO /dev/null http://api.wire/
     capture docker logs "$agent"
+    capture docker logs "$switchboard"
 }
 
-docker image inspect nginx:alpine >/dev/null
+# Use Docker exec, not the administrative channel that changes hands. nc has
+# one socket and no reconnect logic; Redis assigns each connection a unique ID.
+live_upgrade() {
+    local caller=${api%% *} client before after traffic deadline start finish
+    mkfifo requests replies
+    docker exec -i "$caller" nc redis.dev.wire 6379 <requests >replies &
+    client=$!
+    exec 3>requests 4<replies
+    printf 'CLIENT ID\r\n' >&3
+    IFS= read -r -t 5 before <&4
+    [[ ${before%$'\r'} =~ ^:[0-9]+$ ]]
+
+    # A fresh curl per request forces a new lookup and TCP connection. The
+    # local Engine shares the Host's monotonic uptime clock with the workload.
+    docker exec "$caller" sh -ec '
+        while [ ! -e /tmp/upgrade-finished ]; do
+            read -r start _ </proc/uptime
+            code=$(curl -fsS --max-time 3 --retry 0 -o /dev/null -w "%{http_code}" http://api.wire/)
+            [ "$code" = 200 ]
+            read -r finish _ </proc/uptime
+            echo "$start $finish"
+            sleep 0.02
+        done
+    ' >samples &
+    traffic=$!
+    deadline=$((SECONDS + 10))
+    until [[ -s samples ]]; do
+        (( SECONDS < deadline ))
+        sleep 0.05
+    done
+    read -r start _ </proc/uptime
+    upgrade
+    read -r finish _ </proc/uptime
+    docker exec "$caller" touch /tmp/upgrade-finished
+    wait "$traffic"
+    awk -v start="$start" -v finish="$finish" \
+        '$1 > start && $2 < finish { sampled=1 } END { exit !sampled }' samples
+
+    printf 'CLIENT ID\r\n' >&3
+    IFS= read -r -t 5 after <&4
+    [[ $after == "$before" ]]
+    printf 'QUIT\r\n' >&3
+    exec 3>&-
+    wait "$client"
+    exec 4<&-
+}
+
+docker image inspect nginx:alpine redis:7-alpine >/dev/null
 docker network create --internal --label "basedef.base=$base" "$prefix" >/dev/null
 mkdir basedef
 pins=basedef/$base.pins.yml
@@ -92,6 +146,12 @@ services:
     health: {path: /, timeout: 5}
     env:
       secret: {TEST_VALUE: 'env://UPGRADE_VALUE'}
+accessories:
+  cache:
+    artifact: redis:7-alpine
+    hosts: [dev]
+    callsign: redis
+    port: 6379
 EOF
 
 # Valid but unrelated public keys isolate a missing agent from missing pins.
@@ -117,19 +177,21 @@ cp "$pins" enrolled.yml
 keys=$(identity)
 read -r name endpoint wire <<<"$keys"
 [[ $name == dev && -n $endpoint && -n $wire ]]
-original=$(agent_record)
-api=$(api_record)
+original=$(container_record "$agent")
+board=$(container_record "$switchboard")
+api=$(workload_record api)
+cache=$(workload_record cache)
 docker cp "$agent:/state/host.json" host.json
 docker cp "$agent:/state/manifest.json" manifest.json
 grep -Fq "$admin" host.json
-continuity
+continuity "$original"
 
 # Each pin is syntactically valid. Neither mismatch may even restart the agent.
 for key in "$endpoint" "$wire"; do
     sed "s/$key/$other/" enrolled.yml >"$pins"
     bd manifest check
     reject upgrade
-    [[ $(agent_record) == "$original" ]]
+    [[ $(container_record "$agent") == "$original" ]]
 done
 cp enrolled.yml "$pins"
 
@@ -138,7 +200,7 @@ mkdir broken
 printf '\177ELF' >broken/basedef
 chmod +x broken/basedef
 reject upgrade "BASEDEF_AGENT_BINARY=$work/broken/basedef"
-[[ $(agent_record) == "$original" ]]
+continuity "$original"
 
 # Docker access is sufficient to upgrade, not a request to admit this new
 # operator or apply the local policy edits to the running Base.
@@ -148,27 +210,44 @@ control:
   policy:
     controllers: [{id: '$other', scopes: [read]}]
 EOF
-upgrade
+live_upgrade
 read -r old_id old_image _ <<<"$original"
-upgraded=$(agent_record)
+upgraded=$(container_record "$agent")
 read -r id image _ <<<"$upgraded"
 [[ $id != "$old_id" && $image != "$old_image" ]]
-continuity
+[[ -z $(docker ps -aq --filter "id=$old_id") ]]
+continuity "$upgraded"
 
-# Bypass only the operator's version probe. The good helper must really stop
-# the agent, fail to start this candidate, then restart the original container.
+# Bypass only the operator's version probe. Even a candidate that fails to
+# start on the Engine must leave the serving worker's StartedAt unchanged.
 bad=$(tar -C broken -cf - basedef | docker image import - "$prefix:broken")
 reject capture docker run --rm --pull=never --network none --label "basedef.base=$base" \
     -v /var/run/docker.sock:/var/run/docker.sock --entrypoint /basedef "$image" \
     internal-upgrade "$base" dev "$endpoint" "$wire" "$bad"
-restored=$(agent_record)
-[[ $restored == "$id $image "* && $restored != "$upgraded" ]]
-continuity
+continuity "$upgraded"
+
+# The real pre-deploy hook runs inside the automatic reservation. Quiescing
+# must be refused, and the same worker must still accept the pending Release.
+mkdir basedef/hooks
+cat >basedef/hooks/pre-deploy <<'EOF'
+#!/bin/sh
+set -eu
+"$TEST_BIN" lock status | grep -F 'locked (automatic Deploy'
+status=0
+"$TEST_BIN" --host dev host upgrade --offline >refused 2>&1 || status=$?
+cat refused
+test "$status" = 1
+EOF
+chmod +x basedef/hooks/pre-deploy
+importing "TEST_BIN=$bin" "$bin" redeploy api --local-image
+[[ -s refused ]]
+old_api=$api
+api=$(workload_record api)
+[[ $api != "$old_api" ]]
+continuity "$upgraded"
 
 # A fresh Release must resolve the exact multiline value from the new agent,
 # not from the pre-upgrade replica's already-populated environment.
-bd redeploy api --local-image
-[[ $(api_record) != "$api" ]]
 bd service exec api sh -ec 'printf %s "$TEST_VALUE" | sha256sum'
 grep -Fq "${digest%% *}" output
-printf 'Offline Host upgrade, pin checks, enrollment, private traffic, rollback and multiline secrets passed.\n'
+printf 'Offline Host upgrade, pin checks, enrollment, continuous Wire traffic, staging rejection, Deploy overlap and multiline secrets passed.\n'

@@ -177,6 +177,42 @@ grep -F 'switchboard.wire:53' routes
 reject 'Deploy lock is held' deploy -P api --version v1
 "$bin" lock release
 
+# Hold a release-only command between reservation and rollout. A competing
+# Apply must fail before it writes state or invokes a deployment hook.
+mkdir -p basedef/hooks
+mkfifo entered proceed
+cat >basedef/hooks/pre-deploy <<'HOOK'
+#!/bin/sh
+if [ "${HOLD:-}" != yes ]; then touch unexpected-hook; exit 20; fi
+echo ready >entered
+read -r _ <proceed
+exit 12
+HOOK
+chmod +x basedef/hooks/pre-deploy
+HOLD=yes timeout 30 "$bin" redeploy docs --local-image >held.log 2>&1 &
+held=$!
+timeout 10 cat entered | grep -Fx ready
+"$bin" lock status | grep -F 'locked (automatic Deploy'
+"$bin" status api | grep -F 'healthy 2/2'
+"$bin" audit >audit-before
+reject 'reserve all Hosts' deploy api -P --version v1
+reject 'reserve all Hosts' accessory reboot cache --local-image
+reject 'reserve all Hosts' rollback v1 --service api
+reject 'lock status' lock release
+"$bin" audit | cmp - audit-before
+test ! -e unexpected-hook
+timeout 10 sh -c 'echo release >proceed'
+if wait "$held"; then echo 'Expected hook failure' >&2; exit 1; fi
+grep -F 'hook pre-deploy' held.log
+rm basedef/hooks/pre-deploy entered proceed
+"$bin" lock status | grep -F '[dev] unlocked'
+
+# One unreachable Host must release the other reservation without applying.
+printf 'hosts: {unreachable: {}}\n' >basedef/basedef.partial.yml
+reject 'no pinned endpoint' -d partial deploy api -P --version v1
+"$bin" lock status | grep -F '[dev] unlocked'
+"$bin" audit | cmp - audit-before
+
 # Re-resolve a missing file secret only on the next Deploy. The failed
 # candidate must leave neither a writer container nor its volume behind.
 before=$(api_containers)

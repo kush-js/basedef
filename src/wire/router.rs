@@ -394,7 +394,7 @@ async fn bind(old: Option<&Arc<TcpListener>>, ip: Ipv4Addr, port: u16) -> Result
     Ok(Arc::new(TcpListener::bind((ip, port)).await?))
 }
 
-/// One instance per long-running Host agent. Reuse unchanged sockets on
+/// One instance per long-running Switchboard. Reuse unchanged sockets on
 /// updates, revoke old accept loops, and leave established TCP streams to
 /// drain independently of subsequent Deploys.
 #[derive(Default)]
@@ -894,6 +894,58 @@ mod tests {
             relay.await??;
             server.close().await;
             worker.await?;
+            Ok(())
+        })
+        .await?
+    }
+
+    #[tokio::test]
+    async fn unchanged_plan_keeps_existing_streams_and_accepts_more_on_the_same_session()
+    -> Result<()> {
+        timeout(SETUP, async {
+            let root = tempfile::tempdir()?;
+            let ctx = crate::agent::test_context(root.path())?;
+            let replica = TcpListener::bind("127.0.0.1:0").await?;
+            let addr = replica.local_addr()?;
+            ctx.live.write().await.insert("api".into(), vec![addr.to_string()]);
+            let lookup = MemoryLookup::new();
+            let client = Endpoint::builder(presets::Minimal)
+                .clear_ip_transports()
+                .bind_addr("127.0.0.1:0")?
+                .address_lookup(lookup.clone())
+                .bind()
+                .await?;
+            let key = super::super::wire_key(&ctx)?;
+            let m: Manifest = serde_json::from_value(serde_json::json!({
+                "base":ctx.base, "hosts":{"edge":{},"client":{}},
+                "wire":{"peers":{"edge":key.public().to_string(),"client":client.id().to_string()}},
+                "services":{"api":{"artifact":"api","hosts":["edge"],"callsign":"api","port":addr.port()}}
+            }))?;
+            let mut board = Switchboard::default();
+            board.apply_loopback(&ctx, &m, Ipv4Addr::LOCALHOST, &lookup).await?;
+            let alpn = format!("basedef/wire/2/{}", ctx.base);
+            let conn = client.connect(key.public(), alpn.as_bytes()).await?;
+            let route = format!("api.wire:{}", addr.port());
+            let Backend::Iroh(mut first) = iroh_stream(&conn, &route).await? else {
+                unreachable!()
+            };
+            let (mut old, _) = replica.accept().await?;
+            let topology = Topology {
+                bridge: Ipv4Addr::LOCALHOST,
+                inbound: Ipv4Addr::LOCALHOST,
+                destinations: BTreeMap::new(),
+            };
+            board.apply(&ctx, &m, topology, Some(key)).await?;
+            first.write_all(b"1").await?;
+            assert_eq!(old.read_u8().await?, b'1');
+            let Backend::Iroh(mut next) = iroh_stream(&conn, &route).await? else {
+                unreachable!()
+            };
+            let (mut new, _) = replica.accept().await?;
+            new.write_all(b"2").await?;
+            assert_eq!(next.read_u8().await?, b'2');
+            client.close().await;
+            board.close_iroh().await;
             Ok(())
         })
         .await?

@@ -19,7 +19,7 @@ services:
     health: {path: /}
 ```
 
-`basedef manifest check` is local. If a live demo is explicitly requested on a disposable target, `basedef setup web -P` pulls the tagged image and creates the private network and agent container. The agent has Docker socket access and `NET_ADMIN` in its own network namespace. Verify with `basedef status web` and `basedef service exec web wget -qO- http://web.wire:80/`. No Host port is published. The agent and volumes remain until intentionally removed.
+`basedef manifest check` is local. If a live demo is explicitly requested on a disposable target, `basedef setup web -P` pulls the tagged image and creates the agent, Switchboard and two Docker bridges. Both containers mount the Docker socket and share private state. Only Switchboard needs `NET_ADMIN` in its own network namespace. Verify with `basedef status web` and `basedef service exec web wget -qO- http://web.wire:80/`. No Host port is published. Both containers and volumes remain until intentionally removed.
 
 ## Multiple applications
 
@@ -29,7 +29,7 @@ For separate repositories, use one reviewed deployment checkout with public pins
 
 ## One Service on several Hosts
 
-Use one `services.api` with `hosts: [api-1, api-2]`. A single Deploy targets both; `replicas` is per Host. Use `boot.limit: 1` for sequential rollout. With `callsign: api`, `port: 3000` and `health.path: /health`, set `ingress.hosts: [front]`, `ingress.routes: {api.example.org: api}`, `ingress.proxy: haproxy` and `ingress.upstream_only: true` to run only the agent and HAProxy on `front`. Use an iroh Wire. Check for conflicting placements, Tunnel or local Deadbolt requirements. See [traffic](traffic.md) before publishing.
+Use one `services.api` with `hosts: [api-1, api-2]`. A single Deploy targets both; `replicas` is per Host. Use `boot.limit: 1` for sequential rollout. With `callsign: api`, `port: 3000` and `health.path: /health`, set `ingress.hosts: [front]`, `ingress.routes: {api.example.org: api}`, `ingress.proxy: haproxy` and `ingress.upstream_only: true` to run the agent, Switchboard and HAProxy without workloads on `front`. Use an iroh Wire. Check for conflicting placements, Tunnel or local Deadbolt requirements. See [traffic](traffic.md) before publishing.
 
 ## Multi-Host pattern
 

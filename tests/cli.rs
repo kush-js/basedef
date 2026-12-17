@@ -521,7 +521,7 @@ fn destination_secrets_are_isolated_and_bad_bindings_fail_before_bootstrap() {
 
 #[cfg(unix)]
 #[test]
-fn a_prebuilt_release_runs_only_the_deploy_hook_and_aborts_before_contacting_hosts() {
+fn an_unavailable_deploy_lock_prevents_hooks_even_for_prebuilt_and_aliased_releases() {
     let dir = tempdir().unwrap();
     let cli = || basedef(dir.path());
     fs::write(
@@ -557,7 +557,7 @@ aliases:
     );
     rejected(
         cli().args(["deploy", "api", "--skip-apply", "--version", "v2"]),
-        "hook pre-build",
+        "reserve all Hosts",
     );
     rejected(
         cli().args([
@@ -568,18 +568,15 @@ aliases:
             "--version",
             "v3",
         ]),
-        "hook pre-deploy",
+        "reserve all Hosts",
     );
     rejected(
         cli().args(["--site", "home", "gpu-only"]),
         "no matching Hosts",
     );
     rejected(cli().args(["gpu-only", "--host", "a"]), "no matching Hosts");
-    rejected(cli().arg("gpu-only"), "hook pre-deploy");
-    assert_eq!(
-        fs::read_to_string(dir.path().join("events")).unwrap(),
-        "pre-build:prod:api:v2\npre-deploy:prod:api:v3\npre-deploy:prod:inference:v9\n"
-    );
+    rejected(cli().arg("gpu-only"), "reserve all Hosts");
+    assert!(!dir.path().join("events").exists());
 }
 
 #[cfg(unix)]
@@ -632,22 +629,19 @@ accessories:
     for auth in ["BASEDEF_DEPLOY_TOKEN", "BASEDEF_GITHUB_AUDIENCE"] {
         rejected(
             cli().env(auth, "test-only").args(["deploy", "api", "-P"]),
-            "hook pre-deploy",
+            "no pinned endpoint",
         );
     }
     rejected(
         cli().args(["deploy", "api", "-P", "--skip-apply"]),
-        "hook pre-deploy",
+        "no pinned endpoint",
     );
-    assert_eq!(
-        fs::read_to_string(root.join("events")).unwrap(),
-        "ran\nran\nran\n"
-    );
+    assert!(!root.join("events").exists());
 }
 
 #[cfg(windows)]
 #[test]
-fn powershell_hook_stops_deploy_and_writes_a_local_log() {
+fn powershell_hook_stops_build_and_writes_a_local_log() {
     let dir = tempdir().unwrap();
     let root = dir.path().join("project with spaces");
     fs::create_dir(&root).unwrap();
@@ -658,13 +652,13 @@ fn powershell_hook_stops_deploy_and_writes_a_local_log() {
     ).unwrap();
     let hooks = root.join("basedef/hooks");
     fs::rename(
-        hooks.join("pre-deploy.ps1.sample"),
-        hooks.join("pre-deploy.ps1"),
+        hooks.join("pre-build.ps1.sample"),
+        hooks.join("pre-build.ps1"),
     )
     .unwrap();
     fs::OpenOptions::new()
         .append(true)
-        .open(hooks.join("pre-deploy.ps1"))
+        .open(hooks.join("pre-build.ps1"))
         .and_then(|mut f| {
             use std::io::Write;
             f.write_all(b"\r\nexit 17\r\n")
@@ -672,12 +666,13 @@ fn powershell_hook_stops_deploy_and_writes_a_local_log() {
         .unwrap();
     let mut cmd = basedef(&root);
     cmd.env("PATH", std::env::var_os("PATH").unwrap()).args([
-        "deploy",
+        "build",
+        "push",
         "api",
-        "-P",
-        "--skip-apply",
+        "--version",
+        "v1",
     ]);
-    rejected(&mut cmd, "hook pre-deploy");
+    rejected(&mut cmd, "hook pre-build");
     let log = root
         .join("logs")
         .read_dir()
@@ -687,7 +682,7 @@ fn powershell_hook_stops_deploy_and_writes_a_local_log() {
         .unwrap();
     let text = fs::read_to_string(log.path()).unwrap();
     assert!(
-        text.contains("pre-deploy: win api v1") && text.contains("deploy failed"),
+        text.contains("pre-build: win api v1") && text.contains("build push failed"),
         "{text}"
     );
 }

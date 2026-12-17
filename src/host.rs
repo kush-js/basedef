@@ -2,6 +2,7 @@
 
 pub(crate) mod access;
 pub(crate) mod archive;
+pub(crate) mod lease;
 mod provision;
 #[cfg(target_os = "linux")]
 pub(crate) mod upgrade;
@@ -11,7 +12,7 @@ use crate::{
     control,
     manifest::{Host, Manifest, Transport},
     output, report,
-    rpc::Request,
+    rpc::{LeaseId, Request},
     save,
     secrets::dotenv,
     terminal::{self, Activity},
@@ -328,28 +329,45 @@ fn install(
         )?
         .is_empty())
     };
-    let current = exists(&agent)?;
-    if current {
+    let switchboard = format!("{prefix}-switchboard");
+    let owned = |container: &str, kind: &str| -> Result<bool> {
+        if !exists(container)? {
+            return Ok(false);
+        }
         let owner = execute(
             host,
             &[
                 "inspect",
                 "-f",
-                r#"{{index .Config.Labels "basedef.host"}}"#,
-                &agent,
+                r#"{{index .Config.Labels "basedef.base"}} {{index .Config.Labels "basedef.host"}} {{index .Config.Labels "basedef.component"}}"#,
+                container,
             ],
             None,
         )?;
         ensure!(
-            owner == name,
-            "container {agent} is not the agent enrolled as {name}"
+            owner == format!("{} {name} {kind}", m.base),
+            "container {container} is not the {kind} enrolled as {name}"
         );
-        if !replace {
-            ensure!(env.is_empty(), "use --replace to update agent environment");
-            execute(host, &["start", &agent], None)?;
-            return Ok(());
+        Ok(true)
+    };
+    let current = owned(&agent, "agent")?;
+    let routing = owned(&switchboard, "switchboard")?;
+    ensure!(
+        !exists(&format!("{agent}-next"))? && !exists(&format!("{agent}-previous"))?,
+        "Host upgrade in progress or interrupted; resolve it before enrollment"
+    );
+    if !replace && current {
+        ensure!(env.is_empty(), "use --replace to update agent environment");
+        if routing {
+            execute(host, &["start", &switchboard], None)?;
         }
+        execute(host, &["start", &agent], None)?;
+        return Ok(());
     }
+    ensure!(
+        !routing || replace,
+        "Switchboard exists without its agent; inspect state before using --replace"
+    );
     validate_env(env)?;
     let mut policy = m.control.policy.clone();
     let admin = control::controller_id()?;
@@ -402,7 +420,11 @@ fn install(
         );
     }
     let wire_network = wire_network(host, &prefix, &m.base)?;
-    if current {
+    if current || routing {
+        if current {
+            execute(host, &["stop", "--timeout", "4", &agent], None)?;
+            execute(host, &["rm", &agent], None)?;
+        }
         let sidecar = format!("{prefix}-wire-transport");
         if exists(&sidecar)?
             && execute(
@@ -418,53 +440,63 @@ fn install(
         {
             execute(host, &["rm", "-f", &sidecar], None)?;
         }
-        // Give the agent time to notify iroh peers before removing it.
-        execute(host, &["stop", "--timeout", "4", &agent], None)?;
-        execute(host, &["rm", &agent], None)?;
+        if routing {
+            execute(host, &["stop", "--timeout", "4", &switchboard], None)?;
+            execute(host, &["rm", &switchboard], None)?;
+        }
     }
     let label = format!("basedef.host={name}");
     let base = format!("basedef.base={}", m.base);
     let volume = format!("{prefix}-state:/state");
-    let mut args = vec![
-        "create",
-        "--name",
-        &agent,
-        "--label",
-        &label,
-        "--label",
-        &base,
-        "--label",
-        "basedef.component=agent",
-        "--restart",
-        "unless-stopped",
-        "--network",
-        &prefix,
-        "--network",
-        &wire_network,
-        "--cap-add",
-        "NET_ADMIN",
-        "-v",
-        "/var/run/docker.sock:/var/run/docker.sock",
-        "-v",
-        &volume,
-    ];
-    let binding;
-    if let Some(address) = wire::tailnet_binding(m, name) {
-        binding = format!("{address}:{}", wire::PEER_PORT);
-        args.extend(["--publish", &binding]);
+    let binding =
+        wire::tailnet_binding(m, name).map(|address| format!("{address}:{}", wire::PEER_PORT));
+    for (container, component, command) in [
+        (
+            &switchboard,
+            "basedef.component=switchboard",
+            "internal-switchboard",
+        ),
+        (&agent, "basedef.component=agent", "agent"),
+    ] {
+        let mut args = vec![
+            "create",
+            "--name",
+            container,
+            "--label",
+            &label,
+            "--label",
+            &base,
+            "--label",
+            component,
+            "--restart",
+            "unless-stopped",
+            "--network",
+            &prefix,
+            "-v",
+            "/var/run/docker.sock:/var/run/docker.sock",
+            "-v",
+            &volume,
+        ];
+        if container == &switchboard {
+            args.extend(["--network", &wire_network, "--cap-add", "NET_ADMIN"]);
+            if let Some(binding) = &binding {
+                args.extend(["--publish", binding]);
+            }
+        }
+        for key in env {
+            args.extend(["--env", key.as_str()]);
+        }
+        args.extend([
+            "--pull=never",
+            "--entrypoint",
+            "/basedef",
+            image.as_str(),
+            command,
+        ]);
+        execute(host, &args, None)?;
     }
-    for key in env {
-        args.extend(["--env", key.as_str()]);
-    }
-    args.extend([
-        "--pull=never",
-        "--entrypoint",
-        "/basedef",
-        image.as_str(),
-        "agent",
-    ]);
-    execute(host, &args, None)?;
     execute(host, &["cp", "-", &format!("{agent}:/state")], Some(&tar))?;
+    execute(host, &["start", &switchboard], None)?;
     execute(host, &["start", &agent], None)?;
     Ok(())
 }
@@ -553,8 +585,9 @@ async fn local(m: &Manifest, name: &str, req: &Request, mut emit: impl FnMut(&st
 
 pub async fn call(m: &Manifest, name: &str, req: &Request) -> Result<()> {
     let host = &m.hosts[name];
-    let emit = |line: &str| output::host(name, req, line);
-    match req {
+    let operation = lease::operation(req);
+    let emit = |line: &str| output::host(name, operation, line);
+    match operation {
         Request::Apply { .. } => output::note(format_args!("[{name}] applying Manifest")),
         Request::Pull { service, .. } => output::note(format_args!("[{name}] pulling {service}")),
         Request::Deploy { service, .. } | Request::Accessory { service, .. } => {
@@ -598,6 +631,7 @@ pub(crate) async fn apply(
     m: &Manifest,
     hosts: &[String],
     mut files: BTreeMap<String, dotenv::Values>,
+    owner: Option<LeaseId>,
 ) -> Result<()> {
     output::protect(files.values().flat_map(|values| values.values()));
     let manifest = std::sync::Arc::new(m.clone());
@@ -605,6 +639,10 @@ pub(crate) async fn apply(
         let req = Request::Apply {
             manifest: manifest.clone(),
             dotenv: files.remove(name).expect("preflighted every selected Host"),
+        };
+        let req = match owner {
+            Some(id) => lease::locked(id, req),
+            None => req,
         };
         async move { call(m, name, &req).await }
     })
@@ -625,7 +663,8 @@ pub async fn batch(m: &Manifest, hosts: &[String], req: Request) -> Result<()> {
             "use --jsonl instead of --json to follow logs"
         );
     }
-    let phase = match &req {
+    let operation = lease::operation(&req);
+    let phase = match operation {
         Request::Deploy { service, .. } | Request::Accessory { service, .. } => {
             Phase::Change("Deploy", Some(service))
         }
@@ -646,7 +685,7 @@ pub async fn batch(m: &Manifest, hosts: &[String], req: Request) -> Result<()> {
         _ => Phase::Stream,
     };
     let rolling = matches!(
-        req,
+        operation,
         Request::Deploy { .. }
             | Request::Accessory { .. }
             | Request::Rollback { .. }

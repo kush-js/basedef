@@ -457,7 +457,7 @@ mod tests {
         })
         .await?;
         assert_denied(read(lock(false)).await);
-        assert_eq!(read(Request::Lock(None)).await?, ["locked"]);
+        assert_eq!(read(Request::Lock(None)).await?, ["locked (manual)"]);
         let error = net.request(&ctx, lock(true), &sign).await.unwrap_err();
         assert_eq!(error.to_string(), "already locked");
 

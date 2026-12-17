@@ -18,6 +18,32 @@ Running more than one application? [Use a shared Manifest and deploy one Service
 | Restart the exact same containers | `basedef service restart api` — no fresh environment, no new Release |
 | Revert an image | `basedef rollback v41 --service api` — uses the retained local image ID, not a registry tag lookup |
 
+## Automatic Deploy locks
+
+**Upgrade existing agents first.** For v0.12.0, pause pipelines and let active changes finish. With the new operator CLI and Docker admin access, [upgrade one Host at a time](upgrading.md#upgrade-an-enrolled-host), for example `basedef --host edge host upgrade`. Verify the agent version and real traffic on each Host, then update the other operator CLIs and CI pins before resuming.
+
+`deploy` (including `-P` and `--skip-apply`), `redeploy`, Service and accessory `boot` and `reboot`, `rollback` and the rollout portion of `setup` take locks automatically. After any `setup` enrollment, the CLI must reserve **all affected Hosts** before Apply, build, hooks or rollout, including Hosts in later batches:
+
+- **With Apply:** every selected Host, even a database Host that doesn't run the named Service.
+- **Without Apply:** only the selected workloads' target Hosts.
+
+Each Host agent admits one Deploy at a time for its Base, across all [control paths](control-and-ci.md#control-paths). The lock belongs to the command, not the login. While a laptop is deploying to `edge`, a CI job can't deploy there even with the same credentials or for a different Service. Deploys on disjoint Hosts or in different Bases can proceed. Read-only commands, `deploy --dry-run` and standalone builds don't take Deploy locks.
+
+If any Host is busy, unreachable or too old to accept the reservation, the command stops before changing traffic. It never falls back to an unlocked rollout. On success or error, including a partial reservation, the CLI tries to release **only its own** locks.
+
+### If a Deploy is blocked or interrupted
+
+With Host-wide read access, run `basedef --host edge lock status` for each affected Host. **Don't run `lock release` for a Deploy.**
+
+| Status | What to do |
+| --- | --- |
+| `locked (automatic Deploy, expires in Ns)` | Wait. The CLI renews every 30 seconds, so the countdown isn't a rollout estimate. If the CLI dies, the lock expires 120 seconds after the last renewal or initial acquisition. |
+| `locked (operation in progress)` | A change the Host already accepted is still running after expiry. Wait for it to finish, even if that takes longer than 120 seconds. |
+| `locked (manual)` | Contact the [maintenance owner](operations.md#pause-changes). This lock doesn't expire. |
+| `unlocked` | After an interruption, [check each Host](recovery.md#establish-what-is-serving) before starting a fresh Deploy or rollback. |
+
+After expiry or an agent restart, that Host rejects further changes from the interrupted run. An unlocked Host doesn't mean the Deploy succeeded or was undone. Locks don't undo Apply, hook side effects or Releases already serving on other Hosts.
+
 ## Automatic Manifest Apply
 
 By default, `basedef deploy` runs the equivalent of `basedef manifest apply` **once**, before the first build, hook or Service rollout. It uses the same `--manifest`, `-d` destination, public pins and Host filters. No separate Apply is necessary for an ordinary operator Deploy.
@@ -35,7 +61,7 @@ basedef -d prod deploy api -P --version v43 --skip-apply
 
 **Review the full Base.** A Service name limits which application is released. Unless you filter Hosts, Apply reaches every Host in the Base, including a dedicated proxy or database Host. Each receives the complete runtime Manifest and only its required dotenv values. Routes, DNS, probes and log forwarding can change immediately. Apply doesn't re-enroll controllers or recreate unrelated workload containers.
 
-`--skip-apply` skips that administrative step, not local validation, image selection, builds or hooks. The agent uses its installed repository, mounts, environment and secret snapshot. `-P` and `--local-image` control image handling independently. `redeploy`, `service boot` and `service reboot` continue using installed settings. `setup` still applies once during enrollment.
+`--skip-apply` skips that administrative step, not local validation, image selection, builds or hooks. The agent uses its installed repository, mounts, environment and secret snapshot. `-P` and `--local-image` control image handling independently. `redeploy`, `service boot` and `service reboot` continue using installed settings. `setup` applies once after enrollment and reservation.
 
 With `BASEDEF_DEPLOY_TOKEN` or `BASEDEF_GITHUB_AUDIENCE`, `deploy` automatically skips Apply. An iroh controller key with only a Service grant needs `--skip-apply` explicitly. Don't grant CI admin access. An Apply error stops the command before it builds, pushes or rolls out. Hosts that already applied may have changed, and later build, hook or rollout failures don't undo configuration. Check `basedef audit` before retrying.
 

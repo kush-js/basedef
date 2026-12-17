@@ -74,9 +74,9 @@ Now run `basedef --host edge status`. Expect **denial**, not a filtered list. Ev
 Each request must match one live grant for that ID, action and workload. Grants are additive, not exclusions. A narrower or shorter grant doesn't cancel a broader one. Use Manifest keys: `redis` is the accessory; `cache` is its Callsign.
 
 - `read` on `api` includes logs and Release history, not just readiness. Logs may contain sensitive application output. Host-wide Status, audit, lock status, routes and secret status need an unscoped reader.
-- `deploy` on `api` allows registry pull and new Releases from the installed repository, including prebuilt `service boot` and `reboot`. It does **not** include read or Apply. A scoped controller uses `deploy api --skip-apply` to avoid the default admin step. An ordinary tag in `artifact` can be overridden; a digest pin cannot. Treat choosing code as access to the Service's runtime credentials.
-- `exec` allows commands inside the workload, independently of `read` and `deploy`. It isn't made safe by a Deploy lock.
-- `admin` restricted to `api` covers all three actions there and can authorize Deploy tokens for `api`. It **cannot** satisfy an unscoped admin request, even `rollback --service api`. Apply, lock changes, start/stop/restart/remove, rollback, pruning, pairing, secret checks, ingress sync and `--local-image` require unscoped admin. Never grant admin to solve a Deploy job failure.
+- `deploy` on `api` allows registry pull and new Releases from the installed repository, including prebuilt `service boot` and `reboot`. It covers the [automatic Deploy lock](deployments.md#automatic-deploy-locks) for that rollout, **not** read, Apply or permission to deploy other workloads. A scoped controller uses `deploy api --skip-apply` to avoid the default admin step. An ordinary tag in `artifact` can be overridden; a digest pin cannot. Treat choosing code as access to the Service's runtime credentials.
+- `exec` allows commands inside the workload, independently of `read` and `deploy`. Neither type of lock prevents an authorized `exec`.
+- `admin` restricted to `api` covers all three actions there and can authorize Deploy tokens for `api`. It **cannot** satisfy an unscoped admin request, even `rollback --service api`. Apply, manual `lock acquire` and `lock release`, start/stop/restart/remove, rollback, pruning, pairing, secret checks, ingress sync and `--local-image` require unscoped admin. Never grant admin to solve a Deploy job failure.
 
 ## Revoke access or recover a lost key
 
@@ -88,4 +88,4 @@ If a key is missing, recover the original from protected backup or enroll a new 
 
 - **No pinned endpoint or timeout:** check the working directory, Base, destination, agent availability and outbound relay connectivity. On a changed pin, stop and verify the Engine and original state volume; don't delete pins to get past the error.
 - **`control request denied`:** the agent deliberately hides the specific authorization failure. Compare the caller's public ID, exact request, Host clock and last successful enrollment. A rejected connection's transport ID isn't the persistent controller ID. Use the [CI checks](ci-recipes.md) for tokens or OIDC.
-- **`Deploy lock is held`:** authorization succeeded. An administrator should investigate the lock, not expand the grant. After a disconnect, check each Host's [Release history](operations.md) before retrying.
+- **Lock already held:** have a Host-wide reader check `basedef --host edge lock status`. Wait for a Deploy to finish or contact the maintenance owner; don't expand the grant. After a disconnect, check each Host's [Release history](operations.md) before retrying.

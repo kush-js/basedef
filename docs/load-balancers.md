@@ -6,7 +6,7 @@ How do you keep the public listener off your application Hosts? Place the proxy 
 
 ## HAProxy in upstream-only mode
 
-Use **three Hosts and one Service**. The `front` Host runs only the basedef agent and HAProxy for this Base. HAProxy terminates public TLS, checks the two independent HTTP paths and sends traffic through the local agent. The agent connects to the selected backend over the encrypted iroh Wire. Neither API Host publishes its application port.
+Use **three Hosts and one Service**. The `front` Host runs the basedef agent, Switchboard and HAProxy for this Base. HAProxy terminates public TLS, checks the two independent HTTP paths and sends traffic through local Switchboard listeners. Switchboard connects to the selected backend over the encrypted iroh Wire. Neither API Host publishes its application port.
 
 ```mermaid
 flowchart TD
@@ -104,7 +104,7 @@ Expect two ready replicas **per API Host**, four total. `status api` selects the
 
 ## Understand which backend receives a request
 
-Each proxy builds a round-robin pool per public hostname. On `front-a` the pool has **two entries, not four**: one private TCP listener on the local agent for each remote API Host. Each listener opens a Wire stream to that specific peer. The receiving agent selects a ready local replica for each new connection. It won't forward the request on to another Host.
+Each proxy builds a round-robin pool per public hostname. On `front-a` the pool has **two entries, not four**: one private TCP listener on the local Switchboard for each remote API Host. Each listener opens a Wire stream to that specific peer. The receiving agent selects a ready local replica for each new connection. It won't forward the request on to another Host.
 
 If you instead colocate the proxy on `edge` with the same API placements, it sees **three** entries: two local replica addresses and one listener for `api-2`. That isn't equal weighting per replica. Connection reuse, failures and in-flight requests also affect distribution. The nearest-Callsign preference for local and same-Site targets doesn't govern this pool. Neither engine offers Manifest settings for sticky sessions, custom weights or path-based traffic splits.
 

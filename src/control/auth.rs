@@ -398,7 +398,7 @@ mod tests {
     async fn deploy_token_only_reaches_remote_releases_for_its_service() -> Result<()> {
         use crate::{
             control::tests::{Loopback, assert_denied},
-            rpc::Request,
+            rpc::{LeaseAction, Request},
         };
 
         let tmp = tempfile::tempdir()?;
@@ -431,17 +431,73 @@ mod tests {
             "base":ctx.base, "hosts":{"edge":{}},
             "services":{"api":{"hosts":["edge"],"artifact":"api","env":{"secret":["TOKEN"]}}}
         }))?;
+        std::fs::write(
+            ctx.root.join("manifest.json"),
+            serde_json::to_vec(&manifest)?,
+        )?;
         let apply = Request::Apply {
             manifest: std::sync::Arc::new(manifest),
             dotenv: std::collections::BTreeMap::from([("TOKEN".into(), "unauthorized".into())]),
         };
-        assert_denied(net.request(&ctx, apply, sign).await);
+        assert_denied(net.request(&ctx, apply.clone(), sign).await);
         let pull = Request::Pull {
             service: "api".into(),
             version: "v1".into(),
         };
         let error = net.request(&ctx, pull, sign).await.unwrap_err();
         assert_eq!(error.to_string(), "Deploy lock is held");
+
+        std::fs::remove_file(ctx.root.join("deploy.lock"))?;
+        let owner = [1; 16];
+        let lease = |action, service: Option<&str>| Request::DeployLock {
+            action,
+            owner,
+            service: service.map(str::to_owned),
+        };
+        let locked = |request| Request::Locked {
+            owner,
+            request: Box::new(request),
+        };
+        let api = Some("api");
+        for service in [None, Some("db")] {
+            let acquire = lease(LeaseAction::Acquire, service);
+            assert_denied(net.request(&ctx, acquire, sign).await);
+        }
+        for action in [LeaseAction::Acquire, LeaseAction::Renew] {
+            assert!(
+                net.request(&ctx, lease(action, api), sign)
+                    .await?
+                    .is_empty()
+            );
+        }
+        // Knowing the owner does not confer authority for another operation.
+        for req in [
+            apply,
+            deploy("db", false),
+            deploy("api", true),
+            Request::Rollback {
+                service: "api".into(),
+                version: None,
+            },
+            Request::Accessory {
+                service: "api".into(),
+                version: "v1".into(),
+                local: true,
+                replace: true,
+            },
+        ] {
+            assert_denied(net.request(&ctx, locked(req), sign).await);
+        }
+        // A bad tag reaches the real rollout validation, without pulling an image.
+        let invalid = Request::Deploy {
+            service: "api".into(),
+            version: "invalid tag".into(),
+            local: false,
+        };
+        let error = net.request(&ctx, locked(invalid), sign).await.unwrap_err();
+        assert!(error.to_string().contains("valid Release tag"));
+        net.request(&ctx, lease(LeaseAction::Release, api), sign)
+            .await?;
         Ok(())
     }
 

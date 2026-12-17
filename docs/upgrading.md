@@ -15,28 +15,41 @@ basedef -d prod status
 basedef -d prod lock status
 ```
 
-On each actual Docker Engine, using its approved management path, check the agent separately. This example uses the `inference-prod` Base from the [production overlay](examples.md#add-a-production-destination):
+On each Docker Engine, use its approved management path to check the running containers. This example uses the `inference-prod` Base from the [production overlay](examples.md#add-a-production-destination):
 
 ```sh
+docker ps -a --filter label=basedef.base=inference-prod
 docker exec bd-inference-prod-agent /basedef --version
-docker ps --filter label=basedef.base=inference-prod
+# On Hosts with a separate Switchboard:
+docker exec bd-inference-prod-switchboard /basedef --version
 ```
 
-`basedef host status` reports reachability and workload health, not the agent build. Record the operator and agent versions, public pins, active Releases, workloads with persistent data, ingress placement, current Docker bindings and all required **names** passed via `--env`. Keep actual credential values in their approved secret store.
+`basedef host status` reports reachability and workload health, not build versions. Record the CLI and container versions and IDs, public pins, active Releases, persistent data, ingress placement, Docker bindings and all required **names** passed via `--env`. Keep credential values in their approved secret store.
 
-Check for a safe maintenance window. Replacing an agent interrupts that Host's DNS, control and private forwarding. Existing application connections can break. A second web replica on the same Host doesn't provide a second agent. Move traffic to independent healthy placements where possible and plan for a single database Host to be temporarily unavailable.
+A separate Switchboard can legitimately run an older version than the agent. [Routine agent upgrades](#upgrade-an-enrolled-host) leave it running. Schedule maintenance for a legacy combined agent or an intentional Switchboard replacement. Move traffic to independent placements where possible; another replica on the same Host uses the same Switchboard.
 
 ## Install a specific CLI release
 
 To reproduce the current guide's Linux or macOS CLI version:
 
 ```sh
-curl -fsSL https://basedef.sh/install.sh | BASEDEF_VERSION=v0.11.0 sh
+curl -fsSL https://basedef.sh/install.sh | BASEDEF_VERSION=v0.12.0 sh
 export PATH="$HOME/.local/bin:$PATH"
 basedef --version
 ```
 
-The installer selects the operator's architecture. **Installing the CLI never upgrades a Host.** New enrollments and upgrades ask each target Engine to pull the corresponding Linux AMD64 or ARM64 image, for example `ghcr.io/kush-js/basedef:v0.11.0`. The tag is the CLI version, not your application's version or `latest`. The CLI checks the executable's reported version before granting it access to the Docker socket. Use only trusted releases.
+The installer selects the operator's architecture. **Installing the CLI never upgrades a Host.** New enrollments and upgrades ask each target Engine to pull the corresponding Linux AMD64 or ARM64 image, for example `ghcr.io/kush-js/basedef:v0.12.0`. The tag is the CLI version, not your application's version or `latest`. The CLI checks the executable's reported version before granting it access to the Docker socket. Use only trusted releases.
+
+## From v0.11.x to v0.12.0
+
+**Pause all Deploys before upgrading.** The new CLI requires [automatic locks](deployments.md#automatic-deploy-locks) on every rollout target. It will not deploy through an older agent. Read-only commands such as `basedef logs api` can use the new terminal colors before upgrading Hosts.
+
+1. Back up each Host's state volume and verify both public pins. Use the v0.12.0 CLI with Docker administrator access. Keep all runners paused until every Host and Deploy client is current.
+2. [Upgrade one Host at a time](#upgrade-an-enrolled-host). **The first upgrade from a combined agent needs a maintenance window**: existing Wire sessions must reconnect as the fixed DNS address and peer endpoints move to Switchboard. Allow for upstream proxies losing backend paths during that migration.
+3. Check `basedef --host edge host status`, `basedef --host edge switchboard routes` and an actual database or HTTP request over the Wire before moving on. Check the public application path too. Use the real Host name in place of `edge`.
+4. Update CI versions and checksums, then resume Deploys. No Manifest migration, key rotation or workload recreation is required just for this update.
+
+On the new layout, ordinary `host upgrade` replaces only the control agent. It keeps the stable networking process, existing TCP sessions and private DNS running. This is different from intentional re-enrollment with `--replace`.
 
 ## From v0.10.x to v0.11.0
 
@@ -87,7 +100,12 @@ A new workstation is a new operator unless it has the existing private controlle
 
 ## Upgrade an enrolled Host
 
-From v0.5.x to v0.6.0, install the CLI first. No Manifest migration, vault setup or application Deploy is required. For a code-only update, use `host upgrade` rather than `host bootstrap --replace`. Keep the current Manifest and public pins, pause concurrent Deploys and verify a backup of the agent state volume. Use the same Docker or SSH admin path as bootstrap. A Deploy-only CI credential cannot upgrade Hosts.
+Install the target CLI first. For agent code alone use **`host upgrade`**, not `host bootstrap --replace`. Use an existing Docker administrator with the trusted local or SSH path, the current Manifest and both verified Host pins. A Deploy-only credential cannot upgrade Hosts. Back up `bd-<base>-state`, pause Deploys and wait for accepted work to finish.
+
+- **Legacy combined agent (including v0.11.x):** the first `host upgrade` moves Wire into a separate `bd-<base>-switchboard`. Schedule a one-time maintenance window on each Host. DNS and forwarding pause, existing private connections break and clients must reconnect. Check that the old agent is idle; don't rely on it to reject a concurrent upgrade.
+- **Separate Switchboard:** `host upgrade` swaps only `bd-<base>-agent`. Existing Wire TCP sessions, DNS lookups, new calls, workloads and public proxies stay live. Administrative clients may need to reconnect briefly. Keep a client connection open across the swap and probe fresh connections from a managed caller.
+
+Start with one Host. Use the same destination and filters throughout:
 
 ```sh
 basedef manifest check
@@ -95,16 +113,23 @@ basedef --host edge host status
 basedef --host edge host upgrade
 basedef --host edge host status
 basedef --host edge switchboard routes
+# Only with existing admin authorization:
 basedef --host edge secrets check
 ```
 
-Verify the actual agent version on that Engine with the `docker exec` command above. Check an application request and a private connection before advancing to the next Host. The CLI processes selected Hosts one at a time and stops on error; previous successes stay upgraded. Use `--host` to pause between machines. Expect a brief interruption to control and private traffic on each changed Host.
+For a routine blue-green swap, a temporary helper on the Engine starts `bd-<base>-agent-next` in standby. It checks enrollment, both pinned identities and readiness **before** asking the active agent to stop accepting work. The agent refuses this handoff during a Deploy. The helper keeps the original as `bd-<base>-agent-previous` until it has promoted and verified the new agent. A matching agent image ID skips the swap; offline imports can have a new ID for the same version.
 
-A temporary container on the target Engine handles the swap through the Docker socket. It verifies the existing agent's identity and checks the replacement against the same control and Wire pins. An identical image ID skips the restart. Offline imports can produce a new ID even for the same version. The enrolled policy, environment, state volume, Docker bindings and installed Manifest stay on the Host. This doesn't enroll the operator, apply local changes or redeploy applications. The new agent runs normal startup reconciliation.
+The upgrade preserves policy, environment, state, bindings and the installed Manifest. It doesn't enroll the operator, apply local edits or deploy applications. Verify the agent version and, for a routine swap, the unchanged Switchboard container ID. Test the open session, a fresh Callsign lookup and request, and any public HTTPS route. A route listing alone doesn't prove traffic works. Selected Hosts upgrade sequentially; a failure stops the batch without undoing earlier successes.
 
-A failed startup or identity check triggers an attempt to restore the original container. Check Status and logs before continuing; this isn't a rollback of data or external services. After an interrupted command, inspect `bd-<base>-agent`, `bd-<base>-agent-next` and `bd-<base>-agent-previous` on the selected Engine. Never run two agents against one state volume. A leftover staging or backup name blocks another upgrade until you've verified which container to keep.
+**If the upgrade fails**, distinguish the last completed step:
 
-To **change** the enrolled policy, agent environment or Host Tailscale binding, intentionally use `host bootstrap --replace` and pass all required `--env NAME` flags again. That's re-enrollment, not a code-only upgrade.
+- A rejected standby leaves the original active. If promotion fails, the helper isolates and removes the candidate, restores the original name and reactivates the original. For a failed legacy migration it removes the new Switchboard and its namespace helper before restarting the combined agent.
+- If cleanup fails **after verification**, the new agent stays active and the previous one remains inactive. Don't assume an error means the old version is serving.
+- If the helper dies, a leftover `-next` or `-previous` container or an inactive `bd-<base>-agent` blocks another upgrade. [Inspect the Host](recovery.md#when-the-agent-itself-is-offline) before proceeding. Don't delete containers by name, start a second active agent or use `--replace` to force a retry.
+
+**To update Switchboard itself**, change control policy, replace enrolled environment values or change a Host Tailscale binding, schedule `basedef --host edge host bootstrap --replace`. This re-enrolls the Host and recreates both containers, interrupting private connections. Review the policy and use the approved enrollment identity: the current controller becomes an administrator. Repeat **every required `--env NAME`** with its value exported, even if unchanged. Verify both pins, versions and traffic. Apply reviewed Manifest changes separately.
+
+For the historical v0.5.x to v0.6.0 upgrade, install the CLI first. No Manifest migration, vault setup or application Deploy is required.
 
 ### Without a registry pull
 

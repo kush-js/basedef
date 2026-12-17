@@ -16,7 +16,7 @@ docker buildx version
 docker ps -a --filter label=basedef.base=fieldbook
 ```
 
-`address: local` means the Engine selected by your Docker CLI. `DOCKER_HOST` or a remote context can put this exercise on another machine. Use an Engine where you can grant Docker socket access to the agent and where `fieldbook` is unused. Stop if that name, the networks or the image tags below belong to another project.
+`address: local` means the Engine selected by your Docker CLI. `DOCKER_HOST` or a remote context can put this exercise on another machine. Use an Engine where Docker socket access for both the agent and Switchboard is approved and `fieldbook` is unused. Stop if that name, the networks or the image tags below belong to another project.
 
 ## Create the project
 
@@ -70,7 +70,7 @@ basedef setup web --local-image --version one
 2. `build dev` uses Buildx `--load` to put `fieldbook/web:one` in your Docker client's image store. Confirm the selected Engine is also `dev`.
 3. `setup` enrolls `dev`, saves public pins, applies the Manifest and deploys the first Release. `--local-image` tells the agent to use the image already there. `-P` would still pull from a registry.
 
-A successful run creates the `bd-fieldbook-agent` container, private state, Docker networks and two web containers. There are no accessories in this example. If the agent says the image is unavailable, check `docker image inspect fieldbook/web:one` on the **target Engine** before changing anything else.
+A successful run creates `bd-fieldbook-agent` for control, `bd-fieldbook-switchboard` for private networking, their private state volume, two Docker networks and two web containers. There are no accessories in this example. If the agent says the image is unavailable, check `docker image inspect fieldbook/web:one` on the **target Engine** before changing anything else.
 
 ## Prove the route
 
@@ -138,13 +138,13 @@ Only run these commands on the disposable Engine after checking ownership. They 
 docker context show
 docker ps -a --filter label=basedef.base=fieldbook
 basedef --host dev service remove web --yes
-docker stop bd-fieldbook-agent
-docker rm bd-fieldbook-agent
+docker stop bd-fieldbook-agent bd-fieldbook-switchboard
+docker rm bd-fieldbook-agent bd-fieldbook-switchboard
 docker network rm bd-fieldbook-wire bd-fieldbook
 docker volume rm bd-fieldbook-state
-docker image rm basedef-agent:fieldbook fieldbook/web:one fieldbook/web:two fieldbook/web:broken
+docker image rm fieldbook/web:one fieldbook/web:two fieldbook/web:broken
 ```
 
-Remove only tags you actually created. Retire the lab's `basedef/fieldbook.pins.yml` with its project directory; keep your operator's private controller key. Never use a global prune for this.
+Remove only tags you actually created. If enrollment imported a local image, also remove `basedef-agent:fieldbook`. Retire the lab's `basedef/fieldbook.pins.yml` with its project directory; keep your operator's private controller key. Never use a global prune for this.
 
 Next: [connect three machines](multi-host.md) or [build once and deploy through a registry](builders.md).

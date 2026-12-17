@@ -2,12 +2,12 @@
 
 [Docs](README.md) · [Wire and Callsigns](networking.md) · [Control access](control-and-ci.md) · [Recovery](recovery.md)
 
-How can an API on `edge` reach a database on `data` when neither Host can accept a published port? Use the default iroh Wire. The two agents can use a direct QUIC path or communicate through a relay. The API still opens an ordinary TCP connection to a Callsign. It gets no route to the other Host's network.
+How can an API on `edge` reach a database on `data` when neither Host can accept a published port? Use the default iroh Wire. The two Switchboards can use a direct QUIC path or communicate through a relay. The API still opens an ordinary TCP connection to a Callsign. It gets no route to the other Host's network.
 
 ## Decide what needs connectivity
 
-- **Enrollment:** prepare a separate [Linux Docker Engine](getting-started.md#prepare-a-remote-host) on each Host. Verify SSH host keys and Docker access from a trusted operator machine. Docker access is root-equivalent. Bootstrap creates the agent, its state volume and both Docker bridges.
-- **Application traffic:** allow the agents outbound DNS, discovery and relay connectivity, and outbound UDP with return traffic for direct paths. Restrictive NAT can leave traffic on a relay. There is no fixed iroh listener to publish in Docker, no transport sidecar and no need to open the application ports or Wire DNS on the Host.
+- **Enrollment:** prepare a separate [Linux Docker Engine](getting-started.md#prepare-a-remote-host) on each Host. Verify SSH host keys and Docker access from a trusted operator machine. Docker access is root-equivalent. Bootstrap creates the agent, Switchboard, their private state volume and both Docker bridges.
+- **Application traffic:** allow Switchboards outbound DNS, discovery and relay connectivity, and outbound UDP with return traffic for direct paths. Restrictive NAT can leave traffic on a relay. There is no fixed iroh listener to publish in Docker, no transport sidecar and no need to open the application ports or Wire DNS on the Host.
 - **Commands:** `control.transport: iroh` uses a separate, relay-only connection from the CLI to the agent. It authenticates the control `endpoint`, not the Wire key. Both ends need discovery and relay access. Working Status doesn't prove the application path works, and a direct Wire doesn't remove the control channel's relay dependency.
 
 A same-Host route needs neither a relay nor another peer. Test across **different** Hosts to exercise iroh.
@@ -23,7 +23,7 @@ control: {transport: iroh}
 wire: {transport: iroh}
 ```
 
-Review `basedef/wirelab.pins.yml` after enrolling all three Hosts. Each Host has a control `endpoint` and a different `wire` key for agent traffic. The CLI fills missing `hosts.<host>.endpoint` and `wire.peers.<host>` from this file. Explicit Manifest values win. Check `basedef manifest` locally if a new pin seems ignored. Never distribute private agent state.
+Review `basedef/wirelab.pins.yml` after enrolling all three Hosts. Each Host has a control `endpoint` and a different `wire` key for traffic between Switchboards. The CLI fills missing `hosts.<host>.endpoint` and `wire.peers.<host>` from this file. Explicit Manifest values win. Check `basedef manifest` locally if a new pin seems ignored. Never distribute private Host state.
 
 A local check can pass before enrollment. Activating routes requires every same-Base Wire pin, including the applying Host's own matching key. Apply to all affected agents so each side knows the other.
 
@@ -51,7 +51,7 @@ Now check a boundary. The following lookup **should fail** because `inference` i
 basedef --host gpu service exec inference nslookup cache.data.state.wire switchboard.wire
 ```
 
-The caller's agent checks membership for both DNS and new TCP connections. Membership doesn't firewall direct Docker addresses. Keep application authentication and avoid sharing an Engine with untrusted workloads. `exec` grants access inside a container; give routine observers [read access](access-policy.md) instead.
+The caller's Switchboard checks membership for both DNS and new TCP connections. Membership doesn't firewall direct Docker addresses. Keep application authentication and avoid sharing an Engine with untrusted workloads. `exec` grants access inside a container; give routine observers [read access](access-policy.md) instead.
 
 ## Grant one direction across Bases
 
@@ -67,8 +67,8 @@ The export authorizes **that calling Host**, so moving the caller needs a new gr
 
 ## Recover after a disconnect or a transport change
 
-A normal agent stop notifies its peers. A crash can leave a cached connection looking open. For a **new** route, Switchboard gives a cached stream up to four seconds, reserving time for a fresh authenticated connection within the eight-second **per-peer** setup deadline. An explicit rejection on a live connection isn't a stall. Check the final Host's readiness, membership, port and any foreign grant before blaming the relay.
+A routine [agent upgrade](upgrading.md#upgrade-an-enrolled-host) leaves a separate Switchboard and its iroh streams running. When Switchboard itself stops normally, it notifies its peers. A crash can leave a cached connection looking open. For a **new** route, Switchboard gives a cached stream up to four seconds, reserving time for a fresh authenticated connection within the eight-second **per-peer** setup deadline. An explicit rejection on a live connection isn't a stall. Check the final Host's readiness, membership, port and any foreign grant before blaming the relay.
 
 Keepalives after three idle seconds and a requested ten-second QUIC idle timeout help detect lost peers. They aren't request deadlines. Discard broken application sessions, reconnect and check the outcome of interrupted writes before retrying. Switchboard never replays application bytes.
 
-If an agent is stopped, verify the Engine and state volume before using `basedef --host data host bootstrap` to start it again. Stop on a changed pin. To switch back to iroh, set `wire.transport: iroh`, remove obsolete transport settings and preserve verified pins. Leaving Host Tailscale requires [replacing the agent binding](tailscale.md#reuse-host-nodes). Apply on every Host during a maintenance window and repeat the probes. An application rollback doesn't restore Wire configuration.
+If control or Wire is offline, [inspect both containers and their state](recovery.md#when-the-agent-itself-is-offline). Stop on a changed pin. To switch back to iroh, set `wire.transport: iroh`, remove obsolete transport settings and preserve verified pins. Leaving Host Tailscale requires [removing Switchboard's binding](tailscale.md#reuse-host-nodes). Apply on every Host during a maintenance window and repeat the probes. An application rollback doesn't restore Wire configuration.

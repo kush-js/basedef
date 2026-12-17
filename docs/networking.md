@@ -79,7 +79,7 @@ For each new connection to a **nearest** address, Switchboard prefers:
 
 Two Hosts with no `site` don't form a Site. Matching provider, region or tags doesn't make two distinct Sites equivalent. This is a placement preference, not a latency measurement. A failed connection attempt can try another eligible target. An **exact** address can select a ready replica on that Host only; if none can serve, the connection fails rather than falling back to another Host.
 
-Once data is flowing, the agent doesn't move the connection or replay bytes after a failure. `boot.drain` can expire before long sessions finish. A DNS answer or an open local listener doesn't prove a remote application is ready. Check the application protocol end to end.
+Once data is flowing, Switchboard doesn't move the connection or replay bytes after a failure. `boot.drain` can expire before long sessions finish. A DNS answer or an open local listener doesn't prove a remote application is ready. Check the application protocol end to end.
 
 ### PostgreSQL over TCP
 
@@ -89,16 +89,18 @@ For a primary on `db1` with `callsign: orders`, `port: 5432` and `wires: [asia]`
 psql "host=orders.db1.asia.wire port=5432 dbname=shop user=app sslmode=verify-full"
 ```
 
-Configure PostgreSQL authentication and TLS; the server certificate must cover the **name the client uses**. Peer authentication between agents doesn't replace database security. Switchboard doesn't inspect SQL, distinguish a writer from a read replica, replicate data, elect a primary or provide live session failover. Use a nearest name only for interchangeable targets. On disconnect, discard the broken connection and reconnect. If the response to `COMMIT` was lost, the transaction might have committed. Check the outcome before retrying; never blindly replay writes.
+Configure PostgreSQL authentication and TLS; the server certificate must cover the **name the client uses**. Peer authentication between Switchboards doesn't replace database security. Switchboard doesn't inspect SQL, distinguish a writer from a read replica, replicate data, elect a primary or provide live session failover. Use a nearest name only for interchangeable targets. On disconnect, discard the broken connection and reconnect. If the response to `COMMIT` was lost, the transaction might have committed. Check the outcome before retrying; never blindly replay writes.
 
 ### What runs on each Host
 
-One `bd-<base>-agent` container per Base per Host serves DNS and forwards TCP. There is no container per Callsign. The agent and managed Service and accessory containers join two Docker bridges:
+One `bd-<base>-switchboard` per Host owns Wire DNS, TCP listeners, peer connections and any transport helpers for that Base. There is no container per Callsign. Switchboard, Services and accessories join two Docker bridges:
 
-- `bd-<base>` is the ordinary Base network, including outbound access.
-- `bd-<base>-wire` is an `--internal` bridge. Docker allocates workload addresses from the upper half of the subnet. The lower half is reserved for the agent and virtual route addresses. `NET_ADMIN` lets the agent assign these addresses **in its own network namespace**, not on the Host. Distinct virtual addresses let different workloads use the same TCP port.
+- `bd-<base>` is the ordinary Base network, including outbound access. This is the **only** network the control agent (`bd-<base>-agent`) joins.
+- `bd-<base>-wire` is an `--internal` bridge. Docker allocates workload addresses from the upper half of the subnet. The lower half is reserved for Switchboard's fixed `.2` address and virtual route addresses. Switchboard has a stable MAC and uses `NET_ADMIN` **in its own network namespace** to assign distinct addresses so routes can share a TCP port.
 
-Docker's embedded resolver (`127.0.0.11` inside the workload) uses the local agent at the internal subnet's `.2` as its DNS server. `dns.wire` and `switchboard.wire` point to that agent's **UDP/TCP port 53**, not an administrative RPC endpoint. The agent answers `.wire` locally, including misses; it never forwards those questions to public DNS. Other names use Docker's normal DNS path. No public DNS records or Host resolver changes are needed. Test from a managed caller, not the operator laptop or Host OS.
+Docker's embedded resolver (`127.0.0.11` inside the workload) uses `.2` as its DNS server. `dns.wire` and `switchboard.wire` point to Switchboard's **UDP/TCP port 53**, not an administrative RPC endpoint. Switchboard answers `.wire` locally, including misses; it never forwards those questions to public DNS. Other names use Docker's normal DNS path. No public DNS records or Host resolver changes are needed. Test from a managed caller, not the operator laptop or Host OS.
+
+With a separate Switchboard, [host upgrade](upgrading.md#upgrade-an-enrolled-host) swaps only the agent. Existing TCP sessions, new lookups and new calls keep working. The one-time migration from a combined agent and an explicit `host bootstrap --replace` both interrupt private traffic. Plan a maintenance window for either.
 
 Membership controls Wire DNS and TCP routes. It is **not** layer-2 isolation or a firewall for direct Docker addresses. Don't treat workloads sharing an Engine as mutually untrusted tenants. Wire is not a general IP VPN, arbitrary UDP forwarding or SSH. Application traffic is independent of [control transport](control-and-ci.md#control-paths) and [public ingress](ingress.md).
 
@@ -108,7 +110,7 @@ Membership controls Wire DNS and TCP routes. It is **not** layer-2 isolation or 
 
 To add a Host, define it, bootstrap it with `--host`, verify the new public identities, distribute the updated pins, and apply to **all** affected Hosts. Check both ends of new routes. Never copy a private Host identity to another machine. See [placement changes](operations.md#move-or-retire-a-workload).
 
-`manifest apply` installs Wire configuration. An operator `deploy` applies it automatically on the selected Hosts. `--skip-apply` and Deploy-only token or OIDC jobs keep the installed Wire configuration. For existing installations, follow the [upgrade steps](getting-started.md#change-or-upgrade) to replace agents and recreate workloads with the new network and DNS settings.
+`manifest apply` installs Wire configuration. An operator `deploy` applies it automatically on the selected Hosts. `--skip-apply` and Deploy-only token or OIDC jobs keep the installed Wire configuration. Only the [migration from v0.1.0](upgrading.md#from-v010-to-v02x) requires recreating workloads to add the Wire bridge and DNS settings.
 
 ## Connect two Bases
 
@@ -209,11 +211,11 @@ wire:
   transport: iroh
 ```
 
-The agent accepts streams only from enrolled peers. Allow outbound connectivity to discovery and relay services. Restrictive NAT or egress filtering can affect latency or prevent a connection. No separate Tailscale login is required for application traffic.
+Switchboard accepts streams only from pinned peers. Allow outbound connectivity to discovery and relay services. Restrictive NAT or egress filtering can affect latency or prevent a connection. No separate Tailscale login is required for application traffic.
 
-When an agent stops normally, it notifies peers that its iroh connections are closing. A sudden outage can leave a cached connection looking live. If a new route stalls, Switchboard can open a fresh authenticated connection within the original setup deadline. This happens **before** any application bytes are forwarded. An explicit refusal is not a timeout, and established TCP sessions are never replayed.
+When Switchboard stops normally, it notifies peers that its iroh connections are closing. A sudden outage can leave a cached connection looking live. If a new route stalls, Switchboard can open a fresh authenticated connection within the original setup deadline. This happens **before** any application bytes are forwarded. An explicit refusal is not a timeout, and established TCP sessions are never replayed.
 
-Wire sends keepalives after 3 seconds of inactivity and requests a 10-second QUIC idle timeout. Quiet applications can keep their connections open while both agents respond. A network interruption long enough to lose the session requires a new application connection. Configure request deadlines and discard broken database connections; the transport timeout isn't a request deadline.
+Wire sends keepalives after 3 seconds of inactivity and requests a 10-second QUIC idle timeout. Quiet applications can keep their connections open while both Switchboards respond. A network interruption long enough to lose the session requires a new application connection. Configure request deadlines and discard broken database connections; the transport timeout isn't a request deadline.
 
 ### Tailscale
 
@@ -226,7 +228,7 @@ wire:
     port: 16421
 ```
 
-`userspace` is the default Tailscale mode. Bootstrap each relevant Host with `--env TS_AUTHKEY` or use another [secret adapter](secrets.md). Use keys suitable for the intended nodes and tightly scoped ACLs. The sidecar has persistent state, a private SOCKS listener and TCP forwarding. It does not require `/dev/net/tun` or `NET_ADMIN`. Peer names normally use `bd-<base>-<host>` through MagicDNS. Set `addresses` to override names with known tailnet IPv4 addresses. The agent still needs to resolve the auth-key reference on reconciliation.
+`userspace` is the default Tailscale mode. Bootstrap each relevant Host with `--env TS_AUTHKEY` or use another [secret adapter](secrets.md). Use keys suitable for the intended nodes and tightly scoped ACLs. The sidecar shares Switchboard's network namespace and has persistent state, a private SOCKS listener and TCP forwarding. It does not require `/dev/net/tun` or `NET_ADMIN`. Peer names normally use `bd-<base>-<host>` through MagicDNS. Set `addresses` to override names with known tailnet IPv4 addresses. The auth-key reference must still resolve on reconciliation.
 
 For **Headscale** in v0.2.1 and later, use a key from your Headscale server. The following fragment replaces the userspace example above:
 
@@ -254,9 +256,9 @@ wire:
       data: 100.90.0.3
 ```
 
-Omit `auth_key` and `login_server`. Map **every** Host to its own live tailnet IPv4 in `100.64.0.0/10`. Docker publishes the agent's TCP peer port `16421` **only** on the configured tailnet address and port. For example, `edge` uses `100.90.0.1:16421` by default. No basedef container uses Host networking for this. basedef doesn't install, authenticate or change Host Tailscale.
+Omit `auth_key` and `login_server`. Map **every** Host to its own live tailnet IPv4 in `100.64.0.0/10`. Docker publishes Switchboard's TCP peer port `16421` **only** on the configured tailnet address and port. For example, `edge` uses `100.90.0.1:16421` by default. No basedef container uses Host networking for this. basedef doesn't install, authenticate or change Host Tailscale.
 
-The binding is set when Docker creates the agent. To add, change or remove it, use `host bootstrap --replace` or `host setup --yes --replace` on the affected Hosts, passing all required `--env NAME` options again, then apply the Manifest. Apply alone cannot change the binding.
+Docker sets the binding when creating Switchboard. Neither Apply nor a routine agent upgrade changes it. To add, change or remove it, schedule [re-enrollment](tailscale.md#reuse-host-nodes) with `host bootstrap --replace` on each affected Host, repeat all required `--env NAME` options, then apply the Manifest.
 
 In either mode, allow the selected TCP port (default `16421`, minimum `1024`) between nodes. Wire pins authenticate both sides with mutual TLS in addition to the tailnet policy.
 

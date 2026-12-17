@@ -1,16 +1,16 @@
 ---
 name: basedef
-description: Configure, deploy and troubleshoot Linux Docker Services with basedef. Use for basedef/basedef.yml Manifests, local Deploy plans, JSON and JSONL automation, opkssh and Pigeons setup over SSH or cloud-init, Host enrollment and upgrades, Kamal migrations, CI Deploys, Caddy or HAProxy, upstream-only load balancing, managed Cloudflare DNS, DNS-01 or Tunnel, Wire networking over iroh, WireGuard, Tailscale or Headscale, Callsigns, secret rotation, Docker logs, OTLP log export, readiness failures and rollback. Distinguish review from authorization to change a live Base.
+description: Configure, deploy and troubleshoot Linux Docker Services with basedef. Use for basedef/basedef.yml Manifests, local Deploy plans, JSON and JSONL automation, opkssh and Pigeons setup over SSH or cloud-init, Host enrollment and upgrades, Kamal migrations, CI Deploys, Caddy or HAProxy, upstream-only load balancing, managed Cloudflare DNS, DNS-01 or Tunnel, Wire networking over iroh, WireGuard, Tailscale or Headscale, Callsigns, secret rotation, automatic Deploy locks, color-coded Docker logs, OTLP log export, readiness failures and rollback. Distinguish review from authorization to change a live Base.
 license: MIT
-compatibility: Targets basedef v0.11.0 on Linux, macOS or Windows, deploying to Linux Docker Engines. Automated opkssh access needs a macOS or Linux operator and a Linux Host with OpenSSH server and a supported service manager. Cloud-init generation and Manifest validation are local. Check --help on older CLIs. Bootstrap and builds require Docker access. Remote operations need authorized Host access.
+compatibility: Targets basedef v0.12.0 on Linux, macOS or Windows, deploying to Linux Docker Engines. Automated opkssh access needs a macOS or Linux operator and a Linux Host with OpenSSH server and a supported service manager. Cloud-init generation and Manifest validation are local. Check --help on older CLIs. Bootstrap and builds require Docker access. Remote operations need authorized Host access.
 metadata:
   author: kush-js
-  version: "1.11.1"
+  version: "1.12.0"
 ---
 
 # Operate basedef
 
-Use the installed `basedef` CLI, not Kamal, Docker Compose, Swarm or a hand-written orchestrator. The CLI and the per-Host **agent container** are the same Rust executable. This skill supplies instructions, not deployment permissions.
+Use the installed `basedef` CLI, not Kamal, Docker Compose, Swarm or a hand-written orchestrator. The CLI, Host agent and stable Switchboard container run the same Rust executable. This skill supplies instructions, not deployment permissions.
 
 ## Choose a runbook
 
@@ -51,11 +51,12 @@ Only the first two commands are local. The plan is for an image-only Deploy; exp
 | Private SSH access | Check `host --help`, then follow [private SSH](references/access.md#private-ssh-with-opkssh-and-pigeons). Existing server: `host access`. New VPS: `host cloud-init` and a trusted console profile. | Opening port 22, removing Tailscale, trusting an unknown issuer, or granting a shared account without explicit authorization |
 | Prepare a remote Host | Verify the SSH fingerprint, target and privileges first. Only with authorization to install Docker, enable it at boot and grant Docker access: `basedef --host NAME host setup --yes` | Changing startup policy or granting root-equivalent access without consent, installing host agents, or using CI Deploy credentials |
 | Bootstrap a new Base | `host bootstrap`, review pins, `manifest apply`, then boot dependencies before Services | Re-running `setup` to debug a live deployment; it applies configuration and boots missing accessories |
-| Upgrade the agent binary | With approval, verify both pins and run `basedef --host NAME host upgrade` via Docker admin access. Verify routing before the next Host. | Re-enrolling with `--replace` for a code-only upgrade; trusting `latest` |
+| Upgrade the agent binary | With approval, verify both pins and run `basedef --host NAME host upgrade` via Docker admin access. Schedule the first migration from a combined agent; verify private sessions and new requests per Host. | Re-enrolling with `--replace` for a code-only upgrade; trusting `latest` |
 | Provide a named secret | Default to `env.secret` list entries backed by private `basedef/secrets` or the destination file. | Configuring Deadbolt or 1Password unless selected, or printing secret values |
 | Deploy changed source | `basedef deploy api` applies the whole Manifest on selected Hosts first. Use `--skip-apply` for code-only approval. | Rebuilding a previously approved tag |
 | Deploy a pushed image | `basedef deploy api -P --version v42 --skip-apply` for an image-only rollout. Omit `--skip-apply` only if configuration changes are authorized too. | `--local-image` unless that image exists on every target and the caller is admin |
 | Change configuration | Review the entire merged Manifest, then `manifest apply` on affected Hosts, then recreate affected containers | Assuming `--skip-apply` uploads YAML or `restart` reloads secrets |
+| Overlapping Deploy | Check `basedef lock status` on the affected Hosts. Wait for the owner, then inspect each Release. [Automatic reservations](https://basedef.sh/docs/deployments/#automatic-deploy-locks) require upgraded agents. | Running `lock release` or retrying a partial rollout blindly |
 | Export logs | Use `output.file.path` or `output.otel` for CLI Deploys; `logging.otel` for Host Docker logs. Confirm provider, permissions and data scope first. | Sending production data without approval, putting tokens in URLs or YAML, treating a local log read as proof of ingestion |
 | Refresh ingress with unchanged references | `basedef ingress sync` against the installed Manifest | Replacing the proxy or changing the zone to diagnose a certificate |
 | Revert code | Confirm the image is retained on each Host, then `basedef rollback v41 --service api` | Assuming this restores data, configuration or secrets |

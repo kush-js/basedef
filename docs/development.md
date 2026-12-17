@@ -18,7 +18,7 @@ For custom test Manifests, work in a separate directory so `basedef/` files, hoo
 
 ### Bundle offline bootstrap on desktop
 
-There is one Cargo binary target. The Linux executable also runs as the Host agent. Ordinary desktop source builds support registry-based enrollment. The official macOS and Windows releases additionally embed both Linux Docker imports so the same single executable works offline. Neither a VM helper nor a separate `basedef-agent` executable is installed.
+There is one Cargo binary target. On each enrolled Host, the same Linux executable runs in the agent and Switchboard containers. Ordinary desktop source builds support registry-based enrollment. The official macOS and Windows releases additionally embed both Linux Docker imports so the same single executable works offline. Neither a VM helper nor a separate `basedef-agent` executable is installed.
 
 To reproduce that packaging, use the **same revision** to build static Linux musl binaries for x86-64 and ARM64 on native Linux builders. In the directory holding each `basedef` binary, run this with `arch=amd64` or `arch=arm64` as appropriate:
 
@@ -99,7 +99,7 @@ basedef --manifest docs/examples/upstream.yml manifest check
 
 ## Docker checks
 
-Use a disposable local Linux Engine at `/var/run/docker.sock`. The agent mounts that socket. The integration runner targets that socket even if a different context is active. You need Bash, Docker CLI and Buildx, `jq`, OpenSSL, `timeout`, `ldd`, tar and ordinary Linux core utilities. Allow image pulls if not cached. The scripts use private networks and ephemeral loopback ports and create real images, containers and volumes.
+Use a disposable local Linux Engine at `/var/run/docker.sock`. Both the agent and Switchboard mount that socket. The integration runner targets that socket even if a different context is active. You need Bash, Docker CLI and Buildx, `jq`, OpenSSL, `timeout`, `ldd`, tar and ordinary Linux core utilities. Allow image pulls if not cached. The scripts use private networks and ephemeral loopback ports and create real images, containers and volumes.
 
 ```sh
 ./tests/all.sh
@@ -118,7 +118,7 @@ The runner executes the regular tests and the opt-in checks below. Do not run al
 | `cargo test --locked --bin basedef -- --ignored --exact ingress::tests::docker_haproxy ingress::docker_tests::docker_proxy_switch` | Real proxy configuration, SNI, ALPN and forwarding, reload, certificate swap, engine handoff, rollback and private connector-origin behavior. Have both proxy images available. |
 | `cargo test --locked --bin basedef -- --ignored --exact ingress::upstream_tests::docker_haproxy_iroh_upstream_only` | A real HAProxy across two independent local iroh peers, including health failure and re-entry. Requires Linux Docker and `haproxy:3.4-alpine`. |
 | `./tests/acme.sh` | Let's Encrypt's Pebble test CA, not the public service. Exercises the agent challenge responder and Caddy issuance, storage reuse and renewal. |
-| `./tests/upgrade.sh` | A disposable local upgrade, including identity checks, preserved environment and private routing. |
+| `./tests/upgrade.sh` | Local agent swaps, identity checks, preserved environment, an open Redis connection and fresh Wire lookups and calls during upgrade. Requires cached `nginx:alpine` and `redis:7-alpine`. |
 | `./tests/health.sh` | Live replica restart, automatic rollback, repeated setup, accessory isolation and maintenance locks on a disposable local Engine. |
 | `./tests/docker.sh` | Registry push and prebuilt pull, private DNS, secrets, health gating, lock refusal, rollback, pruning, Host replacement and accessory lifecycle. Requires the built debug CLI and the nginx and Redis images. `BASEDEF_BIN` can select another Linux build when running this script directly. |
 

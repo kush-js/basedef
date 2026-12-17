@@ -129,7 +129,7 @@ pub(super) async fn apply(ctx: &Context, m: &Manifest) -> Result<Topology> {
         .docker
         .inspect(&ctx.agent)
         .await?
-        .context("Wire requires a running agent")?;
+        .context("Wire requires a running Switchboard")?;
     let binding = &agent["HostConfig"]["PortBindings"][format!("{PEER_PORT}/tcp")];
     let correct = match tailnet_binding(m, &ctx.host) {
         Some(address) => {
@@ -144,11 +144,11 @@ pub(super) async fn apply(ctx: &Context, m: &Manifest) -> Result<Topology> {
     );
     let bridge = agent["NetworkSettings"]["Networks"][&ctx.network]["IPAddress"]
         .as_str()
-        .context("agent not on the Base bridge")?
+        .context("Switchboard not on the Base bridge")?
         .parse::<Ipv4Addr>()?;
     ensure!(
         !bridge.is_unspecified(),
-        "agent missing Base bridge address"
+        "Switchboard missing Base bridge address"
     );
     let mut topology = Topology {
         bridge,
@@ -342,7 +342,7 @@ async fn userspace(
     )
     .await?;
     ensure!(!secret.trim().is_empty(), "empty Tailscale auth_key");
-    let id = agent["Id"].as_str().context("missing agent ID")?;
+    let id = agent["Id"].as_str().context("missing Switchboard ID")?;
     let serve = serde_json::to_vec(&json!({"TCP":{
         (port.to_string()): {"TCPForward": format!("127.0.0.1:{PEER_PORT}")}
     }}))?;
@@ -354,10 +354,10 @@ async fn userspace(
         let digest = Sha256::digest(server.as_bytes());
         write!(state, "-{}", hex::encode(&digest[..8]))?;
     }
-    // An agent restart can change its namespace even when the ID is intact.
+    // A Switchboard restart can change its namespace even when the ID is intact.
     let generation = agent["State"]["StartedAt"]
         .as_str()
-        .context("missing agent start time")?;
+        .context("missing Switchboard start time")?;
     let mut spec = json!({
         "Image": TS_IMAGE,
         "Env": ["TS_USERSPACE=true", "TS_AUTH_ONCE=true", "TS_AUTHKEY=file:/ts-auth", "TS_STATE_DIR=/var/lib/tailscale",

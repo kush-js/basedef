@@ -57,7 +57,7 @@ basedef secrets check
 basedef --host edge switchboard routes
 ```
 
-The agents now know the desired placements. A remote line such as `cache.data.state.wire:6379 -> Wire peer data` says which agent will receive a connection, not whether Redis is ready. An unbooted local target can show `unavailable`.
+Each Host now has an agent for commands and a Switchboard for Wire traffic. A remote line such as `cache.data.state.wire:6379 -> Wire peer data` says which Switchboard will receive a connection, not whether Redis is ready. An unbooted local target can show `unavailable`.
 
 ## Start the dependencies first
 
@@ -135,6 +135,6 @@ basedef --host data accessory remove redis --yes
 basedef status
 ```
 
-For permanent retirement, on **each** lab Engine verify `docker ps -a --filter label=basedef.base=wirelab` shows only the lab agent. Stop and remove `bd-wirelab-agent`, then remove its `bd-wirelab-wire` and `bd-wirelab` networks, `bd-wirelab-state` volume and `basedef-agent:wirelab` image. Use the [demo cleanup sequence](getting-started.md#clean-up-the-local-demo) with these names, or destroy the disposable VMs. Remove the lab password and archive or retire the lab pins. Do not remove shared Docker images, other Bases or the operator key.
+For permanent retirement, on **each** lab Engine verify `docker ps -a --filter label=basedef.base=wirelab` shows only `bd-wirelab-agent` and `bd-wirelab-switchboard`. Stop and remove both, then remove the `bd-wirelab-wire` and `bd-wirelab` networks, `bd-wirelab-state` volume and, if imported, the `basedef-agent:wirelab` image. Use the [demo cleanup sequence](getting-started.md#clean-up-the-local-demo) with these names, or destroy the disposable VMs. Remove the lab password and archive or retire the lab pins. Do not remove shared Docker images, other Bases or the operator key.
 
 For your own application, use the [three-Host build example](examples.md#connect-three-hosts). It uses different Service names, endpoints, storage and secret requirements; don't apply it as an overlay on this lab.
