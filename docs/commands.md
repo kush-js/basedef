@@ -41,7 +41,7 @@ basedef [GLOBAL OPTIONS] COMMAND [SUBCOMMAND] [ARGUMENTS] [OPTIONS]
 | `-h, --help` | Show help for the current command. |
 | `-V, --version` | At the top level, print the CLI version. On a build or Deploy command, `--version TAG` selects an Artifact instead. |
 
-Host, Site and tag filters intersect. They select where a command runs; they don't edit placement or restrict the contents of an applied Manifest. Use `basedef -d prod --host edge status api`. Put flags **before** an `exec` command's executable to avoid passing them to the container.
+Host, Site and tag filters intersect. They select where a command runs; they don't edit placement or restrict the contents of an applied Manifest. Use `basedef -d prod --host api status api`. Put flags **before** an `exec` command's executable to avoid passing them to the container.
 
 ## Project and Manifest
 
@@ -53,7 +53,7 @@ Host, Site and tag filters intersect. They select where a command runs; they don
 | `basedef manifest apply` | Admin: send the entire approved Manifest and Host-specific dotenv values to selected enrolled agents. Reconcile Wire, adapters and applicable ingress. Does not create new application Releases. |
 | `basedef setup [service]` | Admin: bootstrap selected Hosts, apply, boot missing accessories only and deploy the selected Service or all Services. Accepts Deploy flags, repeated `--env NAME` and `--offline` for the agent. Not an ordinary redeploy. |
 
-`setup api` requires `api` to be assigned to at least one selected Host. A miss fails before enrollment or Apply. The name limits only the **Service** step, not enrollment, Apply or the accessory step. `basedef --host data setup` without a Service name is valid on an accessory-only Host: it boots missing dependencies and keeps existing ones. All forms assume Docker works. For precise ordering use `host setup --yes` or `host bootstrap`, `manifest apply`, `accessory boot` and individual Deploys.
+`setup api` requires `api` to be assigned to at least one selected Host. A miss fails before enrollment or Apply. The name limits only the **Service** step, not enrollment, Apply or the accessory step. `basedef --host db setup` without a Service name is valid on an accessory-only Host: it boots missing dependencies and keeps existing ones. All forms assume Docker works. For precise ordering use `host setup --yes` or `host bootstrap`, `manifest apply`, `accessory boot` and individual Deploys.
 
 For a new project with **one Docker-ready Host**, choose one initial operation:
 
@@ -102,13 +102,13 @@ The shared argument parser rejects `-P` with `--local-image`, and `--no-cache` w
 basedef build push api --version v42
 
 # Optional: resolve the pull on one Host without switching its Release
-basedef --host edge build pull api --version v42
+basedef --host api build pull api --version v42
 
 # Bring that Host onto the published image without changing its settings
-basedef --host edge deploy api -P --version v42 --skip-apply
+basedef --host api deploy api -P --version v42 --skip-apply
 ```
 
-`basedef --host edge redeploy api --version v42` is an **alternative** to the last line. It doesn't restart the previous container or infer the last version from the Host journal. It follows prebuilt version selection and creates a new Release. All three commands above read the local Manifest, but only the last two contact `edge`. Neither sends new runtime settings in this example. Omit `--skip-apply` on `deploy` to install reviewed changes too.
+`basedef --host api redeploy api --version v42` is an **alternative** to the last line. It doesn't restart the previous container or infer the last version from the Host journal. It follows prebuilt version selection and creates a new Release. All three commands above read the local Manifest, but only the last two contact `api`. Neither sends new runtime settings in this example. Omit `--skip-apply` on `deploy` to install reviewed changes too.
 
 ### Rollback and retention
 
@@ -118,9 +118,9 @@ basedef --host edge deploy api -P --version v42 --skip-apply
 | `basedef prune [name]` | Remove Releases beyond the approved `boot.retain` limit for the named workload or all selected Services and accessories. Removes their containers and Release secret volumes, not a registry or all Docker images. |
 
 ```sh
-basedef --host edge service releases api
-basedef --host edge rollback v41 --service api
-basedef --host edge status api
+basedef --host api service releases api
+basedef --host api rollback v41 --service api
+basedef --host api status api
 ```
 
 Rollback uses **current settings and secrets**, not a historical Manifest or database snapshot. Check retention and compatibility on every target first.
@@ -146,9 +146,9 @@ Services overlap old and new replicas during rollout. Accessories are stop-first
 
 ### Restart or recreate?
 
-- **Same image, same settings:** `basedef --host edge service restart api` stops and starts existing containers. Plan for interruption.
-- **Same image, new settings:** Apply first, then `basedef --host edge service reboot api --version v42` to create a new Release from the approved tag. A mutable tag may have moved.
-- **Temporarily offline:** `basedef --host edge service stop api` keeps the Release. `basedef --host edge service start api` checks readiness before restoring targets.
+- **Same image, same settings:** `basedef --host api service restart api` stops and starts existing containers. Plan for interruption.
+- **Same image, new settings:** Apply first, then `basedef --host api service reboot api --version v42` to create a new Release from the approved tag. A mutable tag may have moved.
+- **Temporarily offline:** `basedef --host api service stop api` keeps the Release. `basedef --host api service start api` checks readiness before restoring targets.
 - **Permanently remove:** inspect `service releases` and confirm traffic and backups before using `remove --yes`. Remove the placement from the Manifest only after its local Releases are gone.
 
 ## Host, routing and logs
@@ -164,6 +164,9 @@ Services overlap old and new replicas during rollout. Accessories are stop-first
 | `basedef host logs` | Agent container output, not system logs. |
 | `basedef status [name]` | Report health for a Service or accessory, or all selected workloads. Inspect the text: a successful query can report `degraded`. |
 | `basedef logs <name>` | Shortcut for current workload logs across matching Hosts. |
+| `basedef wire join [--wire NAME] [--persist] [--yes]` | [Join from this laptop](wire-join.md). Default Wire: `default`. Use `--host api` to select a gateway. Foreground until Ctrl-C, or background with `--persist`. `--yes` approves local machine-wide mappings, listeners and requested startup. Use `--jsonl` for foreground events. |
+| `basedef wire status [--base NAME] [--wire NAME]` | List local sessions and authorized names and ports without reading a Manifest. Local administrator access required. |
+| `basedef wire leave [--base NAME] [--wire NAME]` | Disconnect this Base and Wire and remove managed networking and startup. `--base` works outside the project. |
 | `basedef callsign <name> [--wire NAME]` | Compute nearest addresses locally, one per joined Wire. Use `--wire` to select one and `--host` for an exact placement. Errors without an explicit Callsign. No port means no DNS or TCP target. |
 | `basedef switchboard routes` | Show the installed Wire directory, local ready targets and remote peer assignments. A listed peer isn't a live connection test. |
 | `basedef switchboard logs` | Read the stable Wire networking container's logs. Requires a v0.12.0 or newer agent and `read` covering `@switchboard`. |
@@ -187,16 +190,16 @@ Use `host access` for access alone, or pass `--opkssh` to `host setup` or `host 
 
 For subsequent access, `basedef/<base>.<host>.ssh.json` supplies the policy and server pins. An issuer, client or user override must match. `--non-interactive`, `--json` and `--jsonl` never initiate a browser login. They require a current credential for connection, not for cloud-init generation.
 
-For an accessory `redis` with `callsign: cache`, `port: 6379`, `hosts: [data]` and `wires: [default, asia]`:
+For an accessory `redis` with `callsign: cache`, `port: 6379`, `hosts: [db]` and `wires: [default, asia]`:
 
 ```sh
 basedef callsign redis                           # cache.wire:6379 and cache.asia.wire:6379
 basedef callsign redis --wire asia               # cache.asia.wire:6379
-basedef --host data callsign redis --wire asia   # cache.data.asia.wire:6379
-basedef --host edge switchboard routes           # inspect the caller's agent
+basedef --host db callsign redis --wire asia     # cache.db.asia.wire:6379
+basedef --host api switchboard routes            # inspect the caller's agent
 ```
 
-Here `--host data` selects the **receiver** for `callsign`; it doesn't test the connection from `data`. Check from a [caller on the same Wire](networking.md#addressing-and-traffic). Changing Switchboard's Docker binding for Host Tailscale requires [planned re-enrollment](upgrading.md#upgrade-an-enrolled-host) with `host bootstrap --replace`, not `host upgrade`. Repeat all required `--env NAME` options and then apply.
+Here `--host db` selects the **receiver** for `callsign`; it doesn't test the connection from `db`. Check from a [caller on the same Wire](networking.md#addressing-and-traffic). Changing Switchboard's Docker binding for Host Tailscale requires [planned re-enrollment](upgrading.md#upgrade-an-enrolled-host) with `host bootstrap --replace`, not `host upgrade`. Repeat all required `--env NAME` options and then apply.
 
 ### Log options
 
@@ -213,9 +216,9 @@ All `logs` commands [color sources and log levels](logging.md#read-color-coded-l
 | `--grep TEXT` | Case-sensitive substring filter on returned lines. Not a regular expression. |
 
 ```sh
-basedef --host edge logs api -f -n 30 -t --grep timeout
+basedef --host api logs api -f -n 30 -t --grep timeout
 basedef --site cloud host logs --since 1767225600
-basedef --host data accessory exec redis redis-cli ping
+basedef --host db accessory exec redis redis-cli ping
 ```
 
 ## Authorization, credentials and locks
@@ -225,7 +228,7 @@ basedef --host data accessory exec redis redis-cli ping
 | `basedef auth id` | Print the local public controller ID; creates a private key on first use under `$HOME/.basedef` or `%USERPROFILE%\.basedef` on Windows. No Manifest required. |
 | `basedef auth token [--service NAME] [--ttl SECONDS]` | Mint a signed Deploy token locally. TTL 1–3600, default 600. Omit the Service only for Base-wide Deploy access. **Stdout is a secret**. |
 | `basedef secrets init <vault>` | Run local `deadbolt init` for an explicitly configured Deadbolt vault. Not needed for dotenv or 1Password. |
-| `basedef secrets pair-host` | Pair a Deadbolt device. Select exactly one Host, for example `--host edge`. Supply the code on stdin. |
+| `basedef secrets pair-host` | Pair a Deadbolt device. Select exactly one Host, for example `--host api`. Supply the code on stdin. |
 | `basedef secrets status` | Report Deadbolt state or the installed Host's reference count, never values. |
 | `basedef secrets check` | Admin: resolve installed Host references without printing values. Can contact external providers. |
 | `basedef registry login` | Log the local builder in using the configured `env://` or `dotenv://` password over stdin. |
@@ -247,10 +250,10 @@ Built in: `details` → `status`, `app` → `service`, `proxy` → `ingress`. Un
 ```yaml
 aliases:
   tail-api: [logs, api, --follow, --lines, "50"]
-  gpu-status: [status, inference, --tag, compute]
+  check-inference: [status, inference, --tag, compute]
 ```
 
-For example, `basedef --host edge tail-api --grep timeout` selects the same Host and options as the expanded command. Arguments are a YAML list of strings, not a shell command. Quote numbers. Use a built-in command in the expansion, not another alias. Review aliases and hooks before running them in a privileged environment.
+For example, `basedef --host api tail-api --grep timeout` selects the same Host and options as the expanded command. Arguments are a YAML list of strings, not a shell command. Quote numbers. Use a built-in command in the expansion, not another alias. Review aliases and hooks before running them in a privileged environment.
 
 `basedef -c app.yml -d prod tail-api` and `basedef tail-api -c app.yml -d prod` both look up `tail-api` in the merged production Manifest, including an alias defined only in `app.prod.yml`. For an `exec` alias, put selectors before the alias name: arguments after the executable (for example `psql -c 'select 1'`) belong to the program in the container.
 
@@ -260,9 +263,9 @@ These flags require **basedef v0.9.0 or later** on the workstation or runner. Ch
 
 ```sh
 basedef --json manifest check
-basedef --json --host edge deploy api -P --version v42 --skip-apply --dry-run
-basedef --json --host edge status api
-basedef --jsonl --host edge logs api -n 20 --follow
+basedef --json --host api deploy api -P --version v42 --skip-apply --dry-run
+basedef --json --host api status api
+basedef --jsonl --host api logs api -n 20 --follow
 ```
 
 **Separate stdout and stderr.** Choose one machine format and put it before the command, especially for `exec` and aliases. Only stdout is the protocol. External build tools, SSH, hooks and diagnostics can write to stderr. Don't merge streams with `2>&1`. Use `--non-interactive` alone for a plain human transcript. All three modes close ordinary child stdin; they preserve deliberate inputs such as the Docker login password pipe. Use non-prompting hooks and provision access first.
@@ -277,11 +280,11 @@ basedef --jsonl --host edge logs api -n 20 --follow
 {"results":[{"event":"check","base":"demo","valid":true}],"ok":true,"exit_code":0,"error":null}
 ```
 
-`--jsonl` emits events immediately, then a `result` record on normal completion. For example, `basedef --jsonl --host edge status api` could print:
+`--jsonl` emits events immediately, then a `result` record on normal completion. For example, `basedef --jsonl --host api status api` could print:
 
 ```jsonl
-{"host":"edge","event":"host","base":"inference-prod"}
-{"host":"edge","event":"status","service":"api","state":"healthy","ready":2,"replicas":2,"release":"v42"}
+{"host":"api","event":"host","base":"inference-prod"}
+{"host":"api","event":"status","service":"api","state":"healthy","ready":2,"replicas":2,"release":"v42"}
 {"event":"result","ok":true,"exit_code":0,"error":null}
 ```
 
@@ -291,6 +294,7 @@ basedef --jsonl --host edge logs api -n 20 --follow
 | `access`, `cloud_init` | Verified SSH `host`, `user`, `alias` and `profile` path; or selected `host` and local user-data `path`. |
 | `plan` | One per matched Service: `base`, `service`, `version`, `artifact`, `build`, `pull`, `hosts`, `apply_hosts`. |
 | `host`, `status` | Responding `host` with `base`, then workload rows with `service`, `state`, `ready`, `replicas`, `release`. Counts and Release are null for `not deployed`. |
+| `wire` | `base`, `wire`, `state`, `host` (gateway), `persistent`, `routes` (name, port and local IP) and optional `reason`. |
 | `route`, `release` | `host` with `address` and `target`, or `state`, `version`, `image` and a `containers` array. |
 | `callsign`, `identity`, `token` | `service` and `address` per endpoint, public `id`, or secret `token` respectively. |
 | `start`, `operation` | Batched changes: `host`, `action`, nullable `service`. `start` is JSONL-only. `operation` includes that Host's `ok`. |
@@ -305,18 +309,18 @@ Check both process status and the final result. `0` means the command completed,
 Use a read-authorized controller, not a Deploy token. This single-Host check fails for an absent, stopped or degraded Service, or a different Release:
 
 ```sh
-basedef --json --host edge status api |
+basedef --json --host api status api |
   jq -e '
   .ok and any(.results[];
-    .event == "status" and .host == "edge" and .service == "api" and
+    .event == "status" and .host == "api" and .service == "api" and
     .state == "healthy" and .ready == .replicas and .release == "v42")'
 ```
 
 Check **each** expected Host for a multi-Host rollout. For people, interactive output uses color, spinners and counters that advance on completed Host operations. Redirected streams, `CI`, `NO_COLOR` and `TERM=dumb` turn off basedef styling. Plain Status output for a two-replica API looks like this:
 
 ```text
-[edge] Host edge online; Base inference-prod
-[edge] api healthy 2/2 Release v42
+[api] Host api online; Base inference-prod
+[api] api healthy 2/2 Release v42
 ```
 
 The prefix identifies the responding Host. `degraded 1/2`, `stopped 0/2` and `api not deployed` can all accompany a successful **query**. A Deploy error can occur after traffic changed. Check the current image ID, expected version and application response; use [audit and recovery](recovery.md) when results disagree.

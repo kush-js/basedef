@@ -5,12 +5,12 @@
 A **Base** is an environment. A **Service** is one application in it. A **Host** is where it runs. A **Wire** is how it talks to other applications.
 
 ```sh
-basedef --host edge \
+basedef --host api \
   deploy api -P \
   --version api-v43
 ```
 
-Read this as: in the Base selected by my Manifest, apply configuration to `edge`, then deploy only its `api` Service. Pull the already published tag `api-v43`. Don't build or push an image. The Service must already be assigned to `edge`.
+Read this as: apply configuration to the Host named `api`, then deploy only the Service named `api`. Pull the already published tag `api-v43`. Don't build or push an image. The Manifest must already assign that Service to the selected Host.
 
 ## Project and machines
 
@@ -19,7 +19,7 @@ Read this as: in the Base selected by my Manifest, apply configuration to `edge`
 | **Base** | The environment named by `base`, such as `platform-prod`. It can contain many applications and machines. There's no separate `base` command. |
 | **Manifest** | The desired configuration in `basedef/basedef.yml` by default. `basedef manifest` shows the local result, not the live Host settings. |
 | **Destination** | A named overlay selected by `-d`, such as `prod`. It changes the Base only if it changes `base`. |
-| **Host** | One Linux machine running Docker. Its key, such as `edge`, is what you pass to `--host`; `address` is how you reach it for enrollment. |
+| **Host** | One Linux machine running Docker. Its key, such as `api`, is what you pass to `--host`; `address` is how you reach it for enrollment. |
 | **Site** | A group of Hosts, often a region or provider. Used for `--site` selection and nearby routing, not automatic placement. |
 | **Host tag** | A label such as `compute` used by `--tag` to filter Hosts. Not an image tag or a hardware request. |
 | **Agent** | The basedef container on each Host for this Base. It manages Docker, health checks, private DNS and routing. |
@@ -52,7 +52,7 @@ Read this as: in the Base selected by my Manifest, apply configuration to `edge`
 | **Ingress** | Incoming HTTP traffic routed to a Service by Caddy or HAProxy, directly or via a Tunnel. A private Wire name doesn't publish a Host port. |
 | **Route** | A destination for traffic. A Wire route maps a private name and port to a workload. An ingress route maps an HTTP hostname to a Service. |
 
-`inference.wire:8000` selects a ready placement on the default Wire. `inference.gpu.wire:8000` targets only Host `gpu`. On a named Wire `compute`, the corresponding names are `inference.compute.wire:8000` and `inference.gpu.compute.wire:8000`. [Addressing rules](networking.md#addressing-and-traffic)
+`inference.wire:8000` selects a ready placement on the default Wire. `inference.inference.wire:8000` targets only Host `inference`. On a named Wire `compute`, the corresponding names are `inference.compute.wire:8000` and `inference.inference.compute.wire:8000`. [Addressing rules](networking.md#addressing-and-traffic)
 
 ## Which command do I need?
 
@@ -76,6 +76,7 @@ These are alternatives, not a script. Examples use the [API and inference Base](
 | `status api` / `logs api -f` | Check current health / follow current Docker logs. `-n` sets lines per container, `-t` adds timestamps. |
 | `service exec api …` | Run a program in the first current replica on each selected Host. |
 | `callsign inference` | Compute an address from local YAML. Doesn't contact the model. |
+| `wire join` / `wire status` / `wire leave` | [Connect a laptop](wire-join.md), list local sessions or disconnect. Use `--wire asia` for a named Wire. `join --persist` reconnects across restarts. |
 | `switchboard routes` | Inspect the installed private directory on selected agents. Doesn't prove the backend works. |
 | `switchboard logs` | Inspect private DNS and Wire forwarding logs. Add `-f` to follow. |
 | `ingress logs` / `ingress sync` | Read proxy logs / reconcile installed proxy settings, including public A/AAAA records if `manage_dns` is enabled. |
@@ -87,7 +88,7 @@ These are alternatives, not a script. Examples use the [API and inference Base](
 ## Selectors and aliases
 
 - `--manifest PATH` (`-c`) reads a complete file. `--destination prod` (`-d prod`) merges a sibling overlay instead of selecting it alone. [Examples](project-layout.md)
-- `--host edge,gpu`, `--site east` and `--tag compute` narrow the target Hosts. Combined filters must all match. They never change placement or permissions.
+- `--host api,inference`, `--site lab` and `--tag compute` narrow the target Hosts. Combined filters must all match. They never change placement or permissions.
 - `deploy api -P --version v42 --dry-run` previews the Release targets and the separate Apply scope locally. It doesn't test Host access.
 - `--json` returns a single command result. `--jsonl` streams events, including followed logs. Both imply `--non-interactive`, which by itself keeps text output. [Automation reference](commands.md#automation-and-internal-entry-points)
 - `deploy --skip-apply` keeps installed settings and secrets. Deploy tokens and GitHub OIDC skip Apply automatically. A Service name alone does not narrow the Hosts receiving Apply.

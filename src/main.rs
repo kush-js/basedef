@@ -13,6 +13,7 @@ mod host;
 #[cfg(target_os = "linux")]
 mod ingress;
 mod init;
+mod laptop;
 mod manifest;
 mod otel;
 mod output;

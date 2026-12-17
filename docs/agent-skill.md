@@ -2,7 +2,7 @@
 
 [Docs](README.md) · [Skill source](../skills/basedef/SKILL.md) · [Agent Skills specification](https://agentskills.io/specification)
 
-Skill **v1.12.0** targets [basedef v0.12.0](getting-started.md#install-basedef). It covers [Deploy locks](deployments.md#automatic-deploy-locks), [agent handoff](upgrading.md#upgrade-an-enrolled-host) and [colored logs](logging.md#read-color-coded-logs). It distinguishes [private SSH setup](opkssh.md) on existing Linux Hosts from cloud-init on new VPSs, checks the Host account and service manager, explains how to preview Deploys and interpret JSON and JSONL, and covers troubleshooting Services, Wire, ingress, credentials and logs. It is not the **Host agent**. Installing or updating the skill neither installs the `basedef` binary nor authorizes changes.
+Skill **v1.13.0** targets [basedef v0.13.0](getting-started.md#install-basedef). It covers [developer Wire access](wire-join.md), [Deploy locks](deployments.md#automatic-deploy-locks), [agent handoff](upgrading.md#upgrade-an-enrolled-host) and [colored logs](logging.md#read-color-coded-logs). It distinguishes [private SSH setup](opkssh.md) on existing Linux Hosts from cloud-init on new VPSs, checks the Host account and service manager, explains how to preview Deploys and interpret JSON and JSONL, and covers troubleshooting Services, Wire, ingress, credentials and logs. It is not the **Host agent**. Installing or updating the skill neither installs the `basedef` binary nor authorizes changes.
 
 ## Install from GitHub
 
@@ -28,8 +28,9 @@ The first two commands check installed skills and refresh just `basedef`. The la
 
 ## Prompts to try
 
+- “Check whether I can use the same Redis connection string on my laptop. Explain temporary and persistent joins without changing the machine.”
 - “Review this `basedef/basedef.yml` and its production overlay. Show the effective Host list, public listeners and missing secret references. Don't contact any Hosts.”
-- “We built API image `v42` separately. Plan a canary on `edge` using the installed configuration. Don’t apply local edits or contact any Hosts.”
+- “We built API image `v42` separately. Plan a canary on Host `api` using the installed configuration. Don’t apply local edits or contact any Hosts.”
 - “Which [Cloudflare token permissions](cloudflare.md#cloudflare-token-permissions) does my production Manifest need? Don't read secrets or modify the zone.”
 - “The orange-cloud endpoint returns 526. Separate edge and origin checks. Don't change the zone or print secret values.”
 - “Prepare cloud-init for a new Linux VPS using our restricted OIDC issuer and the approved Linux account. Save user data locally; do not contact the VPS or deploy anything.”
@@ -42,7 +43,7 @@ First confirm `basedef --help` and `basedef deploy --help` list the flags. These
 
 ```sh
 basedef --json manifest check
-basedef --json --host edge deploy api -P --version v42 --skip-apply --dry-run
+basedef --json --host api deploy api -P --version v42 --skip-apply --dry-run
 ```
 
 Ask the agent to report the Base, Service, image, Release targets and Apply targets. Never convert a plan into a Deploy without permission. For approved live reads, use `--json status api` and bounded logs. [Event fields, exit codes and live streams](commands.md#automation-and-internal-entry-points)

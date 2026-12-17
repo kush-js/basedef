@@ -29,7 +29,7 @@ BASEDEF_INSTALL_DIR="$HOME/bin" sh install.sh
 The script downloads the native binary for your architecture from the [latest stable GitHub Release](https://github.com/kush-js/basedef/releases/latest). To pin a particular release, pass the tag to the installer:
 
 ```sh
-curl -fsSL https://basedef.sh/install.sh | BASEDEF_VERSION=v0.12.0 sh
+curl -fsSL https://basedef.sh/install.sh | BASEDEF_VERSION=v0.13.0 sh
 ```
 
 ### Windows
@@ -47,7 +47,7 @@ To inspect the script first and pin a version:
 ```powershell
 Invoke-WebRequest https://basedef.sh/install.ps1 -OutFile install.ps1
 Get-Content .\install.ps1
-$env:BASEDEF_VERSION = 'v0.12.0'
+$env:BASEDEF_VERSION = 'v0.13.0'
 .\install.ps1
 Remove-Item Env:BASEDEF_VERSION
 ```
@@ -58,7 +58,7 @@ Use a local absolute path in `$env:BASEDEF_INSTALL_DIR` for a custom installatio
 
 Both installers check the compressed archive's SHA-256 and the binary's reported version before replacing an existing installation. The checksum comes from the same release, so it detects corruption, not a compromised publisher. Releases are not signed with Apple Developer ID or Windows Authenticode. Follow your device's software approval policy. You can also build from source below.
 
-`BASEDEF_DOWNLOAD_BASE` accepts an HTTPS mirror or a local `file:///` URL. Preserve the release layout: `latest/download/VERSION` and `download/v0.12.0/basedef-<target>.gz` with a matching `.gz.sha256`. With `BASEDEF_VERSION` set, no `latest` file is needed. Each gzip archive contains one executable, not a directory or a second helper program.
+`BASEDEF_DOWNLOAD_BASE` accepts an HTTPS mirror or a local `file:///` URL. Preserve the release layout: `latest/download/VERSION` and `download/v0.13.0/basedef-<target>.gz` with a matching `.gz.sha256`. With `BASEDEF_VERSION` set, no `latest` file is needed. Each gzip archive contains one executable, not a directory or a second helper program.
 
 ## What goes where
 
@@ -74,7 +74,7 @@ On macOS or Windows, `address: local` can target Docker Desktop with Linux conta
 
 ### Which agent runs on the Host?
 
-Each release includes the CLI binaries and a matching multi-architecture [GHCR image](https://github.com/kush-js/basedef/pkgs/container/basedef). When creating a new agent, the CLI asks the target Docker Engine for its platform and pulls the matching tag, for example `ghcr.io/kush-js/basedef:v0.12.0`. There is no need to run the image yourself or copy the CLI to the Host. Repeating bootstrap without `--replace` reuses the existing agent.
+Each release includes the CLI binaries and a matching multi-architecture [GHCR image](https://github.com/kush-js/basedef/pkgs/container/basedef). When creating a new agent, the CLI asks the target Docker Engine for its platform and pulls the matching tag, for example `ghcr.io/kush-js/basedef:v0.13.0`. There is no need to run the image yourself or copy the CLI to the Host. Repeating bootstrap without `--replace` reuses the existing agent.
 
 If the pull fails, basedef falls back to its local payload. To skip GHCR entirely for the agent, use `basedef --host dev host bootstrap --offline`. Official macOS and Windows releases contain compressed imports for **both** Linux architectures and stream the matching one to Docker. Linux packages its running executable on matching Hosts. See [offline distribution](upgrading.md#without-a-registry-pull) for a different Linux architecture or a custom build. This doesn't change how applications or proxies are pulled.
 
@@ -177,10 +177,14 @@ The example uses `--skip-apply` because you already applied and checked the conf
 | Application code only | `basedef deploy api --skip-apply` to leave settings untouched. Add `-P` for a prebuilt image. |
 | Manifest runtime settings or dotenv values | `basedef deploy api` applies and releases `api`. For infrastructure changes without a Release use `basedef manifest apply`. Reboot affected accessories separately. |
 | Proxy routes, Callsigns, Wire membership or peer grants | Apply on all affected agents, not just the backend. Recreate callers if their configured addresses changed. Verify actual paths. |
-| Agent version only | [Upgrade the existing agent](upgrading.md#upgrade-an-enrolled-host) with `basedef --host edge host upgrade`. It preserves the enrolled policy and environment. |
-| Control policy, agent environment or Host Tailscale address/port binding | `basedef --host edge host bootstrap --replace`, including **all** required `--env NAME` options again, then apply. |
+| Agent version only | [Upgrade the existing agent](upgrading.md#upgrade-an-enrolled-host) with `basedef --host api host upgrade`. It preserves the enrolled policy and environment. |
+| Control policy, agent environment or Host Tailscale address/port binding | `basedef --host api host bootstrap --replace`, including **all** required `--env NAME` options again, then apply. |
 
 Replacement interrupts agent-managed traffic. Preserve the state volume and verify the returned pins. A new operator performing `host bootstrap --replace` becomes an admin; include other intended controllers in the enrollment policy. Never replace the agent just to restart an application. See [access](control-and-ci.md) and [operations](operations.md) before changing a production Host.
+
+### Upgrade from v0.12.x to v0.13.0
+
+For [developer Wire sessions](wire-join.md), update the operator CLI and [prepare the gateway Switchboard](upgrading.md#from-v012x-to-v0130). The agent-only upgrade intentionally leaves Switchboard at its existing version.
 
 ### Upgrade from v0.11.x to v0.12.0
 
@@ -224,7 +228,7 @@ Public DNS management and upstream-only placement are both off by default. Keep 
 
 ### Upgrade from v0.2.0 to v0.2.1
 
-Install the new CLI for destination-aware alias lookup. To get iroh recovery improvements, replace agents one Host at a time, repeat required `--env` names, and check real traffic between replacements. For example, `basedef --host edge host bootstrap --replace`. No changes to existing Wires or pins are required. For unattended startup on socket-activated Docker Hosts, review [remote setup](#prepare-a-remote-host).
+Install the new CLI for destination-aware alias lookup. To get iroh recovery improvements, replace agents one Host at a time, repeat required `--env` names, and check real traffic between replacements. For example, `basedef --host api host bootstrap --replace`. No changes to existing Wires or pins are required. For unattended startup on socket-activated Docker Hosts, review [remote setup](#prepare-a-remote-host).
 
 Before using `wire.tailscale.login_server` for Headscale, update every affected agent, then apply the Manifest. Omit `login_server` for the standard Tailscale control server.
 
@@ -234,7 +238,7 @@ Installing the CLI doesn't update running agents or containers. Plan a maintenan
 
 1. Install the current v0.2 CLI using the [installer](#install-basedef). If using `BASEDEF_AGENT_BINARY`, update that binary too. Keep the existing Base name, private agent volumes and verified pins.
 2. Make every intended receiver explicit. For example, give `redis` both `callsign: cache` and `port: 6379`, then point clients at `cache.wire:6379`. Update old short names and implicit workload names, including in application configuration. Include remote ingress backends. Check [Wire memberships](networking.md#join-one-or-more-wires) and run `basedef manifest check`.
-3. Replace **every** agent using `basedef host bootstrap --replace` or `basedef host setup --yes --replace`. Pass **all** required `--env NAME` flags again. If values differ per Host, use separate commands with `--host`, for example `basedef --host edge host bootstrap --replace --env CF_API_TOKEN`. Verify the returned identities.
+3. Replace **every** agent using `basedef host bootstrap --replace` or `basedef host setup --yes --replace`. Pass **all** required `--env NAME` flags again. If values differ per Host, use separate commands with `--host`, for example `basedef --host api host bootstrap --replace --env CF_API_TOKEN`. Verify the returned identities.
 4. Run `basedef manifest apply` on all Hosts. This updates the approved configuration and infrastructure, **not** the existing workload containers.
 5. **Recreate all Services and accessories**, including callers without a Callsign. Use `basedef accessory reboot redis` for the example accessory, then deploy `inference` and `api` in dependency order. To reuse a prebuilt Service image, use `basedef deploy api -P --version v42` with the actual approved tag. A `restart` reuses the old container and cannot install the new network and DNS configuration.
 6. Inspect `basedef status` and `basedef switchboard routes` on each Host, then test the [private addresses](networking.md#addressing-and-traffic) from their callers and any ingress from outside.

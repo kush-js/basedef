@@ -50,10 +50,10 @@ These commands use the [downloadable example](examples/basedef.yml) from a based
 ```sh
 basedef -c docs/examples/basedef.yml manifest check
 basedef -c docs/examples/basedef.yml -d prod manifest check
-basedef -c docs/examples/basedef.yml -d prod --host data callsign redis
+basedef -c docs/examples/basedef.yml -d prod --host db callsign redis
 ```
 
-Expect `inference-demo: valid Manifest`, `inference-prod: valid Manifest` and `cache.data.wire:6379`. To see merged settings, run `basedef -c docs/examples/basedef.yml -d prod manifest` locally. Review the effective Base, SSH addresses, mounts, registry, public routes and grants. It includes public pins and unredacted clear values. It is **not** a live export or a safe transcript to post publicly.
+Expect `inference-demo: valid Manifest`, `inference-prod: valid Manifest` and `cache.db.wire:6379`. To see merged settings, run `basedef -c docs/examples/basedef.yml -d prod manifest` locally. Review the effective Base, SSH addresses, mounts, registry, public routes and grants. It includes public pins and unredacted clear values. It is **not** a live export or a safe transcript to post publicly.
 
 Validation catches invalid fields, missing destination files, unknown placement keys, conflicting Callsigns and incompatible TLS settings. It cannot establish whether you've chosen the right real server, an image exists, an app binds the port or a real credential works. It can accept a multi-Host configuration before enrollment; the agents need the actual peer pins to activate routes.
 
@@ -82,18 +82,18 @@ LOG_LEVEL: info
 For the adapted project, run from the project root. First record the current Release and decide whether its image is still available under an immutable tag.
 
 ```sh
-basedef --host edge service releases api
+basedef --host api service releases api
 basedef manifest check
-basedef --host edge manifest apply
-basedef --host edge secrets check
+basedef --host api manifest apply
+basedef --host api secrets check
 ```
 
 Apply updates the agent's settings, not the environment of a running process. To recreate `api` from the existing image, replace `v42` below with the approved tag:
 
 ```sh
-basedef --host edge deploy api -P --version v42 --skip-apply
-basedef --host edge status api
-basedef --host edge logs api -n 20
+basedef --host api deploy api -P --version v42 --skip-apply
+basedef --host api status api
+basedef --host api logs api -n 20
 ```
 
 Check the application-specific effect. A healthy process alone doesn't prove it uses the new setting. If changing shared Wire membership, routes or peer pins, apply to **all affected Hosts**, not just the one that runs the receiver. For the agent binary alone use [host upgrade](upgrading.md#upgrade-an-enrolled-host). Controller policy, the agent environment and a Host Tailscale port binding require `host bootstrap --replace`, not just Apply.

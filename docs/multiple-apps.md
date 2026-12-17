@@ -4,12 +4,12 @@
 
 **Use one Base and two Services** when your API and inference server belong to the same environment. They can live in different repositories, run on different machines and ship on different schedules. You don't need a Base per application.
 
-The API on `edge` calls `http://inference.wire:8000`. You can replace the API without restarting inference or changing that address. Already using two Bases? [Choose whether to connect them](#when-to-split-wires-or-bases) before changing your layout.
+The API on Host `api` calls `http://inference.wire:8000`. You can replace the API without restarting inference or changing that address. Already using two Bases? [Choose whether to connect them](#when-to-split-wires-or-bases) before changing your layout.
 
 ```mermaid
 flowchart LR
   subgraph Platform[Base: platform-prod]
-    A[api on edge] -->|inference.wire:8000| I[inference on gpu]
+    A[Host: api] -->|inference.wire:8000| I[Host: inference]
   end
 ```
 
@@ -19,12 +19,12 @@ Run `basedef init` in the project that owns the environment. Replace the starter
 
 [Download api-inference.yml](examples/api-inference.yml)
 
-Change the SSH destinations and registry repositories. The example expects each process to listen on its container interface (`0.0.0.0:3000` for the API, `0.0.0.0:8000` for inference) and return HTTP 2xx on `/health`. The API must actually read `INFERENCE_URL`; basedef sets the variable but doesn't modify your application. `gpu` is a Host name, not a request for GPU device access.
+Change the SSH destinations and registry repositories. The example expects each process to listen on its container interface (`0.0.0.0:3000` for the API, `0.0.0.0:8000` for inference) and return HTTP 2xx on `/health`. The API must actually read `INFERENCE_URL`; basedef sets the variable but doesn't modify your application. Host placement alone does not grant GPU device access.
 
 - **One Wire:** omitting `wires` on both Services joins them to `default`. `wire.transport: iroh` selects the transport between Hosts. Neither application port is published on a Host.
 - **One receiver:** `callsign: inference` plus `port: 8000` registers `inference.wire:8000`. The API can call it without its own Callsign. To allow calls back, add `callsign: api` to `services.api`, apply the change and use `api.wire:3000`. A Service key alone never creates a Wire name.
-- **One machine instead of two:** keep just `edge` in `hosts` and set both Services to `hosts: [edge]`. Use `address: local` for a local Docker Engine. The URL stays the same and the traffic stays local. Don't declare two Host names for one Engine.
-- **Public API, private model:** add [ingress](ingress.md) on `edge` routing your public hostname to `api` only. A proxy on the same Host can reach the API by its container port. A [remote proxy](load-balancers.md) also needs the API's Callsign.
+- **One machine instead of two:** keep just `api` in `hosts` and set both Services to `hosts: [api]`. Use `address: local` for a local Docker Engine. The URL stays the same and the traffic stays local. Don't declare two Host names for one Engine.
+- **Public API, private model:** add [ingress](ingress.md) on Host `api` routing your public hostname to the API Service only. A proxy on the same Host can reach the API by its container port. A [remote proxy](load-balancers.md) also needs the API's Callsign.
 
 For a runnable example using public images rather than your own API and model, follow the [three-Host lab](multi-host.md). For a database or persistent cache, add an [accessory](accessories.md), not a third Service that rolls on every unqualified Deploy.
 
@@ -35,12 +35,12 @@ Run from the project root. These first commands are local:
 ```sh
 basedef manifest check
 basedef callsign inference
-basedef --host gpu callsign inference
+basedef --host inference callsign inference
 ```
 
-Expect `inference.wire:8000` for the nearest ready placement and `inference.gpu.wire:8000` for `gpu` only. Skip the last command in the single-Host variant. These commands calculate addresses; they don't test reachability.
+Expect `inference.wire:8000` for the nearest ready placement and `inference.inference.wire:8000` for Host `inference` only. In the exact name, the first `inference` is the Callsign and the second is the Host key. Skip the last command in the single-Host variant. These commands calculate addresses; they don't test reachability.
 
-With Docker ready and SSH host keys verified, enroll both Hosts. For a fresh machine without Docker, use [Host setup](hosts.md) instead. If you're extending a running Base, bootstrap **only the new Host**, for example `basedef --host gpu host bootstrap`.
+With Docker ready and SSH host keys verified, enroll both Hosts. For a fresh machine without Docker, use [Host setup](hosts.md) instead. If you're extending a running Base, bootstrap **only the new Host**, for example `basedef --host inference host bootstrap`.
 
 ```sh
 basedef host bootstrap
@@ -59,13 +59,13 @@ This assumes the inference repository already has tag `model-v7`. Wait for `infe
 ```sh
 basedef deploy api -P --version api-v42 --skip-apply
 basedef status api
-basedef --host edge switchboard routes
+basedef --host api switchboard routes
 ```
 
 Test the path **from the API container**, not the laptop. If the API image includes `wget`:
 
 ```sh
-basedef --host edge service exec api wget -T 10 -qO- http://inference.wire:8000/health
+basedef --host api service exec api wget -T 10 -qO- http://inference.wire:8000/health
 ```
 
 Expect the model's health response. If the image has no shell tools, exercise an API operation that calls inference and check `basedef logs inference -n 20` for the request. Test a real prediction too: a health response alone doesn't prove model compatibility.
@@ -116,4 +116,4 @@ The Deploy jobs don't need the application source directories with `-P`. Set `AP
 
 An explicit membership list replaces `[default]`. Use `[default, compute]` on the API if it also needs a default-Wire dependency. Wire membership controls Switchboard routes, not direct access over a shared Docker bridge. Authenticate internal requests.
 
-If you already have two Bases, identical Wire names **do not** connect them. For one-way access, declare `compute` on both, join the respective workloads and exchange verified public **Wire** pins. In the API Base, the peer for `gpu` imports `{inference: 8000}`. In the model Base, the peer for `edge` exports `[inference]`. Apply both Manifests. The API then calls `http://inference.compute.wire:8000`. Cross-Base links require a named Wire and iroh; they grant no deployment access. Follow the [two-Base configuration](networking.md#connect-two-bases) for the complete peer entries and revocation steps.
+If you already have two Bases, identical Wire names **do not** connect them. For one-way access, declare `compute` on both, join the respective workloads and exchange verified public **Wire** pins. In the API Base, the peer for `inference` imports `{inference: 8000}`. In the model Base, the peer for `api` exports `[inference]`. Apply both Manifests. The API then calls `http://inference.compute.wire:8000`. Cross-Base links require a named Wire and iroh; they grant no deployment access. Follow the [two-Base configuration](networking.md#connect-two-bases) for the complete peer entries and revocation steps.

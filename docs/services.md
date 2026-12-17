@@ -8,11 +8,11 @@ Have two different images or repositories instead? [Run an API and inference ser
 
 ## Add a worker to the API project
 
-Start with the [three-Host example](examples/basedef.yml) adapted to your project as `basedef/basedef.yml`. Keep `api` on `edge`, `inference` on `gpu` and `redis` on `data`. Add **this entry under `services`**, alongside `api`. This assumes your API image also contains a long-running `/app/bin/worker` that consumes the `reports` queue, accepts `REDIS_URL` and can run as UID 1000.
+Start with the [three-Host example](examples/basedef.yml) adapted to your project as `basedef/basedef.yml`. Keep `api` and `inference` on Hosts with the same names and `redis` on `db`. Add **this entry under `services`**, alongside `api`. This assumes your API image also contains a long-running `/app/bin/worker` that consumes the `reports` queue, accepts `REDIS_URL` and can run as UID 1000.
 
 ```yaml
 worker:
-  hosts: [edge]
+  hosts: [api]
   artifact: registry.example.org/team/api
   builder: {context: ./api, dockerfile: ./api/Dockerfile}
   cmd: ["/app/bin/worker", "--queue", "reports"]
@@ -47,7 +47,7 @@ cmd: ["/bin/sh", "-c", 'exec /app/bin/worker --queue "${QUEUE:-reports}"']
 
 Configure the API **inside the container** to listen on `0.0.0.0:3000`, not only `127.0.0.1`. `port: 3000` tells the agent where to connect; it doesn't configure the process, set a `PORT` variable or publish a Host port. Replicas can all listen on 3000 because they have separate container addresses.
 
-- **Receive:** `callsign: api` plus `port: 3000` registers `api.wire:3000` and `api.edge.wire:3000` on the default Wire. A port alone allows a readiness check but no inbound Wire route. A Callsign alone reserves a name without a listener. [Public ingress](ingress.md) is separate.
+- **Receive:** `callsign: api` plus `port: 3000` registers `api.wire:3000` and `api.api.wire:3000` on the default Wire. A port alone allows a readiness check but no inbound Wire route. A Callsign alone reserves a name without a listener. [Public ingress](ingress.md) is separate.
 - **Call:** the worker needs neither field. It joins `[default]` by omission and can call `cache.wire:6379` because `redis` joins that Wire and receives as `cache`. For a named Wire, [join both ends](networking.md#addressing-and-traffic). An explicit `wires` list replaces the default; `wires: []` without a Callsign opts out of Wire access, not all container networking.
 
 ## Decide what ready means
@@ -60,9 +60,9 @@ Every candidate replica on that Host must pass in one round. The default budget 
 
 ## Size replicas and storage for overlap
 
-`replicas` defaults to one **per Host**. Two on `edge` means two workers, each limited to half a CPU and 536870912 bytes (512 MiB). Those are positive limits, not reservations. Two on each of two Hosts would mean four workers. `boot.limit` batches Hosts, not containers.
+`replicas` defaults to one **per Host**. Two on `api` means two workers, each limited to half a CPU and 536870912 bytes (512 MiB). Those are positive limits, not reservations. Two on each of two Hosts would mean four workers. `boot.limit` batches Hosts, not containers.
 
-During a normal Deploy, two old and two new workers can consume jobs on `edge` at once, even before readiness succeeds. Leave capacity for both, make processing safe to retry and handle shutdown within `boot.stop_timeout`. `boot.drain` delays stopping the old replicas; it doesn't pause consumers or wait for a queue to empty.
+During a normal Deploy, two old and two new workers can consume jobs on `api` at once, even before readiness succeeds. Leave capacity for both, make processing safe to retry and handle shutdown within `boot.stop_timeout`. `boot.drain` delays stopping the old replicas; it doesn't pause consumers or wait for a queue to empty.
 
 For an API that reads static assets and supports concurrent cache writers, add this fragment under `services.api`:
 
@@ -82,13 +82,13 @@ With enrolled Hosts, working dependencies and the example's secrets in place, re
 basedef manifest check
 basedef manifest apply
 basedef build push api --version v42
-basedef --host edge deploy api -P --version v42
-basedef --host edge service boot worker --version v42
-basedef --host edge status worker
-basedef --host edge service releases worker
-basedef --host edge logs worker -n 30
+basedef --host api deploy api -P --version v42
+basedef --host api service boot worker --version v42
+basedef --host api status worker
+basedef --host api service releases worker
+basedef --host api logs worker -n 30
 ```
 
-A bare `deploy` processes Services separately, even with a shared repository. `boot` and `reboot` both create a prebuilt Release. To change the count, edit `replicas`, apply and run `basedef --host edge service reboot worker --version v42` for that published tag. Apply changes desired counts and probes immediately; it doesn't resize containers. A port or path change can therefore make the old Release fail checks before the new one starts.
+A bare `deploy` processes Services separately, even with a shared repository. `boot` and `reboot` both create a prebuilt Release. To change the count, edit `replicas`, apply and run `basedef --host api service reboot worker --version v42` for that published tag. Apply changes desired counts and probes immediately; it doesn't resize containers. A port or path change can therefore make the old Release fail checks before the new one starts.
 
-For a maintenance pause, use `basedef --host edge service stop worker`, then `basedef --host edge service start worker`. `restart` interrupts the same containers; none of these picks up a new environment. If a candidate fails, inspect the current Release before [retrying or rolling back](deployments.md#rolling-back-safely). **Removal is destructive:** `service remove worker --yes` discards all recorded worker Releases on the selected Hosts. [Remove before dropping a placement](operations.md#move-or-retire-a-workload).
+For a maintenance pause, use `basedef --host api service stop worker`, then `basedef --host api service start worker`. `restart` interrupts the same containers; none of these picks up a new environment. If a candidate fails, inspect the current Release before [retrying or rolling back](deployments.md#rolling-back-safely). **Removal is destructive:** `service remove worker --yes` discards all recorded worker Releases on the selected Hosts. [Remove before dropping a placement](operations.md#move-or-retire-a-workload).

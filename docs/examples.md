@@ -46,7 +46,9 @@ basedef logs web --lines 10
 
 ## Connect three Hosts
 
-The API runs on `edge`, inference on `gpu` and Redis on `data`. All three join the default Wire and explicitly receive as `api`, `inference` and `cache`. The API dials `inference.wire:8000` and `cache.wire:6379` over iroh. To target only `data`, use `cache.data.wire:6379`. `redis` is the accessory key for CLI commands, not its DNS name. No reverse proxy or public application port is required.
+Host keys name machines; Service keys name applications. Here the `api` and `inference` Services run on Hosts with the same names. Redis runs on `db`: `redis` is the accessory key for CLI commands and `cache` is its Callsign.
+
+All three workloads join the default Wire and explicitly receive as `api`, `inference` and `cache`. The API dials `inference.wire:8000` and `cache.wire:6379` over iroh. To target only the Redis placement on `db`, use `cache.db.wire:6379`. No reverse proxy or public application port is required.
 
 See [Wire addressing](networking.md#addressing-and-traffic) to restrict callers to a named Wire, or [connect two Bases](networking.md#connect-two-bases) without granting deployment access.
 
@@ -71,6 +73,6 @@ Provide `SESSION_KEY` in `basedef/secrets` for the Base Manifest. For `-d prod`,
 
 ```sh
 basedef -d prod status api
-basedef -d prod --host edge ingress logs --tunnel -n 20
+basedef -d prod --host api ingress logs --tunnel -n 20
 curl -fsS https://api.example.org/health
 ```

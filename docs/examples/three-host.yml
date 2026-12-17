@@ -6,9 +6,9 @@ sites:
   cloud: {}
   lab: {}
 hosts:
-  edge: {address: deploy@edge.example.org, site: cloud}
-  gpu: {address: deploy@gpu.example.org, site: lab}
-  data: {address: deploy@data.example.org, site: cloud}
+  api: {address: deploy@api.ssh.example.org, site: cloud}
+  inference: {address: deploy@inference.ssh.example.org, site: lab}
+  db: {address: deploy@db.ssh.example.org, site: cloud}
 control: {transport: iroh}
 wire: {transport: iroh}
 wires:
@@ -16,14 +16,14 @@ wires:
   state: {}
 services:
   inference:
-    hosts: [gpu]
+    hosts: [inference]
     artifact: nginx:alpine
     callsign: model
     wires: [compute]
     port: 80
     health: {path: /}
   api:
-    hosts: [edge]
+    hosts: [api]
     artifact: nginx:alpine
     replicas: 2
     callsign: api
@@ -46,7 +46,7 @@ services:
         exec nginx -g 'daemon off;'
 accessories:
   redis:
-    hosts: [data]
+    hosts: [db]
     artifact: redis:7-alpine
     callsign: cache
     wires: [state]

@@ -20,7 +20,7 @@ The local, SSH and Tailscale paths invoke the agent's private control socket via
 
 ### Bootstrap with Tailscale, then deploy over iroh
 
-Leave `hosts.edge.address` set to the tailnet SSH destination, such as `deploy@edge`. Use `control.transport: iroh` and `wire.transport: iroh`. From a laptop on the tailnet, run `basedef host bootstrap` with Docker installed. Review the public pins and distribute the approved Manifest and pins to CI. Configure a scoped Deploy grant before using it. The runner doesn't need SSH, tailnet access or a public IP for the Host. Keep the SSH path for intentional bootstrap or replacement.
+Leave `hosts.api.address` set to the tailnet SSH destination, such as `deploy@api`. Use `control.transport: iroh` and `wire.transport: iroh`. From a laptop on the tailnet, run `basedef host bootstrap` with Docker installed. Review the public pins and distribute the approved Manifest and pins to CI. Configure a scoped Deploy grant before using it. The runner doesn't need SSH, tailnet access or a public IP for the Host. Keep the SSH path for intentional bootstrap or replacement.
 
 Separately, configure public DNS at your provider or opt into [Cloudflare address management](cloudflare.md#manage-public-dns-automatically). Public IP discovery runs on the ingress agent, not the CI runner. A private application or Cloudflare Tunnel doesn't need public origin address records.
 
@@ -42,6 +42,7 @@ Replace the example ID before checking the Manifest. `service` and `expires` (Un
 
 | Scope | Remote operations |
 | --- | --- |
+| `wire` | [Laptop Wire access](wire-join.md) to registered TCP routes; not control RPC or permission to deploy. Restrict a wire-only grant with `wire` and `service`. |
 | `read` | Status, Release history, logs, routes, audit, secret status, lock status and Host identity |
 | `deploy` | Pull or deploy a registry version of an approved workload, including prebuilt `boot` and `reboot`; no local-image selection |
 | `exec` | Execute a command inside the workload. Treat as access to all its secrets. |
@@ -113,7 +114,7 @@ jobs:
           persist-credentials: false
       - name: Install basedef
         env:
-          BASEDEF_VERSION: v0.12.0
+          BASEDEF_VERSION: v0.13.0
         run: |
           curl -fsSL "https://raw.githubusercontent.com/kush-js/basedef/$BASEDEF_VERSION/install.sh" -o "$RUNNER_TEMP/install.sh"
           sh "$RUNNER_TEMP/install.sh"

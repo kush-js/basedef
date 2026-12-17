@@ -2,7 +2,7 @@
 
 [Docs](README.md) · [Builders](builders.md) · [Secret sources](secrets.md) · [Control and CI](control-and-ci.md)
 
-Why can CI push `api:v42` while `edge` can't pull it? There are three separate permissions: the builder writes to the registry, the operator requests a Deploy, and the Host reads from the registry. A successful push tests only the first. Give the builder a writer account and the Hosts a separate read-only account.
+Why can CI push `api:v42` while the `api` Host can't pull it? There are three separate permissions: the builder writes to the registry, the operator requests a Deploy, and the Host reads from the registry. A successful push tests only the first. Give the builder a writer account and the Hosts a separate read-only account.
 
 ## Configure private pulls
 
@@ -17,8 +17,8 @@ registry:
 
 The Manifest has one registry credential. `server` is a hostname with an optional port, without a scheme, path or trailing slash. It never prefixes or rewrites `artifact`. The agent compares the part of the image **before the first slash** to `server` exactly.
 
-- `registry.example.org/team/api` on `edge` and `registry.example.org/team/inference` on `gpu` both match. Grant the account read access to both repositories. All matching repositories share this identity; it isn't scoped by a path such as `team/`.
-- The `redis:7-alpine` accessory on `data` doesn't match. Its pull receives no credentials from this block. Neither would `team/api` or `mirror.example.org/team/api`.
+- `registry.example.org/team/api` on Host `api` and `registry.example.org/team/inference` on Host `inference` both match. Grant the account read access to both repositories. All matching repositories share this identity; it isn't scoped by a path such as `team/`.
+- The `redis:7-alpine` accessory on `db` doesn't match. Its pull receives no credentials from this block. Neither would `team/api` or `mirror.example.org/team/api`.
 - For a registry on port 5443, use `server: registry.example.org:5443` **and** `artifact: registry.example.org:5443/team/api` for the API. The `:5443` is part of the server, not a Release tag. Change every intended repository and builder login to match.
 
 For the original hostname, store `REGISTRY_PULL_PASSWORD` alongside `SESSION_KEY` in the operator's private `basedef/secrets`. Keep that file out of Git and Docker builds. An administrator can now review and install the configuration:
@@ -29,7 +29,7 @@ basedef manifest
 basedef manifest apply
 ```
 
-Apply sends the **whole** Manifest to selected agents and can reconcile infrastructure. Review unrelated edits first. Dotenv values are scoped per Host: in this example `edge` and `gpu` receive the registry value; `data` doesn't. The agent stores its private [dotenv snapshot](secrets.md) and resolves the password for each matching pull. It supplies authentication to the Docker Engine for that request, not to the Service environment. A login in a laptop or Host user's shell is not the agent's credential.
+Apply sends the **whole** Manifest to selected agents and can reconcile infrastructure. Review unrelated edits first. Dotenv values are scoped per Host: in this example `api` and `inference` receive the registry value; `db` doesn't. The agent stores its private [dotenv snapshot](secrets.md) and resolves the password for each matching pull. It supplies authentication to the Docker Engine for that request, not to the Service environment. A login in a laptop or Host user's shell is not the agent's credential.
 
 ## Keep push credentials on the builder
 
@@ -44,7 +44,7 @@ Use the same Docker client configuration for login and Buildx. The writer may al
 
 ### When basedef runs Docker login
 
-`basedef registry login` is an explicit **local** login as `registry.username`. It passes the password over stdin to Docker. With the example it would install the **pull** account on the workstation, potentially replacing the writer. Only run it when you want that identity there. `--host edge` doesn't make it a remote login.
+`basedef registry login` is an explicit **local** login as `registry.username`. It passes the password over stdin to Docker. With the example it would install the **pull** account on the workstation, potentially replacing the writer. Only run it when you want that identity there. `--host api` doesn't make it a remote login.
 
 - `dotenv://NAME` reads the operator's file, respecting `-d` and `secrets.env_file`. For example, `basedef -d prod registry login` uses the production overlay and, by default, `basedef/secrets-common` then `basedef/secrets.prod`.
 - `env://NAME` reads an exported **operator** variable for login. For a Host pull the same reference reads the **agent's** environment, which is provisioned separately.
@@ -57,11 +57,11 @@ There is also **automatic login**. After `pre-build`, before each build that pus
 Once `v42` exists, check the installed references as an administrator, then ask the Host to fetch the image:
 
 ```sh
-basedef --host edge secrets check
-basedef --host edge build pull api --version v42
+basedef --host api secrets check
+basedef --host api build pull api --version v42
 ```
 
-`secrets check` resolves all applicable references on `edge`; it doesn't ask the registry to accept them. `build pull` requires Deploy access, writes to the Host image store and creates no Release. The CLI prints its local image selection, but the agent constructs the actual image from the **installed** repository and requested version. If the repository changed, compare against the last approved Apply. `deploy api -P --version v42` will pull again.
+`secrets check` resolves all applicable references on `api`; it doesn't ask the registry to accept them. `build pull` requires Deploy access, writes to the Host image store and creates no Release. The CLI prints its local image selection, but the agent constructs the actual image from the **installed** repository and requested version. If the repository changed, compare against the last approved Apply. `deploy api -P --version v42` will pull again.
 
 ## Identify the failing step
 

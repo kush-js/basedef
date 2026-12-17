@@ -2,13 +2,13 @@
 
 [Docs](README.md) · [Access and CI](control-and-ci.md) · [Controller grants](access-policy.md) · [Registry access](registry.md)
 
-How do you ship a reviewed commit to `edge` without giving the publisher Host access or the Deploy job a registry password? Use two clean runners. With `BASEDEF_DEPLOY_TOKEN` or `BASEDEF_GITHUB_AUDIENCE` the CLI automatically skips Manifest Apply. The first job pushes `api` under a write-once commit tag. The second requests a Deploy of that tag over iroh. The agent pulls with its own credentials and starts the Service using its **installed** Manifest.
+How do you ship a reviewed commit to Host `api` without giving the publisher Host access or the Deploy job a registry password? Use two clean runners. With `BASEDEF_DEPLOY_TOKEN` or `BASEDEF_GITHUB_AUDIENCE` the CLI automatically skips Manifest Apply. The first job pushes `api` under a write-once commit tag. The second requests a Deploy of that tag over iroh. The agent pulls with its own credentials and starts the Service using its **installed** Manifest.
 
 For [two application repositories sharing one Base](multiple-apps.md#one-repository-or-two), use a grant and a named Deploy per Service. Give both Deploy jobs the same reviewed Manifest and public pins, not independent partial Manifests to apply.
 
 ## Prepare the registry and Host
 
-Use the [example Manifest](examples/basedef.yml) as `basedef/basedef.yml` in the application repository. This recipe uses the Base `inference-demo` without an overlay, a Linux amd64 `edge` and `./api/Dockerfile`. It gives `api` a **different registry hostname** from `inference` so only `edge` needs this pull credential. Merge the following into the existing top-level keys; keep the other Service settings and any intended controller grants.
+Use the [example Manifest](examples/basedef.yml) as `basedef/basedef.yml` in the application repository. This recipe uses the Base `inference-demo` without an overlay, a Linux amd64 Host named `api` and `./api/Dockerfile`. It gives `api` a **different registry hostname** from `inference` so only the API Host needs this pull credential. Merge the following into the existing top-level keys; keep the other Service settings and any intended controller grants.
 
 ```yaml
 services:
@@ -42,14 +42,14 @@ basedef manifest check
 basedef lock status
 # Proceed only when all selected Hosts are free.
 basedef manifest apply
-basedef --host edge secrets check
+basedef --host api secrets check
 ```
 
 `secrets check` verifies references, not registry acceptance. Commit the reviewed Manifest and public `basedef/inference-demo.pins.yml`. If using [a destination](destinations.md), use its Base, audience, secrets and pins and pass `-d` consistently, including when issuing tokens.
 
 ## Publish and deploy with GitHub Actions
 
-Save as `.github/workflows/ship-api.yml` on the default branch. Set the repository variable `BASEDEF_V0120_SHA256` to the independently reviewed 64-digit checksum of the compressed Linux x86-64 asset from that Release. An unset or incorrect checksum fails installation. Dispatch from `main`. The [checkout revision](https://github.com/actions/checkout/releases/tag/v7.0.1) and compressed [v0.12.0 Linux x86-64 binary](https://github.com/kush-js/basedef/releases/tag/v0.12.0) are pinned. The YAML aliases repeat those steps on a **fresh** runner, not the previous runner's Docker login.
+Save as `.github/workflows/ship-api.yml` on the default branch. Set the repository variable `BASEDEF_V0130_SHA256` to the independently reviewed 64-digit checksum of the compressed Linux x86-64 asset from that Release. An unset or incorrect checksum fails installation. Dispatch from `main`. The [checkout revision](https://github.com/actions/checkout/releases/tag/v7.0.1) and compressed [v0.13.0 Linux x86-64 binary](https://github.com/kush-js/basedef/releases/tag/v0.13.0) are pinned. The YAML aliases repeat those steps on a **fresh** runner, not the previous runner's Docker login.
 
 ```yaml
 name: Ship API
@@ -60,8 +60,8 @@ concurrency:
   group: inference-demo-api
   cancel-in-progress: false
 env:
-  CLI_URL: https://github.com/kush-js/basedef/releases/download/v0.12.0/basedef-x86_64-unknown-linux-musl.gz
-  CLI_SHA256: ${{ vars.BASEDEF_V0120_SHA256 }}
+  CLI_URL: https://github.com/kush-js/basedef/releases/download/v0.13.0/basedef-x86_64-unknown-linux-musl.gz
+  CLI_SHA256: ${{ vars.BASEDEF_V0130_SHA256 }}
 jobs:
   publish:
     if: github.ref == 'refs/heads/main'
@@ -149,7 +149,7 @@ Destroy the job's secret mount on exit. Token creation is local; success doesn't
 On a CLI that lists the [automation flags](commands.md#automation-and-internal-entry-points), run a local plan with the job's selectors and explicit image tag:
 
 ```sh
-basedef --json --host edge deploy api -P --version "$APPROVED_SHA" --skip-apply --dry-run
+basedef --json --host api deploy api -P --version "$APPROVED_SHA" --skip-apply --dry-run
 ```
 
 Require `ok: true`, the expected Base, repository, version and target list, and `apply_hosts: []` for a code-only job. A plan doesn't prove access. Run the authorized command separately with `--jsonl` instead of `--json` and without `--dry-run` for live progress. Preserve the process exit code and keep stderr separate. Never retry a failed rollout just because stdout was interrupted.
@@ -159,8 +159,8 @@ Require `ok: true`, the expected Base, repository, version and target list, and 
 Use a workstation or independent monitor outside GitHub Actions with its own [read grant for `api`](access-policy.md), no Deploy variables and the same public pins:
 
 ```sh
-basedef --host edge status api
-basedef --host edge service releases api
+basedef --host api status api
+basedef --host api service releases api
 ```
 
 Check the current version against the approved SHA and confirm healthy replicas; Status can exit successfully while reporting degradation. The recorded Docker image ID isn't necessarily the registry manifest digest. Test a real request from an authorized Wire client. Neither Deploy credential allows Status, and GitHub Actions doesn't fall back to an ordinary controller for iroh requests.
@@ -169,5 +169,5 @@ Check the current version against the approved SHA and confirm healthy replicas;
 
 - **No token or conflicting credentials:** set exactly one of `BASEDEF_GITHUB_AUDIENCE` and `BASEDEF_DEPLOY_TOKEN`. Check job-level `id-token: write`; let GitHub supply the request URL and token. The CLI binds the audience to each connection. Don't construct or log JWTs.
 - **`control request denied`:** check enrolled policy, exact workflow ref, environment, audience, Host time and HTTPS access to `token.actions.githubusercontent.com/.well-known/jwks`. Signing-key lookups, including misses, are cached for 60 seconds. Check issuer scope and expiry for a non-GitHub token.
-- **Deploy lock refused or lost:** ask a Host-wide reader to check `basedef --host edge lock status` and [inspect each target](recovery.md#establish-what-is-serving). A Service's Deploy grant covers its automatic reservation. Don't add manual lock commands or grant CI admin access.
+- **Deploy lock refused or lost:** ask a Host-wide reader to check `basedef --host api lock status` and [inspect each target](recovery.md#establish-what-is-serving). A Service's Deploy grant covers its automatic reservation. Don't add manual lock commands or grant CI admin access.
 - **Pull or rollout failure:** confirm the installed repository, tag, platform and Host pull account. A Deploy principal can use `basedef build pull api --version "$APPROVED_SHA"` to test a pull without activation. A disconnect or failed post-deploy hook doesn't undo accepted work. Check [partial rollouts](operations.md#recover-a-partial-rollout); leave Apply, maintenance lock changes and rollback to an administrator.

@@ -1,3 +1,5 @@
+mod laptop;
+
 use std::{
     collections::{BTreeMap, BTreeSet},
     net::{Ipv4Addr, SocketAddr},
@@ -11,7 +13,7 @@ use std::{
 use anyhow::{Context as _, Result, bail, ensure};
 use iroh::{
     Endpoint, EndpointId, SecretKey,
-    endpoint::{Connection, QuicTransportConfig, RecvStream, SendStream, presets},
+    endpoint::{Connection, RecvStream, SendStream, presets},
 };
 use tokio::{
     io::{self, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, copy_bidirectional},
@@ -23,7 +25,7 @@ use tokio::{
 use tokio_rustls::{TlsConnector, client::TlsStream, rustls::pki_types::ServerName};
 
 use super::{
-    PEER_PORT, SOCKS_PORT, Transport,
+    PEER_PORT, SOCKS_PORT, Transport, join,
     sidecars::{Destination, Topology},
     tls,
 };
@@ -127,13 +129,25 @@ enum Backend {
     Layer3(Box<TlsStream<TcpStream>>),
 }
 
+impl join::Reset for Backend {
+    fn reset(&mut self) {
+        match self {
+            Self::Local(stream) => join::Reset::reset(stream),
+            Self::Iroh(stream) => join::Reset::reset(stream),
+            Self::Layer3(stream) => join::Reset::reset(stream.get_mut().0),
+        }
+    }
+}
+
 impl Backend {
     async fn relay<S: AsyncRead + AsyncWrite + Unpin>(self, stream: &mut S) -> Result<()> {
-        match self {
-            Self::Local(mut backend) => copy_bidirectional(stream, &mut backend).await?,
-            Self::Iroh(mut backend) => copy_bidirectional(stream, &mut backend).await?,
-            Self::Layer3(mut backend) => copy_bidirectional(stream, &mut backend).await?,
+        let mut transfer = join::Transfer::new(self);
+        match &mut transfer.inner {
+            Self::Local(backend) => copy_bidirectional(stream, backend).await?,
+            Self::Iroh(backend) => copy_bidirectional(stream, backend).await?,
+            Self::Layer3(backend) => copy_bidirectional(stream, backend).await?,
         };
+        transfer.finish();
         Ok(())
     }
 }
@@ -263,16 +277,26 @@ impl Route {
     }
 }
 
-#[derive(Clone)]
 enum Target {
     Nearest,
     Local,
     Remote(Arc<Peer>),
 }
 
+// Both bridge listeners and authorized laptop streams select the very same
+// placement. `workload` is the Service or accessory key, never its Callsign;
+// an explicit import has no local workload to match a Service-scoped grant.
+struct Call {
+    key: Arc<str>,
+    scope: Arc<str>,
+    workload: Option<Arc<str>>,
+    target: Target,
+}
+
 struct Directory {
     ctx: Context,
-    services: BTreeMap<String, Route>,
+    services: BTreeMap<Arc<str>, Route>,
+    calls: BTreeMap<join::Route, Arc<Call>>,
     allowed: BTreeSet<EndpointId>,
     exports: BTreeMap<EndpointId, BTreeSet<String>>,
     slots: Arc<Semaphore>,
@@ -309,6 +333,7 @@ async fn respond<S: AsyncRead + AsyncWrite + Unpin>(
 }
 
 async fn serve_iroh(endpoint: Endpoint, directory: Arc<Directory>) {
+    let gateway = endpoint.id();
     let mut sessions = JoinSet::new();
     loop {
         tokio::select! {
@@ -322,6 +347,10 @@ async fn serve_iroh(endpoint: Endpoint, directory: Arc<Directory>) {
                 let directory = directory.clone();
                 sessions.spawn(async move {
                     let Ok(Ok(conn)) = timeout(SETUP, async { incoming.await }).await else { return; };
+                    if conn.alpn() == join::ALPN {
+                        let _ = laptop::serve(conn, gateway, &directory).await;
+                        return;
+                    }
                     let id = conn.remote_id();
                     let foreign = if directory.allowed.contains(&id) {
                         None
@@ -336,7 +365,10 @@ async fn serve_iroh(endpoint: Endpoint, directory: Arc<Directory>) {
                         let directory = directory.clone();
                         tokio::spawn(async move {
                             let _permit = permit;
-                            let _ = respond(io::join(recv, send), directory, foreign).await;
+                            let mut stream = join::Transfer::new(io::join(recv, send));
+                            if respond(&mut stream.inner, directory, foreign).await.is_ok() {
+                                stream.finish();
+                            }
                         });
                     }
                 });
@@ -450,7 +482,10 @@ impl Switchboard {
         let key = super::wire_key(ctx)?;
         let endpoint = Endpoint::builder(presets::Minimal)
             .secret_key(key.clone())
-            .alpns(vec![format!("basedef/wire/2/{}", m.base).into_bytes()])
+            .alpns(vec![
+                format!("basedef/wire/2/{}", m.base).into_bytes(),
+                join::ALPN.to_vec(),
+            ])
             .portmapper_config(PortmapperConfig::Disabled)
             .net_report_config(NetReportConfig::minimal())
             .clear_ip_transports()
@@ -467,7 +502,7 @@ impl Switchboard {
             inbound: Ipv4Addr::LOCALHOST,
             destinations: BTreeMap::new(),
         };
-        self.apply(ctx, m, topology, Some(key)).await
+        self.apply(ctx, m, topology, key).await
     }
 
     pub(super) async fn apply(
@@ -475,7 +510,7 @@ impl Switchboard {
         ctx: &Context,
         m: &Manifest,
         mut topology: Topology,
-        key: Option<SecretKey>,
+        key: SecretKey,
     ) -> Result<()> {
         let placements = super::entries(m)?;
         let sites: Vec<_> = m
@@ -490,6 +525,7 @@ impl Switchboard {
             .map(|i| &i.routes);
         let plan = serde_json::to_vec(&(
             &m.base,
+            &ctx.policy.controllers,
             &m.wire,
             &m.wires,
             &topology,
@@ -510,107 +546,108 @@ impl Switchboard {
         let mut exports = BTreeMap::<EndpointId, BTreeSet<String>>::new();
         let mut foreign = BTreeMap::new();
         let alpn: Arc<[u8]> = format!("basedef/wire/2/{}", m.base).into_bytes().into();
-        if let Some(key) = key {
-            let id_here = key.public();
-            let tls = if m.wire.transport != Transport::Iroh && m.hosts.len() > 1 {
-                next.tunnel = Some(bind(self.tunnel.as_ref(), topology.inbound, PEER_PORT).await?);
-                Some(tls::Identity::new(&key, &alpn)?)
-            } else {
-                None
+        let id_here = key.public();
+        let tls = if m.wire.transport != Transport::Iroh && m.hosts.len() > 1 {
+            next.tunnel = Some(bind(self.tunnel.as_ref(), topology.inbound, PEER_PORT).await?);
+            Some(tls::Identity::new(&key, &alpn)?)
+        } else {
+            None
+        };
+        // One pinned Endpoint, also on single-Host and layer-3 Wires. Adding
+        // the join protocol never adds a Host to the iroh peer allowlist.
+        let endpoint = match &self.endpoint {
+            Some(ep) if ep.id() == id_here && !ep.is_closed() => ep.clone(),
+            _ => {
+                Endpoint::builder(presets::N0)
+                    .secret_key(key)
+                    .alpns(vec![alpn.to_vec(), join::ALPN.to_vec()])
+                    .transport_config(join::transport()?)
+                    .bind()
+                    .await?
+            }
+        };
+        for (scope, network) in &m.wires {
+            for (host, peer) in &network.peers {
+                let id = peer.key.parse::<EndpointId>()?;
+                ensure!(id != id_here, "cannot peer a Base with itself");
+                for alias in &peer.exports {
+                    let entry = placements
+                        .iter()
+                        .find(|entry| {
+                            entry.scope == scope && entry.alias == alias && entry.workload.is_some()
+                        })
+                        .context("unknown Wire export")?;
+                    if entry.hosts.contains(&ctx.host.as_str()) {
+                        exports.entry(id).or_default().insert(entry.key());
+                    }
+                }
+                if !peer.imports.is_empty() {
+                    foreign.insert(
+                        (scope.as_str(), host.as_str()),
+                        Arc::new(Peer::Iroh {
+                            endpoint: endpoint.clone(),
+                            id,
+                            alpn: format!("basedef/wire/2/{}", peer.base).into_bytes().into(),
+                            connection: Mutex::new(None),
+                        }),
+                    );
+                }
+            }
+        }
+        for (host, pin) in &m.wire.peers {
+            if host == &ctx.host {
+                continue;
+            }
+            let id = pin.parse::<EndpointId>()?;
+            allowed.insert(id);
+            let peer = match &tls {
+                None => Peer::Iroh {
+                    endpoint: endpoint.clone(),
+                    id,
+                    alpn: alpn.clone(),
+                    connection: Mutex::new(None),
+                },
+                Some(identity) => Peer::Layer3 {
+                    destination: topology
+                        .destinations
+                        .remove(host)
+                        .context("missing Wire transport address")?,
+                    connector: identity.connector(id)?,
+                },
             };
-            if m.wire.transport == Transport::Iroh || m.wires.values().any(|w| !w.peers.is_empty())
-            {
-                next.endpoint = Some(match &self.endpoint {
-                    Some(ep) if ep.id() == id_here && !ep.is_closed() => ep.clone(),
-                    _ => {
-                        Endpoint::builder(presets::N0)
-                            .secret_key(key)
-                            .alpns(vec![alpn.to_vec()])
-                            .transport_config(
-                                // A killed Host cannot send a close frame. Detect
-                                // it without timing out quiet, healthy TCP pools.
-                                QuicTransportConfig::builder()
-                                    .keep_alive_interval(Duration::from_secs(3))
-                                    .max_idle_timeout(Some(Duration::from_secs(10).try_into()?))
-                                    .build(),
-                            )
-                            .bind()
-                            .await?
-                    }
-                });
-                for (scope, network) in &m.wires {
-                    for (host, peer) in &network.peers {
-                        let id = peer.key.parse::<EndpointId>()?;
-                        ensure!(id != id_here, "cannot peer a Base with itself");
-                        for alias in &peer.exports {
-                            let entry = placements
-                                .iter()
-                                .find(|entry| {
-                                    entry.scope == scope
-                                        && entry.alias == alias
-                                        && entry.workload.is_some()
-                                })
-                                .context("unknown Wire export")?;
-                            if entry.hosts.contains(&ctx.host.as_str()) {
-                                exports.entry(id).or_default().insert(entry.key());
-                            }
-                        }
-                        if !peer.imports.is_empty() {
-                            foreign.insert(
-                                (scope.as_str(), host.as_str()),
-                                Arc::new(Peer::Iroh {
-                                    endpoint: next.endpoint.as_ref().unwrap().clone(),
-                                    id,
-                                    alpn: format!("basedef/wire/2/{}", peer.base)
-                                        .into_bytes()
-                                        .into(),
-                                    connection: Mutex::new(None),
-                                }),
-                            );
-                        }
-                    }
-                }
-            }
-            for (host, pin) in &m.wire.peers {
-                if host == &ctx.host {
-                    continue;
-                }
-                let id = pin.parse::<EndpointId>()?;
-                allowed.insert(id);
-                let peer = match &tls {
-                    None => Peer::Iroh {
-                        endpoint: next.endpoint.as_ref().unwrap().clone(),
-                        id,
-                        alpn: alpn.clone(),
-                        connection: Mutex::new(None),
-                    },
-                    Some(identity) => Peer::Layer3 {
-                        destination: topology
-                            .destinations
-                            .remove(host)
-                            .context("missing Wire transport address")?,
-                        connector: identity.connector(id)?,
-                    },
-                };
-                peers.insert(host.clone(), Arc::new(peer));
-            }
-            if let Some(identity) = tls {
-                acceptor = Some(identity.acceptor(allowed.iter().copied().collect())?);
-                // A federation endpoint must not bypass the chosen intra-Base transport.
-                allowed.clear();
-            }
+            peers.insert(host.clone(), Arc::new(peer));
+        }
+        if let Some(identity) = tls {
+            acceptor = Some(identity.acceptor(allowed.iter().copied().collect())?);
+            // A federation endpoint must not bypass the chosen intra-Base transport.
+            allowed.clear();
         }
         let records = ctx.wire.directory(&ctx.root, &placements)?;
         ctx.wire.configure(&records).await?;
         let mut services = BTreeMap::new();
-        let mut calls = Vec::with_capacity(records.len());
+        let mut calls = BTreeMap::new();
         let local_site = m.hosts[&ctx.host].site.as_deref();
         let mut proxy_routes = Vec::new();
         for entry in placements {
             let mut route = Route::default();
             let key: Arc<str> = entry.key().into();
-            let ip = records[&entry.address(None)].0;
-            calls.push((ip, entry.port, key.clone(), entry.scope, Target::Nearest));
+            let scope: Arc<str> = entry.scope.into();
+            let workload: Option<Arc<str>> = entry.workload.map(Into::into);
+            let mut register = |host, target| {
+                calls.insert(
+                    join::Route {
+                        name: entry.address(host),
+                        port: entry.port,
+                    },
+                    Arc::new(Call {
+                        key: key.clone(),
+                        scope: scope.clone(),
+                        workload: workload.clone(),
+                        target,
+                    }),
+                );
+            };
+            register(None, Target::Nearest);
             for &host in &entry.hosts {
                 let target = if let Some(name) = entry.workload {
                     if host == ctx.host {
@@ -642,21 +679,16 @@ impl Switchboard {
                     route.other_sites.peers.push(peer.clone());
                     Target::Remote(peer)
                 };
-                calls.push((
-                    records[&entry.address(Some(host))].0,
-                    entry.port,
-                    key.clone(),
-                    entry.scope,
-                    target,
-                ));
+                register(Some(host), target);
             }
-            services.insert(key.to_string(), route);
+            services.insert(key, route);
         }
-        for (ip, port, ..) in &calls {
-            let listener = bind(self.calls.get(ip), *ip, *port)
+        for route in calls.keys() {
+            let ip = records[&route.name].0;
+            let listener = bind(self.calls.get(&ip), ip, route.port)
                 .await
-                .with_context(|| format!("listening on Wire {ip}:{port}"))?;
-            next.calls.insert(*ip, listener);
+                .with_context(|| format!("listening on Wire {ip}:{}", route.port))?;
+            next.calls.insert(ip, listener);
         }
         // Drop the back-reference to our own JoinSet. The shared ready-target
         // registry is retained and queried for every new inbound connection.
@@ -665,43 +697,41 @@ impl Switchboard {
         let directory = Arc::new(Directory {
             ctx: targets,
             services,
+            calls,
             allowed,
             exports,
             slots: Arc::new(Semaphore::new(4096)),
         });
         self.shutdown().await;
-        for (ip, _, name, scope, target) in calls {
+        for (route, call) in &directory.calls {
             let routes = directory.clone();
-            let scope: Arc<str> = scope.into();
+            let call = call.clone();
             next.workers.spawn(listen(
-                next.calls[&ip].clone(),
+                next.calls[&records[&route.name].0].clone(),
                 directory.slots.clone(),
                 move |mut stream| {
                     let routes = routes.clone();
-                    let name = name.clone();
-                    let target = target.clone();
-                    let scope = scope.clone();
+                    let call = call.clone();
                     async move {
                         ensure!(
                             routes
                                 .ctx
                                 .wire
                                 .access
-                                .allows(stream.peer_addr()?.ip(), &scope)
+                                .allows(stream.peer_addr()?.ip(), &call.scope)
                                 .await,
                             "caller is not a member of this Wire"
                         );
-                        let backend = connect(&routes, &name, &target).await?;
+                        let backend = connect(&routes, &call.key, &call.target).await?;
                         drop(routes);
                         backend.relay(&mut stream).await
                     }
                 },
             ));
         }
-        if let Some(endpoint) = &next.endpoint {
-            next.workers
-                .spawn(serve_iroh(endpoint.clone(), directory.clone()));
-        }
+        next.workers
+            .spawn(serve_iroh(endpoint.clone(), directory.clone()));
+        next.endpoint = Some(endpoint);
         if let (Some(socket), Some(acceptor)) = (&next.tunnel, acceptor) {
             let routes = directory.clone();
             next.workers.spawn(listen(
@@ -756,6 +786,7 @@ mod tests {
         Arc::new(Directory {
             ctx,
             services: [("smtp".into(), route)].into(),
+            calls: BTreeMap::new(),
             allowed,
             exports: BTreeMap::new(),
             slots: Arc::new(Semaphore::new(4)),
@@ -935,7 +966,7 @@ mod tests {
                 inbound: Ipv4Addr::LOCALHOST,
                 destinations: BTreeMap::new(),
             };
-            board.apply(&ctx, &m, topology, Some(key)).await?;
+            board.apply(&ctx, &m, topology, key).await?;
             first.write_all(b"1").await?;
             assert_eq!(old.read_u8().await?, b'1');
             let Backend::Iroh(mut next) = iroh_stream(&conn, &route).await? else {

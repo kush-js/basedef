@@ -2,7 +2,7 @@
 
 [Docs](README.md) · [Ingress](ingress.md) · [Certificates](certificates.md) · [Secrets](secrets.md)
 
-Can Cloudflare reach `edge` on TCP 443? If so, keep the DNS record **proxied** (orange cloud) and give the origin its own certificate. Otherwise use a **remotely managed Tunnel**: a connector on `edge` opens the connection out. Both routes can look identical in a browser, but the credentials and the last hop are different.
+Can Cloudflare reach Host `api` on TCP 443? If so, keep the DNS record **proxied** (orange cloud) and give the origin its own certificate. Otherwise use a **remotely managed Tunnel**: a connector on `api` opens the connection out. Both routes can look identical in a browser, but the credentials and the last hop are different.
 
 Choose **one** runbook. Each starts from a separate copy of the [example project](examples.md). Replace sample addresses, domains, Artifacts and build paths. Use an administrator for Apply. Store dotenv assignments in an owner-only file (`0600`) outside Git and all build contexts. Apply sends only referenced keys to each Host, where the agent keeps a private plaintext snapshot. Never put Cloudflare credentials in the Service environment, command arguments or the Manifest.
 
@@ -32,13 +32,13 @@ Direct HTTPS without `tls.cloudflare`, private SSH and Wire networking don't req
 Start with the [Base Manifest](examples/basedef.yml) as `basedef/basedef.yml`, no destination overlay, and [a working private Deploy](getting-started.md#staged-enrollment-for-multiple-hosts). Keep `SESSION_KEY` in `basedef/secrets`.
 
 1. Use one authoritative Cloudflare zone for all route names and their `_acme-challenge` records. Copy the **Zone ID**, not the Account ID. Save the [scoped API token](#cloudflare-token-permissions) as `CF_API_TOKEN` in `basedef/secrets`. Keep it available for renewals. A workstation login doesn't authorize the agent.
-2. Allow Cloudflare edge addresses to reach `edge` on TCP 443. The proxy must see a Cloudflare source IP, not a connection re-originated by a local load balancer. Allow outbound HTTPS from the agent to Let's Encrypt, `api.cloudflare.com` and `cloudflare-dns.com`.
+2. Allow Cloudflare edge addresses to reach `api` on TCP 443. The proxy must see a Cloudflare source IP, not a connection re-originated by a local load balancer. Allow outbound HTTPS from the agent to Let's Encrypt, `api.cloudflare.com` and `cloudflare-dns.com`.
 3. Review **every origin in the zone** before selecting [Full (strict)](https://developers.cloudflare.com/ssl/origin-configuration/ssl-modes/full-strict/) under SSL/TLS Overview. Check hostname-specific rules too. Configure an HTTP-to-HTTPS redirect at Cloudflare: Full (strict) can still use HTTP for HTTP visitors, and basedef doesn't publish port 80.
 4. Add this top-level block to `basedef/basedef.yml`. Replace the quoted 32-digit hexadecimal ID. This requests a **production** certificate.
 
 ```yaml
 ingress:
-  hosts: [edge]
+  hosts: [api]
   routes: {api.example.org: api}
   tls:
     email: ops@example.org
@@ -55,11 +55,11 @@ For a rehearsal use a **separate** Base and DNS-only test name, set `tls.staging
 
 ```sh
 basedef manifest check
-basedef --host edge status api
+basedef --host api status api
 basedef manifest apply
-basedef --host edge secrets check
-basedef --host edge host logs -n 50
-basedef --host edge ingress logs -n 50
+basedef --host api secrets check
+basedef --host api host logs -n 50
+basedef --host api ingress logs -n 50
 ```
 
 For both Caddy and HAProxy, the agent creates temporary TXT records for pending authorizations, waits for public visibility via DNS over HTTPS, completes validation and removes its records. No Caddy plugin is needed. If propagation times out, check delegation and the Zone ID. During issuance, `dig +short TXT _acme-challenge.api.example.org` can help; an empty answer after cleanup is normal. The agent journals a unique record comment for interrupted cleanup. Restore DNS permissions and reconcile the same zone; don't delete other orders' TXT records.
@@ -68,7 +68,7 @@ After proxy activation the agent reads the zone's `settings/ssl`. It accepts `st
 
 **Only with explicit zone-wide approval:** `set_strict: true` plus **Zone Settings Edit** lets the agent change Off, Flexible or Full to Full (strict) and check the returned value. This can affect unrelated sites. A local rollback won't undo the provider change. Return to `set_strict: false` and a read-only settings grant after the approved change; keep DNS Edit for ACME.
 
-By default, create a **proxied** A record pointing to `edge` yourself, and a proxied AAAA only if that path works. For an existing name, keep it proxied. For automatic address records, use the opt-in below instead. Wait for edge certificate coverage, then run the visitor checks below.
+By default, create a **proxied** A record pointing to `api` yourself, and a proxied AAAA only if that path works. For an existing name, keep it proxied. For automatic address records, use the opt-in below instead. Wait for edge certificate coverage, then run the visitor checks below.
 
 ## Manage public DNS automatically
 
@@ -78,10 +78,10 @@ For example, merge these settings into the [API Base](examples/basedef.yml) with
 
 ```yaml
 hosts:
-  edge:
-    address: deploy@edge
+  api:
+    address: deploy@api
 ingress:
-  hosts: [edge]
+  hosts: [api]
   routes: {api.example.org: api}
   tls:
     cloudflare:
@@ -93,15 +93,15 @@ ingress:
 
 - **Bootstrap and DNS are independent.** `address` can permanently point to a Tailscale IP or MagicDNS name. The agent never uses that address, your laptop or a CI runner to determine the public record. With `control.transport: iroh`, a Deploy runner uses the public control pins, not SSH.
 - **Default: one A record per ingress Host per route.** The agent makes a direct HTTPS request to Cloudflare's `/cdn-cgi/trace` from inside its container to discover its outbound IPv4 address. It doesn't send the API token to the discovery endpoint. The observed address must actually accept incoming TCP 443 on this Host. This is **not** guaranteed behind NAT, an exit node, outbound proxy or external load balancer.
-- **Optional override:** `hosts.edge.public_ips: [auto4, auto6]` requests both families. `[auto6]` publishes only IPv6. Instead of an `auto4` or `auto6` entry, supply the actual public IP as a string. A literal bypasses discovery for that family. Only enable IPv6 if the agent has IPv6 egress for `auto6` and the inbound IPv6 path works. The list replaces the IPv4 default. Private, Tailscale, loopback and special-use addresses are rejected.
+- **Optional override:** `hosts.api.public_ips: [auto4, auto6]` requests both families. `[auto6]` publishes only IPv6. Instead of an `auto4` or `auto6` entry, supply the actual public IP as a string. A literal bypasses discovery for that family. Only enable IPv6 if the agent has IPv6 egress for `auto6` and the inbound IPv6 path works. The list replaces the IPv4 default. Private, Tailscale, loopback and special-use addresses are rejected.
 - **Permissions:** [DNS Edit](#cloudflare-token-permissions) is required even with your own certificate. With `proxied: true`, keep Zone Settings Read and Full (strict). With `proxied: false` the agent publishes DNS-only records, exposing the origin address.
 - **Ownership:** use a fresh hostname. The agent tags its records with a `basedef:` comment tied to the Base and enrolled Host identity. It won't adopt manual A/AAAA records, overwrite another Host's address or replace a CNAME. Conflicts stop the address batch even if the existing IP matches. Keep the ownership comments intact. For existing production records, leave management off until you've planned a deliberate cutover.
 
 Apply the full reviewed Manifest on affected Hosts. Publication runs after the proxy activates and any required SSL audit succeeds. A local route needs a backend; a dedicated load balancer has remote listeners even before the applications are ready, so [deploy backend Hosts first](load-balancers.md#haproxy-in-upstream-only-mode). The agent checks addresses during ingress reconciliation, including normal hourly maintenance. To check sooner, run:
 
 ```sh
-basedef --host edge ingress sync
-basedef --host edge audit
+basedef --host api ingress sync
+basedef --host api audit
 ```
 
 `ingress sync` uses the installed Manifest, not local edits. It can change public traffic. The agent checks all candidate names before sending one [Cloudflare batch](https://developers.cloudflare.com/dns/manage-dns-records/how-to/batch-record-changes/) per ingress Host. Identical records need no write. Cloudflare propagation isn't atomic. If a write times out, inspect the provider before retrying. DNS is external state: a Service rollback doesn't revert records.
@@ -114,13 +114,13 @@ Use the unmodified ingress structure from [basedef/basedef.prod.yml](examples/ba
 
 ```yaml
 ingress:
-  hosts: [edge]
+  hosts: [api]
   routes: {api.example.org: api}
   tunnel: dotenv://TUNNEL_TOKEN
 ```
 
 1. In Cloudflare [Networking → Tunnels](https://developers.cloudflare.com/tunnel/get-started/), create a remotely managed tunnel. Take **only the connector token** from the setup instructions. Don't run the installation command: basedef runs `cloudflared`. This isn't a DNS API token, tunnel ID or certificate.
-2. Store `TUNNEL_TOKEN` and `SESSION_KEY` in `basedef/secrets.prod`, not `basedef/secrets`. Allow DNS and [outbound UDP and TCP 7844](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/configure-tunnels/tunnel-with-firewall/) from `edge`. Don't publish 8080 or 443 for this route.
+2. Store `TUNNEL_TOKEN` and `SESSION_KEY` in `basedef/secrets.prod`, not `basedef/secrets`. Allow DNS and [outbound UDP and TCP 7844](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/configure-tunnels/tunnel-with-firewall/) from `api`. Don't publish 8080 or 443 for this route.
 3. On fresh Hosts with Docker prepared, enroll, review pins, apply and deploy in dependency order. For an already deployed private production Base, just check and apply the changed Manifest and verify Status.
 
 ```sh
@@ -128,13 +128,13 @@ basedef -d prod manifest check
 basedef -d prod host bootstrap
 basedef -d prod manifest
 basedef -d prod manifest apply
-basedef -d prod --host edge secrets check
+basedef -d prod --host api secrets check
 basedef -d prod accessory boot redis
 basedef -d prod deploy inference
 basedef -d prod deploy api
 basedef -d prod status api
-basedef -d prod --host edge ingress logs --tunnel -n 50
-basedef -d prod --host edge ingress logs -n 50
+basedef -d prod --host api ingress logs --tunnel -n 50
+basedef -d prod --host api ingress logs -n 50
 ```
 
 4. Confirm the connector is healthy. In the tunnel's **Routes**, add a **Published application** for `api.example.org` with Service URL **`http://127.0.0.1:8080`**. Preserve the incoming `Host`; don't override it with `localhost`. The dashboard normally creates the DNS record. Resolve any conflict with an existing record before cutover. Redirect HTTP visitors to HTTPS at Cloudflare.
@@ -162,4 +162,4 @@ Expect a redirect to the HTTPS URL, then `200` and the API's response. Use an un
 
 After replacing a dotenv token, apply again with the same destination. `ingress sync` only retries installed settings. A changed connector token replaces the connector; plan for interruption. Check public traffic before retiring old access. If Apply failed, correct the problem and repeat Apply: the previous Manifest may still be installed.
 
-To withdraw, first steer traffic elsewhere or remove the public route and its DNS record. Finish pending TXT cleanup. Remove the entire `ingress` block and run `basedef manifest apply` (Tunnel example: `basedef -d prod manifest apply`) while `edge` is still enrolled. This removes managed proxy and connector containers, not the Cloudflare tunnel, zone settings or external rules. Verify withdrawal, then retire unused provider resources, credentials and local secret entries.
+To withdraw, first steer traffic elsewhere or remove the public route and its DNS record. Finish pending TXT cleanup. Remove the entire `ingress` block and run `basedef manifest apply` (Tunnel example: `basedef -d prod manifest apply`) while `api` is still enrolled. This removes managed proxy and connector containers, not the Cloudflare tunnel, zone settings or external rules. Verify withdrawal, then retire unused provider resources, credentials and local secret entries.

@@ -33,12 +33,22 @@ A separate Switchboard can legitimately run an older version than the agent. [Ro
 To reproduce the current guide's Linux or macOS CLI version:
 
 ```sh
-curl -fsSL https://basedef.sh/install.sh | BASEDEF_VERSION=v0.12.0 sh
+curl -fsSL https://basedef.sh/install.sh | BASEDEF_VERSION=v0.13.0 sh
 export PATH="$HOME/.local/bin:$PATH"
 basedef --version
 ```
 
-The installer selects the operator's architecture. **Installing the CLI never upgrades a Host.** New enrollments and upgrades ask each target Engine to pull the corresponding Linux AMD64 or ARM64 image, for example `ghcr.io/kush-js/basedef:v0.12.0`. The tag is the CLI version, not your application's version or `latest`. The CLI checks the executable's reported version before granting it access to the Docker socket. Use only trusted releases.
+The installer selects the operator's architecture. **Installing the CLI never upgrades a Host.** New enrollments and upgrades ask each target Engine to pull the corresponding Linux AMD64 or ARM64 image, for example `ghcr.io/kush-js/basedef:v0.13.0`. The tag is the CLI version, not your application's version or `latest`. The CLI checks the executable's reported version before granting it access to the Docker socket. Use only trusted releases.
+
+## From v0.12.x to v0.13.0
+
+Use the new CLI on the laptop. A fresh v0.13.0 Host already includes the [developer Wire protocol](wire-join.md). An existing v0.12.0 Switchboard does not. **`host upgrade` alone leaves the old Switchboard in place.** If not using laptop joins, no networking restart is required.
+
+1. Select the gateway Host, for example `api`. On its Docker Engine, check `docker exec bd-inference-demo-switchboard /basedef --version` with the actual Base name. Update the verified [controller grants](wire-join.md#give-a-developer-access) first. Keep the Base and Host names in your existing project; changed names in the examples are not a migration instruction.
+2. For an older Switchboard or changed grants, pause Deploys and schedule a network interruption for that Host. Back up state, review the current enrollment, verify pins and re-pass every required `--env NAME`. For a Host without forwarded variables, run `basedef --host api host bootstrap --replace` using the intended administrator. This recreates **both** components and keeps their state. Existing sessions on that gateway must reconnect.
+3. Verify both pins, `basedef --host api switchboard routes`, and actual traffic. Repeat for any other gateway developers may select. To restrict use to one updated gateway, specify `basedef --host api wire join`. New controller grants don't require a workload Deploy. Update any pinned CI archives and checksums together.
+
+To refresh a persistent laptop worker, leave the session and join again using the updated CLI. The CLI installer does not overwrite running workers.
 
 ## From v0.11.x to v0.12.0
 
@@ -46,7 +56,7 @@ The installer selects the operator's architecture. **Installing the CLI never up
 
 1. Back up each Host's state volume and verify both public pins. Use the v0.12.0 CLI with Docker administrator access. Keep all runners paused until every Host and Deploy client is current.
 2. [Upgrade one Host at a time](#upgrade-an-enrolled-host). **The first upgrade from a combined agent needs a maintenance window**: existing Wire sessions must reconnect as the fixed DNS address and peer endpoints move to Switchboard. Allow for upstream proxies losing backend paths during that migration.
-3. Check `basedef --host edge host status`, `basedef --host edge switchboard routes` and an actual database or HTTP request over the Wire before moving on. Check the public application path too. Use the real Host name in place of `edge`.
+3. Check `basedef --host api host status`, `basedef --host api switchboard routes` and an actual database or HTTP request over the Wire before moving on. Check the public application path too. Use the real Host name in place of `api`.
 4. Update CI versions and checksums, then resume Deploys. No Manifest migration, key rotation or workload recreation is required just for this update.
 
 On the new layout, ordinary `host upgrade` replaces only the control agent. It keeps the stable networking process, existing TCP sessions and private DNS running. This is different from intentional re-enrollment with `--replace`.
@@ -109,12 +119,12 @@ Start with one Host. Use the same destination and filters throughout:
 
 ```sh
 basedef manifest check
-basedef --host edge host status
-basedef --host edge host upgrade
-basedef --host edge host status
-basedef --host edge switchboard routes
+basedef --host api host status
+basedef --host api host upgrade
+basedef --host api host status
+basedef --host api switchboard routes
 # Only with existing admin authorization:
-basedef --host edge secrets check
+basedef --host api secrets check
 ```
 
 For a routine blue-green swap, a temporary helper on the Engine starts `bd-<base>-agent-next` in standby. It checks enrollment, both pinned identities and readiness **before** asking the active agent to stop accepting work. The agent refuses this handoff during a Deploy. The helper keeps the original as `bd-<base>-agent-previous` until it has promoted and verified the new agent. A matching agent image ID skips the swap; offline imports can have a new ID for the same version.
@@ -127,7 +137,7 @@ The upgrade preserves policy, environment, state, bindings and the installed Man
 - If cleanup fails **after verification**, the new agent stays active and the previous one remains inactive. Don't assume an error means the old version is serving.
 - If the helper dies, a leftover `-next` or `-previous` container or an inactive `bd-<base>-agent` blocks another upgrade. [Inspect the Host](recovery.md#when-the-agent-itself-is-offline) before proceeding. Don't delete containers by name, start a second active agent or use `--replace` to force a retry.
 
-**To update Switchboard itself**, change control policy, replace enrolled environment values or change a Host Tailscale binding, schedule `basedef --host edge host bootstrap --replace`. This re-enrolls the Host and recreates both containers, interrupting private connections. Review the policy and use the approved enrollment identity: the current controller becomes an administrator. Repeat **every required `--env NAME`** with its value exported, even if unchanged. Verify both pins, versions and traffic. Apply reviewed Manifest changes separately.
+**To update Switchboard itself**, change control policy, replace enrolled environment values or change a Host Tailscale binding, schedule `basedef --host api host bootstrap --replace`. This re-enrolls the Host and recreates both containers, interrupting private connections. Review the policy and use the approved enrollment identity: the current controller becomes an administrator. Repeat **every required `--env NAME`** with its value exported, even if unchanged. Verify both pins, versions and traffic. Apply reviewed Manifest changes separately.
 
 For the historical v0.5.x to v0.6.0 upgrade, install the CLI first. No Manifest migration, vault setup or application Deploy is required.
 
@@ -137,10 +147,10 @@ If GHCR is unavailable, basedef reports the failed pull and uses the running Lin
 
 ```sh
 # Existing Host, matching Linux operator or either desktop release
-basedef --host edge host upgrade --offline
+basedef --host api host upgrade --offline
 
 # Linux x86-64 operator targeting an ARM64 Host offline
-BASEDEF_AGENT_BINARY=./basedef-arm64 basedef --host gpu host bootstrap --offline
+BASEDEF_AGENT_BINARY=./basedef-arm64 basedef --host inference host bootstrap --offline
 ```
 
 The override must be an **uncompressed**, verified static Linux binary matching both the target architecture and the CLI version. It bypasses registry pulls even without `--offline`; unset stale overrides when returning to GHCR. Group Hosts by architecture when supplying an override. Official Windows and macOS executables select the correct embedded payload per Engine automatically. A wrong version or platform fails before a running agent is replaced. `--offline` applies to agent distribution only. Docker installation, workloads and configured integrations may still require network access.
@@ -148,7 +158,7 @@ The override must be an **uncompressed**, verified static Linux binary matching 
 ## From v0.4.x to v0.5.0
 
 1. Install the new CLI on operators and CI runners. Keep your existing Manifest and public pins. Neither `manage_dns` nor `upstream_only` is enabled by the upgrade.
-2. Before adding any new fields, replace enrolled agents **one at a time** using `basedef --host edge host bootstrap --replace`, substituting each Host and re-passing required `--env` names. Verify pins, Status and traffic between replacements. Plan an interruption on a single ingress Host. Even backend agents receive the complete Manifest.
+2. Before adding any new fields, replace enrolled agents **one at a time** using `basedef --host api host bootstrap --replace`, substituting each Host and re-passing required `--env` names. Verify pins, Status and traffic between replacements. Plan an interruption on a single ingress Host. Even backend agents receive the complete Manifest.
 3. For [dedicated ingress](load-balancers.md#haproxy-in-upstream-only-mode), first deploy and verify the same Service on the backend Hosts. Drain any workloads before removing an existing placement. For [public DNS](cloudflare.md#manage-public-dns-automatically), review permissions and existing records separately. There is no automatic takeover or removal of old DNS.
 4. Check and apply the revised Manifest. Removing these new keys and applying again stops the corresponding behavior but does not undo DNS writes. Do this before reverting to an older agent.
 
@@ -156,17 +166,17 @@ The override must be an **uncompressed**, verified static Linux binary matching 
 
 Both [log exporters](telemetry.md) are off by default. For `output.file` or `output.otel`, update the CLI on every workstation and CI runner that reads the new keys. Add `basedef/logs/` to `.gitignore` and `.dockerignore` before writing files there. The CLI does not send its `output` configuration to agents.
 
-For top-level `logging` or a workload's `logging.otel`, upgrade the enrolled agents first, **before** applying the new configuration. Use the existing Manifest and run `basedef --host edge host bootstrap --replace` one Host at a time, substituting your Host and repeating all required `--env` names. Check private connectivity and public pins between replacements. Older agents reject the new fields. After the upgrade, apply the revised Manifest on all affected Hosts. Existing containers can start forwarding immediately if their Docker logs are readable. Only changing a Docker driver or its options requires replacing the container.
+For top-level `logging` or a workload's `logging.otel`, upgrade the enrolled agents first, **before** applying the new configuration. Use the existing Manifest and run `basedef --host api host bootstrap --replace` one Host at a time, substituting your Host and repeating all required `--env` names. Check private connectivity and public pins between replacements. Older agents reject the new fields. After the upgrade, apply the revised Manifest on all affected Hosts. Existing containers can start forwarding immediately if their Docker logs are readable. Only changing a Docker driver or its options requires replacing the container.
 
 ## From v0.3.0 to v0.3.1
 
-Update the operator and CI binary. No Host agent replacement is required for this patch. `basedef --host data setup` now finishes successfully when `data` only hosts accessories but other Hosts run Services. If v0.3.0 reported `no matching workloads` at the end of setup, check `basedef --host data status` before retrying: enrollment, Apply and the accessory step may have succeeded. Naming a missing or unplaced Service now fails **before** those steps.
+Update the operator and CI binary. No Host agent replacement is required for this patch. `basedef --host db setup` now finishes successfully when `db` only hosts accessories but other Hosts run Services. If v0.3.0 reported `no matching workloads` at the end of setup, check `basedef --host db status` before retrying: enrollment, Apply and the accessory step may have succeeded. Naming a missing or unplaced Service now fails **before** those steps.
 
 ## From v0.2.x to v0.3.0
 
 1. Pause automatic Deploys. Update ignore rules, then [move the project files](project-layout.md#migrate-an-existing-project). The new CLI reads `basedef/basedef.yml` and no longer checks the old paths. Preserve your controller key and public pins. Update CI working directories, file provisioning and version pins together.
 2. Before replacing an agent, check every current Service's readiness endpoint. **The new agent monitors existing Releases**, including Services with no `health` block. A failing running Service now defaults to one targeted restart per continuous failure. Older Manifests with an explicit `timeout: 30` keep that value. Acquire a maintenance lock before the upgrade if the endpoint is already failing.
-3. Use `basedef --host edge host bootstrap --replace` one Host at a time, substituting your Host and repeating required `--env` names. Verify pins, Status and real traffic between replacements. Don't recreate databases for this upgrade. Release any maintenance lock you acquired before applying a Manifest.
+3. Use `basedef --host api host bootstrap --replace` one Host at a time, substituting your Host and repeating required `--env` names. Verify pins, Status and real traffic between replacements. Don't recreate databases for this upgrade. Release any maintenance lock you acquired before applying a Manifest.
 4. Upgrade all relevant agents before sending `health.on_failure` or using the new accessory operations. Older agents don't understand these changes. Set [recovery](health.md) to `none` for monitor-only Services, validate, then apply. Repeating `setup` no longer replaces existing accessories. Explicit `accessory boot` and `reboot` still replace them.
 
 ## From v0.2.0 to v0.2.1
@@ -177,14 +187,14 @@ The CLI fixes destination selection for aliases and packaging during an operator
 2. Review the enrollment policy and who is running the replacement. The current operator will be enrolled as an administrator. Re-supply every required agent environment name, even if its value hasn't changed. An omitted `--env` is not inherited from the old container.
 3. Replace one Host, then check its pins, control and actual application paths before the next. Don't rely on `boot.limit` to make a multi-Host bootstrap safe.
 
-For `edge` in the production example, whose Tunnel token comes from the operator's dotenv file:
+For `api` in the production example, whose Tunnel token comes from the operator's dotenv file:
 
 ```sh
-basedef -d prod --host edge host bootstrap --replace
-basedef -d prod --host edge host status
-basedef -d prod --host edge secrets check
-basedef -d prod --host edge switchboard routes
-basedef -d prod --host edge ingress logs --tunnel -n 20
+basedef -d prod --host api host bootstrap --replace
+basedef -d prod --host api host status
+basedef -d prod --host api secrets check
+basedef -d prod --host api switchboard routes
+basedef -d prod --host api ingress logs --tunnel -n 20
 ```
 
 If the agent instead needs `env://CF_API_TOKEN`, the replacement command must include `--env CF_API_TOKEN` along with any other required names. Use this as an alternative, not a second replacement. The command needs Docker-level access, not a Deploy-only token. Check the agent version directly and test a private call to each backend and an HTTPS request from outside.
@@ -196,15 +206,15 @@ Repeat for the other Hosts. Once the agents are current, review and apply any ne
 This transition changes how workloads attach to the private network. Plan a coordinated maintenance window. Do not assume old and new agents can route across the migration. Back up agent state and application data first.
 
 - **Before:** list every receiving Service and accessory, clients using implicit short names and every ingress Host with a remote backend. Choose explicit Callsigns and container ports. Give callers and receivers matching Wire memberships. A caller can have no inbound name.
-- **Change client addresses:** for an accessory keyed `redis` with `callsign: cache`, use `cache.wire:6379`, or `cache.data.wire:6379` for just `data`. Old names are not aliases. Replace hardcoded URLs in configuration and secret sources as well as code. Validate each destination separately.
+- **Change client addresses:** for an accessory keyed `redis` with `callsign: cache`, use `cache.wire:6379`, or `cache.db.wire:6379` for just `db`. Old names are not aliases. Replace hardcoded URLs in configuration and secret sources as well as code. Validate each destination separately.
 - **Replace agents:** keep the original Base names and private volumes, pass all required environment names, recheck both public pins and resolve every mismatch before proceeding. Apply the reviewed Manifest to all Hosts.
 - **Recreate workloads:** the new internal Wire bridge and container DNS settings are applied on **creation**. A start or restart won't add them. Recreate every accessory and Service, including outbound-only workers. Use the correct retained or registry images, plan downtime for stop-first accessories and bring dependencies back first.
 
 For example, after the approved Apply, using prebuilt image tags that actually exist in your registry:
 
 ```sh
-basedef -d prod --host data accessory reboot redis
-basedef -d prod --host data status redis
+basedef -d prod --host db accessory reboot redis
+basedef -d prod --host db status redis
 basedef -d prod deploy inference -P --version model-v7
 basedef -d prod status inference
 basedef -d prod deploy api -P --version api-v42

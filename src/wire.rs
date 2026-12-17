@@ -6,6 +6,7 @@ mod bridge;
 mod catalog;
 #[cfg(target_os = "linux")]
 mod dns;
+pub(crate) mod join;
 #[cfg(target_os = "linux")]
 mod router;
 #[cfg(target_os = "linux")]
@@ -377,23 +378,23 @@ async fn apply(ctx: &Context, m: &Manifest) -> Result<()> {
         ctx.wire.access.set_members(BTreeMap::new()).await;
         return sidecars::retire(ctx).await;
     }
-    ensure!(m.hosts.contains_key(&ctx.host), "Host not in Base");
-    let key = if m.hosts.len() > 1 || m.wires.values().any(|scope| !scope.peers.is_empty()) {
-        let key = wire_key(ctx)?;
-        if m.hosts.len() > 1 {
-            ensure!(
-                m.wire.peers.keys().eq(m.hosts.keys()),
-                "enroll every Host in wire.peers before activating multi-Host routes"
-            );
-            ensure!(
-                m.wire.peers[&ctx.host].parse::<EndpointId>()? == key.public(),
-                "wire.peers does not match this Host's enrolled Wire key"
-            );
-        }
-        Some(key)
-    } else {
-        None
-    };
+    ensure!(
+        m.base == ctx.base && m.hosts.contains_key(&ctx.host),
+        "Host not in Base"
+    );
+    let key = wire_key(ctx)?;
+    if m.hosts.len() > 1 {
+        ensure!(
+            m.wire.peers.keys().eq(m.hosts.keys()),
+            "enroll every Host in wire.peers before activating multi-Host routes"
+        );
+    }
+    if let Some(pin) = m.wire.peers.get(&ctx.host) {
+        ensure!(
+            pin.parse::<EndpointId>()? == key.public(),
+            "wire.peers does not match this Host's enrolled Wire key"
+        );
+    }
     let topology = sidecars::apply(ctx, m).await?;
     board.apply(ctx, m, topology, key).await?;
     ctx.wire

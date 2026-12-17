@@ -6,9 +6,9 @@ sites:
   cloud: {provider: example, region: eu-west}
   lab: {region: on-premises}
 hosts:
-  edge: {address: deploy@edge.example.org, site: cloud, tags: [public]}
-  gpu: {address: deploy@gpu.example.org, site: lab, tags: [compute]}
-  data: {address: deploy@data.example.org, site: cloud}
+  api: {address: deploy@api.ssh.example.org, site: cloud, tags: [public]}
+  inference: {address: deploy@inference.ssh.example.org, site: lab, tags: [compute]}
+  db: {address: deploy@db.ssh.example.org, site: cloud}
 
 control:
   transport: iroh
@@ -38,7 +38,7 @@ x-http: &http
 services:
   api:
     <<: *http
-    hosts: [edge]
+    hosts: [api]
     artifact: registry.example.org/team/api
     builder: {context: ./api, dockerfile: ./api/Dockerfile}
     callsign: api
@@ -50,7 +50,7 @@ services:
       secret: [SESSION_KEY]
   inference:
     <<: *http
-    hosts: [gpu]
+    hosts: [inference]
     artifact: registry.example.org/team/inference
     builder: {context: ./inference, dockerfile: ./inference/Dockerfile}
     callsign: inference
@@ -58,7 +58,7 @@ services:
 
 accessories:
   redis:
-    hosts: [data]
+    hosts: [db]
     callsign: cache
     artifact: redis:7-alpine
     port: 6379
@@ -66,4 +66,4 @@ accessories:
 
 aliases:
   api-logs: [logs, api, --lines, "50"]
-  check-gpu: [status, inference, --tag, compute]
+  check-inference: [status, inference, --tag, compute]

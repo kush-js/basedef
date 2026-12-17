@@ -31,6 +31,8 @@ pub struct Grant {
     pub id: String,
     pub scopes: Vec<String>,
     pub service: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wire: Option<String>,
     pub expires: Option<u64>,
 }
 
@@ -40,6 +42,7 @@ pub fn admin_policy(id: &str) -> Policy {
             id: id.to_owned(),
             scopes: vec!["admin".into()],
             service: None,
+            wire: None,
             expires: None,
         }],
         github: vec![],
@@ -64,12 +67,18 @@ impl Policy {
             );
             ensure!(
                 !grant.scopes.is_empty()
-                    && grant
-                        .scopes
-                        .iter()
-                        .all(|s| matches!(s.as_str(), "admin" | "deploy" | "read" | "exec")),
-                "controller scopes must be admin, deploy, read or exec"
+                    && grant.scopes.iter().all(|s| matches!(
+                        s.as_str(),
+                        "admin" | "deploy" | "read" | "exec" | "wire"
+                    )),
+                "controller scopes must be admin, deploy, read, exec or wire"
             );
+            if let Some(wire) = &grant.wire {
+                ensure!(
+                    crate::manifest::label(wire) && grant.scopes.iter().all(|s| s == "wire"),
+                    "controller wire must name a Wire on a wire-only grant"
+                );
+            }
             ensure!(
                 grant.service.as_ref().is_none_or(|s| !s.is_empty()),
                 "empty controller service"
@@ -82,13 +91,21 @@ impl Policy {
     }
 
     #[cfg(any(target_os = "linux", test))]
-    fn grant(&self, id: &str, action: &str, service: Option<&str>, now: u64) -> Option<&Grant> {
+    pub(crate) fn grant(
+        &self,
+        id: &str,
+        action: &str,
+        service: Option<&str>,
+        wire: Option<&str>,
+        now: u64,
+    ) -> Option<&Grant> {
         self.controllers
             .iter()
             .filter(|grant| {
                 grant.id == id
                     && grant.expires.is_none_or(|exp| now < exp)
                     && covers(grant.service.as_deref(), service)
+                    && covers(grant.wire.as_deref(), wire)
                     && grant.scopes.iter().any(|s| s == "admin" || s == action)
             })
             .max_by_key(|grant| grant.expires.unwrap_or(u64::MAX))
@@ -109,6 +126,14 @@ pub fn controller_id() -> Result<String> {
     Ok(controller_key()?.public().to_string())
 }
 
+pub(crate) fn wire_controller() -> Result<SecretKey> {
+    ensure!(
+        !crate::host::ci_auth() && env::var_os("GITHUB_ACTIONS").is_none_or(|v| v != "true"),
+        "CI credentials cannot join a Wire"
+    );
+    controller_key()
+}
+
 #[cfg(target_os = "linux")]
 pub(super) fn agent_key(ctx: &Context) -> Result<SecretKey> {
     private_key(&ctx.root, "control.key")
@@ -119,7 +144,7 @@ pub fn agent_id(ctx: &Context) -> Result<String> {
     Ok(agent_key(ctx)?.public().to_string())
 }
 
-pub(super) fn now() -> Result<u64> {
+pub(crate) fn now() -> Result<u64> {
     Ok(SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs())
 }
 
@@ -254,7 +279,7 @@ impl Proof {
             Self::Controller(key, signature) => {
                 let id = key.to_string();
                 let grant = policy
-                    .grant(&id, action, service, now()?)
+                    .grant(&id, action, service, None, now()?)
                     .context("controller not allowed")?;
                 key.verify(channel, &signature)?;
                 return Ok((id, grant.expires));
@@ -293,7 +318,7 @@ impl Certificate {
                 && now < c.expires
                 && c.expires - c.issued <= MAX_TTL
                 && policy
-                    .grant(&issuer, "admin", c.service.as_deref(), now)
+                    .grant(&issuer, "admin", c.service.as_deref(), None, now)
                     .is_some(),
             "Deploy certificate not allowed"
         );
@@ -328,22 +353,72 @@ mod tests {
                     id: "dev".into(),
                     scopes: vec!["read".into()],
                     service: Some("api".into()),
+                    wire: None,
                     expires: Some(105),
                 },
                 Grant {
                     id: "dev".into(),
                     scopes: vec!["exec".into()],
                     service: Some("db".into()),
+                    wire: None,
                     expires: None,
                 },
             ],
             ..Default::default()
         };
-        assert!(policy.grant("dev", "read", Some("api"), 104).is_some());
-        assert!(policy.grant("dev", "read", Some("api"), 105).is_none());
-        assert!(policy.grant("dev", "read", None, 104).is_none());
-        assert!(policy.grant("dev", "exec", Some("api"), 104).is_none());
-        assert!(policy.grant("other", "exec", Some("db"), 104).is_none());
+        assert!(
+            policy
+                .grant("dev", "read", Some("api"), None, 104)
+                .is_some()
+        );
+        assert!(
+            policy
+                .grant("dev", "read", Some("api"), None, 105)
+                .is_none()
+        );
+        assert!(policy.grant("dev", "read", None, None, 104).is_none());
+        assert!(
+            policy
+                .grant("dev", "exec", Some("api"), None, 104)
+                .is_none()
+        );
+        assert!(
+            policy
+                .grant("other", "exec", Some("db"), None, 104)
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn wire_authority_never_combines_roles_services_or_networks() -> Result<()> {
+        let id = SecretKey::generate().public().to_string();
+        let mut policy = admin_policy(&id);
+        let allowed = |policy: &Policy, service, wire, now| {
+            policy
+                .grant(&id, "wire", service, Some(wire), now)
+                .is_some()
+        };
+        assert!(allowed(&policy, None, "billing", 100));
+        policy.controllers[0].scopes = vec!["read".into(), "deploy".into(), "exec".into()];
+        assert!(!allowed(&policy, Some("db"), "billing", 100));
+        policy.controllers[0].wire = Some("billing".into());
+        assert!(policy.validate().is_err());
+        policy.controllers[0].scopes = vec!["wire".into()];
+        policy.controllers[0].service = Some("db".into());
+        policy.controllers[0].expires = Some(101);
+        policy.validate()?;
+        assert!(allowed(&policy, Some("db"), "billing", 100));
+        assert!(!allowed(&policy, Some("db"), "default", 100));
+        assert!(!allowed(&policy, Some("api"), "billing", 100));
+        assert!(!allowed(&policy, None, "billing", 100));
+        assert!(!allowed(&policy, Some("db"), "billing", 101));
+        assert!(policy.grant(&id, "read", Some("db"), None, 100).is_none());
+        policy.controllers[0].wire = Some("billing.wire".into());
+        assert!(policy.validate().is_err());
+        policy.controllers[0].wire = Some("default".into());
+        policy.controllers[0].scopes.push("admin".into());
+        assert!(policy.validate().is_err());
+        Ok(())
     }
 
     #[test]
@@ -505,7 +580,7 @@ mod tests {
     async fn deploy_token_cannot_authorize_exec_or_read() -> Result<()> {
         let issuer = SecretKey::generate();
         let policy = admin_policy(&issuer.public().to_string());
-        for action in ["read", "exec", "admin"] {
+        for action in ["read", "exec", "admin", "wire"] {
             let token = Token::issue(&issuer, "prod", None, 60, now()?)?;
             let proof = Proof::Deploy(token.certificate, token.key.sign(&[0; 32]));
             assert!(

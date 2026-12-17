@@ -90,17 +90,17 @@ override the zone setting and must also use secure origin TLS.
 ```yaml
 base: production
 hosts:
-  edge: {address: deploy@api-1}
+  api: {address: deploy@api-1}
 services:
   api:
     artifact: ghcr.io/example/api
-    hosts: [edge]
+    hosts: [api]
     port: 3000
     replicas: 2
     health: {path: /health, timeout: 30}
 ingress:
   proxy: caddy  # default; change to haproxy to opt in
-  hosts: [edge]
+  hosts: [api]
   routes:
     api.example.com: api
   tls:
@@ -139,7 +139,7 @@ supply both PEMs through secrets. Replace the automatic `tls` settings with:
 
 ```yaml
 ingress:
-  hosts: [edge]
+  hosts: [api]
   routes: {api.example.com: api}
   tls:
     certificate_pem: deadbolt://production/origin/fullchain
@@ -213,7 +213,7 @@ secrets:
   env_file: .env
 services:
   api:
-    hosts: [edge]
+    hosts: [api]
     artifact: ghcr.io/example/api
     env:
       secret:
@@ -253,7 +253,7 @@ For a new Deadbolt vault, configure a `deadbolt://` reference or select
 `secrets.provider: deadbolt`, then use `basedef secrets init production` with
 Deadbolt on the operator machine. After Host bootstrap and Manifest application,
 use `deadbolt -v production devices add` on the trusted device and supply the
-short-lived code to `basedef secrets pair-host --host edge` on stdin.
+short-lived code to `basedef secrets pair-host --host api` on stdin.
 `basedef secrets status` and `basedef secrets check` never display values.
 Rotate on the trusted device, allow peer sync, then Deploy again. A Docker
 restart alone does **not** replace a container's environment. Enroll only
@@ -738,9 +738,9 @@ Adopt Kamal's push-from-anywhere model:
 
 - A **Callsign** is explicit. Without `callsign` and `port` a workload can
   initiate connections on its Wires, but cannot receive Wire traffic.
-- `cache.wire` selects the nearest healthy placement. `cache.data.wire`
-  selects the `data` Host only. Named Wires use `cache.asia.wire` and
-  `cache.data.asia.wire`. No generated or bare aliases.
+- `cache.wire` selects the nearest healthy placement. `cache.db.wire`
+  selects the `db` Host only. Named Wires use `cache.asia.wire` and
+  `cache.db.asia.wire`. No generated or bare aliases.
 - **Switchboard** runs in each agent, not on a central server. DNS and
   TCP routing check membership. See [networking](docs/networking.md) for
   isolated Wires and explicit cross-Base iroh imports and exports.
@@ -884,7 +884,7 @@ sites:
   home: {}
 hosts:
   api-1: {site: cloud, address: deploy@api-1}
-  inference-1: {site: cloud, address: deploy@inference-1, tags: [gpu]}
+  inference-1: {site: cloud, address: deploy@inference-1, tags: [compute]}
   redis-1: {site: home, address: deploy@redis-1}
 services:
   api:

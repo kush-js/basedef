@@ -11,7 +11,7 @@
 | Your application | Reads an environment variable or a mounted file. No Deadbolt SDK or login. |
 | Deploy-only CI | Requests a Release. It doesn't need Deadbolt, the vault passphrase or your application secrets. |
 
-This example gives `SESSION_KEY` to the `api` Service on `edge`. If `inference` on `gpu` doesn't use Deadbolt, **don't pair `gpu`**. A paired Host is a member of the **whole vault**. Use a dedicated application or environment vault, never your personal password vault.
+This example gives `SESSION_KEY` to the API on Host `api`. If the inference Service doesn't use Deadbolt, **don't pair its Host `inference`**. A paired Host is a member of the **whole vault**. Use a dedicated application or environment vault, never your personal password vault.
 
 ## Install the CLI on your laptop
 
@@ -62,13 +62,13 @@ Choose one enrollment path from your laptop:
 
 - **Already enrolled:** skip straight to Apply.
 - **Docker installed:** verify SSH destinations, then run `basedef host bootstrap`.
-- **No Docker:** on a Linux Host with a supported package manager, `basedef --host edge host setup --yes` authorizes [Docker installation and enrollment](hosts.md) over SSH.
+- **No Docker:** on a Linux Host with a supported package manager, `basedef --host api host setup --yes` authorizes [Docker installation and enrollment](hosts.md) over SSH.
 
 Enroll all Hosts for a multi-Host Wire and verify their public pins. Apply the configuration **before** deploying. Don't use `basedef setup api` yet: it would try to deploy before you join the vault.
 
 ```sh
 basedef manifest apply
-basedef --host edge secrets status
+basedef --host api secrets status
 ```
 
 Expect `Deadbolt running, unpaired` on a fresh Host. Apply starts the companion only where a reference needs it. The agent needs outbound HTTPS to `anoma.ly` for the first download, and Deadbolt needs outbound connectivity for pairing and sync. If the desired vault is already paired, skip to verification.
@@ -91,20 +91,20 @@ deadbolt -v prod devices add \
   set +x
   IFS= read -rs -p 'Code: ' code || exit 1
   printf '\n' >&2
-  basedef --host edge \
+  basedef --host api \
     secrets pair-host <<< "$code"
 )
 ```
 
-Enter the code only once. Terminal 1 should confirm the join. `deadbolt -v prod devices` lists `bd-<base>-edge`. For each additional Host that needs the vault, request a **fresh** invitation and change `--host edge` to its Host key. Don't share the laptop passphrase or copy device volumes.
+Enter the code only once. Terminal 1 should confirm the join. `deadbolt -v prod devices` lists `bd-<base>-api`. For each additional Host that needs the vault, request a **fresh** invitation and change `--host api` to its Host key. Don't share the laptop passphrase or copy device volumes.
 
-For automation, `basedef --non-interactive --host edge secrets pair-host` accepts the same code through a pipe from a trusted secret source. It rejects a terminal or an empty code instead of prompting. Never put the code in argv or a job log. `secrets init` remains interactive.
+For automation, `basedef --non-interactive --host api secrets pair-host` accepts the same code through a pipe from a trusted secret source. It rejects a terminal or an empty code instead of prompting. Never put the code in argv or a job log. `secrets init` remains interactive.
 
 ## Verify and deploy
 
 ```sh
-basedef --host edge secrets status
-basedef --host edge secrets check
+basedef --host api secrets status
+basedef --host api secrets check
 ```
 
 Look for `Deadbolt unlocked` with the vault available, then `secret references resolved`. The check reads the installed Host's references without printing their values. If a field isn't available yet, keep the laptop unlocked, run `deadbolt -v prod sync` and check again.
@@ -119,7 +119,7 @@ basedef status api
 Substitute your actual tag. If the image includes `sh`, check that the variable is nonempty **without printing it**:
 
 ```sh
-basedef --host edge service exec api sh -ec 'test -n "$SESSION_KEY" && echo "SESSION_KEY is set"'
+basedef --host api service exec api sh -ec 'test -n "$SESSION_KEY" && echo "SESSION_KEY is set"'
 ```
 
 Test a real application operation too. Once synchronized, the Host reads its own vault copy. The laptop doesn't need to stay online for every Deploy.
@@ -131,7 +131,7 @@ On the unlocked laptop, update the existing field at the hidden prompt, then syn
 ```sh
 deadbolt -v prod set Session credential=-
 deadbolt -v prod sync
-basedef --host edge secrets check
+basedef --host api secrets check
 ```
 
 **The vault syncs; a running container's environment doesn't.** Confirm sync with the intended device, then redeploy `api` using its approved image tag. `service restart` reuses the old environment. No new invitation is needed for a field change. Apply only if the reference or configuration changed. A successful `check` alone can't distinguish the old value from the new one. Verify application access before retiring the old credential.

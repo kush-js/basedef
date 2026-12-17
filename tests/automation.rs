@@ -261,6 +261,83 @@ services:
 }
 
 #[test]
+fn wire_join_rejects_unapproved_and_untrusted_sessions_before_elevation() {
+    let dir = project("base: shop\nhosts: {api: {}}\n");
+    let root = dir.path();
+    let join = |args: &[&str]| {
+        let mut cmd = basedef(root);
+        cmd.args(["wire", "join"]).args(args);
+        cmd
+    };
+    let invalid = |output: Output, expected: &str| {
+        let data = report(output, false, 1);
+        assert!(data["error"].as_str().unwrap().contains(expected), "{data}");
+        assert!(!root.join(".basedef").exists());
+    };
+    invalid(join(&["--json"]).output().unwrap(), "--jsonl");
+    invalid(
+        join(&["--json", "--persist", "--yes"]).output().unwrap(),
+        "Wire pin",
+    );
+    invalid(
+        join(&["--json", "--persist", "--wire", "asia"])
+            .output()
+            .unwrap(),
+        "unknown Wire",
+    );
+    for key in ["BASEDEF_DEPLOY_TOKEN", "BASEDEF_GITHUB_AUDIENCE"] {
+        invalid(
+            join(&["--json", "--persist", "--yes"])
+                .env(key, "untrusted")
+                .output()
+                .unwrap(),
+            "CI Deploy credentials",
+        );
+    }
+    let pin = "fcebbbc343846bd1cc4d524319a219b13054ac6862265afc2aed66c13458d2c8";
+    let control = "f4c2b4f7aa9ea132ca0ac5ec52a6d62a0e5dbc93424fc4ca29f22f27e83a3a70";
+    fs::write(
+        root.join("basedef/shop.pins.yml"),
+        format!("api: {{endpoint: {control}, wire: {pin}}}\n"),
+    )
+    .unwrap();
+    invalid(join(&["--json", "--persist"]).output().unwrap(), "--yes");
+}
+
+#[test]
+fn wire_grants_require_a_declared_wire_and_cannot_expand_other_scopes() {
+    let dir = project("base: shop\nhosts: {api: {}}\n");
+    let root = dir.path();
+    let id = machine(root, &["--json", "auth", "id"], 0)["results"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    for (scope, wire, valid) in [
+        ("wire", "default", true),
+        ("wire", "asia", true),
+        ("wire", "other", false),
+        ("read", "asia", false),
+        ("admin", "default", false),
+    ] {
+        fs::write(root.join("basedef/basedef.yml"),format!("base: shop\nhosts: {{api: {{}}}}\nwires: {{asia: {{}}}}\ncontrol:\n  policy:\n    controllers:\n      - id: '{id}'\n        scopes: [{scope}]\n        wire: {wire}\n")).unwrap();
+        let result = machine(
+            root,
+            &["--json", "manifest", "check"],
+            if valid { 0 } else { 1 },
+        );
+        if !valid {
+            assert!(
+                result["error"]
+                    .as_str()
+                    .unwrap()
+                    .to_lowercase()
+                    .contains("wire")
+            );
+        }
+    }
+}
+
+#[test]
 fn cloud_init_is_local_private_and_never_overwrites_other_user_data() {
     let dir = project("base: lab\nhosts: {edge: {}, worker: {}}\n");
     let root = dir.path();

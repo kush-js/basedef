@@ -20,7 +20,7 @@ In the Manifest:
 ```yaml
 services:
   api:
-    hosts: [edge]
+    hosts: [api]
     artifact: registry.example.org/team/api
     env:
       clear: {APP_ENV: production}
@@ -86,7 +86,7 @@ Use the `onepassword` settings above or supply `OP_CONNECT_HOST` and `OP_CONNECT
 | Changed source | Refresh before recreating consumers |
 | --- | --- |
 | Dotenv values or references | `basedef manifest apply` with the correct destination |
-| Agent environment | `basedef --host edge host bootstrap --replace --env NAME` including **every** variable still required on that Host |
+| Agent environment | `basedef --host api host bootstrap --replace --env NAME` including **every** variable still required on that Host |
 | Vault, Connect or agent file contents | Update at source, wait for synchronization if needed, then `basedef secrets check` |
 | Custom TLS PEMs or tunnel token | Refresh the source as above, then `basedef ingress sync` |
 

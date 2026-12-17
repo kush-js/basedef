@@ -80,11 +80,11 @@ Upgrade the [Host agents](upgrading.md) first. On a previously enrolled Base, re
 
 ```sh
 basedef manifest check
-basedef --host edge service releases api
-basedef --host edge manifest apply
-basedef --host edge status api
-basedef --host edge audit
-basedef --host edge logs api -n 50
+basedef --host api service releases api
+basedef --host api manifest apply
+basedef --host api status api
+basedef --host api audit
+basedef --host api logs api -n 50
 ```
 
 Use the same `--manifest` or `-d` selector for each command. `deploy` applies health policy changes before rollout unless you use `--skip-apply` or Deploy-only credentials. A `status` query probes but doesn't trigger recovery. Look for `start`, `ok` or `failed` with `health restart api` or `health rollback api` in the audit log. Compare image IDs and timestamps, then exercise a fresh request. A successful Docker restart does not prove that the application recovered.

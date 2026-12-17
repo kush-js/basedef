@@ -65,11 +65,11 @@ BASEDEF_BASE=inference-demo BASEDEF_SERVICE=api BASEDEF_RELEASE=v42 \
   basedef/hooks/pre-deploy
 ```
 
-After approval, with the example installed and `v42` already published, this invocation actually deploys to `edge`:
+After approval, with the example installed and `v42` already published, this invocation actually deploys to `api`:
 
 ```sh
 APPROVED_API_BASE=inference-demo APPROVED_API_RELEASE=v42 \
-  basedef --host edge deploy api -P --version v42 --skip-apply
+  basedef --host api deploy api -P --version v42 --skip-apply
 ```
 
 In CI, source those inputs from a protected approval step. A developer can change or omit a local script. Use [Host authorization](control-and-ci.md) and protected registry tags for enforcement. Matching a mutable tag doesn't prove the image bytes are unchanged.

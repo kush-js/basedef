@@ -11,7 +11,7 @@ use std::{
 };
 
 #[cfg(windows)]
-mod windows;
+pub(crate) mod windows;
 #[cfg(windows)]
 pub(crate) use windows::{private_dir, private_file, spool};
 

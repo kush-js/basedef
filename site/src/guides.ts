@@ -17,7 +17,8 @@ export const groups = [
     ['hooks', 'Hooks'], ['rollout', 'Rolling Deploys'], ['health', 'Health & recovery'],
   ] },
   { title: 'Private network', pages: [
-    ['networking', 'Wire & Callsigns'], ['iroh', 'iroh'], ['wireguard', 'WireGuard'],
+    ['networking', 'Wire & Callsigns'], ['wire-join', 'Join from a laptop'],
+    ['iroh', 'iroh'], ['wireguard', 'WireGuard'],
     ['tailscale', 'Tailscale & Headscale'],
   ] },
   { title: 'Public traffic', pages: [

@@ -6,14 +6,16 @@ How do you try a Release on one Host, pause for real traffic, then decide whethe
 
 ## Set the rollout boundary
 
-In the [example Manifest](examples/basedef.yml), `api` runs only on `edge`. For this chapter, use a second API Host, `edge2`. Merge the following fragment into the example at the top level: add `hosts.edge2`, update just the listed fields of `services.api`, and replace `boot`. Keep the other Hosts, Service settings and accessory.
+Start with the [example Manifest](examples/basedef.yml). **Before enrollment**, change the first Host key from `api` to `api-1`. Leave the Service key as `api`. If you've already enrolled the Host as `api`, use that name in place of `api-1` below rather than renaming it.
+
+Merge the following fragment at the top level: add `hosts.api-2`, update just the listed fields of `services.api`, and replace `boot`. Keep the other Hosts, Service settings and accessory.
 
 ```yaml
 hosts:
-  edge2: {address: deploy@edge2.example.org, site: cloud}
+  api-2: {address: deploy@api-2.example.org, site: cloud}
 services:
   api:
-    hosts: [edge, edge2]
+    hosts: [api-1, api-2]
     replicas: 2
     health: {path: /health, timeout: 60, interval: 2}
 boot:
@@ -24,11 +26,11 @@ boot:
   retain: 3
 ```
 
-Substitute your addresses and repositories. Enroll the new Host, arrange [registry access](registry.md) and supply `SESSION_KEY` for both placements. Review and apply the complete Manifest on affected Hosts before using the new placement. The canary below assumes both Hosts already serve a compatible `v41` and `v42` has been published under an immutable tag.
+Substitute your addresses and repositories. Enroll any new Hosts, arrange [registry access](registry.md) and supply `SESSION_KEY` for both placements. Review and apply the complete Manifest on affected Hosts before using the new placement. The canary below assumes both Hosts already serve a compatible `v41` and `v42` has been published under an immutable tag.
 
 The settings act in two places:
 
-- **CLI:** `boot.limit` caps concurrent Hosts per rolling batch. The CLI filters the Service's `hosts` list without reordering it. For an unfiltered Deploy here, `edge` finishes first, then the CLI waits `boot.wait` seconds before starting `edge2`. There is no wait after the last batch. Rollback and lifecycle changes also roll in batches. A `build pull` prefetch doesn't use this limit.
+- **CLI:** `boot.limit` caps concurrent Hosts per rolling batch. The CLI filters the Service's `hosts` list without reordering it. For an unfiltered Deploy here, `api-1` finishes first, then the CLI waits `boot.wait` seconds before starting `api-2`. There is no wait after the last batch. Rollback and lifecycle changes also roll in batches. A `build pull` prefetch doesn't use this limit.
 - **Agent:** the installed Manifest determines the repository, replica count, health checks, drain, stop timeout and retention. An operator Deploy applies local changes to all selected Hosts before any rollout batch. `--skip-apply` preserves installed settings. `basedef manifest` shows local intent, not the approved Host copy. Compare with the last successful Apply if a Host pulls an unexpected repository or reports a different desired count.
 
 `replicas: 2` means two **per Host**. Budget for four API containers on a Host while replacing two running replicas. Overlapping workers can consume jobs before routing changes; avoid exclusive writable mounts and make background work safe to run concurrently. [Accessories](accessories.md) instead stop the active instance before creating its replacement.
@@ -50,15 +52,15 @@ After cutover, the agent periodically probes current containers and updates live
 
 ## Canary one Host
 
-Record Status and rollback options on both Hosts, then release only on `edge`. Keep the configuration already reviewed and installed:
+Record Status and rollback options on both Hosts, then release only on `api-1`. Keep the configuration already reviewed and installed:
 
 ```sh
 basedef status api
 basedef service releases api
-basedef --host edge deploy api -P --version v42 --skip-apply
-basedef --host edge status api
-basedef --host edge service releases api
-basedef --host edge switchboard routes
+basedef --host api-1 deploy api -P --version v42 --skip-apply
+basedef --host api-1 status api
+basedef --host api-1 service releases api
+basedef --host api-1 switchboard routes
 ```
 
 Look for `v42` with two ready replicas out of two, `v41` retained, and live local targets. Check the text: a successful Status query can report `degraded`. A Deploy-only CI credential needs a separate reader for these checks.
@@ -66,11 +68,11 @@ Look for `v42` with two ready replicas out of two, `v41` retained, and live loca
 The canary receives ordinary traffic as soon as it becomes routable. There is no weighted percentage or isolated preview. From a caller on the same Wire, compare exact placements rather than letting `api.wire` choose. If the `inference` image includes `curl` and you have `exec` access:
 
 ```sh
-basedef --host gpu service exec inference curl -fsS http://api.edge.wire:3000/health
-basedef --host gpu service exec inference curl -fsS http://api.edge2.wire:3000/health
+basedef --host inference service exec inference curl -fsS http://api.api-1.wire:3000/health
+basedef --host inference service exec inference curl -fsS http://api.api-2.wire:3000/health
 ```
 
-Check a representative application request, error rate and latency as well. If satisfied, continue with `basedef --host edge2 deploy api -P --version v42 --skip-apply`, then repeat `basedef status api`. These are separate invocations: no automatic `boot.wait` between them, and [hooks](hooks.md) run for each.
+Check a representative application request, error rate and latency as well. If satisfied, continue with `basedef --host api-2 deploy api -P --version v42 --skip-apply`, then repeat `basedef status api`. These are separate invocations: no automatic `boot.wait` between them, and [hooks](hooks.md) run for each.
 
 ## Know when traffic changed
 
@@ -85,14 +87,14 @@ A failing batch waits for outstanding Hosts and prevents later batches. It doesn
 ```sh
 basedef status api
 basedef service releases api
-basedef --host edge2 audit
-basedef --host edge2 host logs --lines 50
+basedef --host api-2 audit
+basedef --host api-2 host logs --lines 50
 ```
 
-The journal lists `current` first, then `retained` versions with local image and container IDs. The audit records Host operations, not hook results. If `edge` serves `v42` and `edge2` rejected it, either fix the cause and retry **only** `edge2`, or revert **only** `edge` as an administrator:
+The journal lists `current` first, then `retained` versions with local image and container IDs. The audit records Host operations, not hook results. If `api-1` serves `v42` and `api-2` rejected it, either fix the cause and retry **only** `api-2`, or revert **only** `api-1` as an administrator:
 
 ```sh
-basedef --host edge rollback v41 --service api
+basedef --host api-1 rollback v41 --service api
 basedef status api
 ```
 

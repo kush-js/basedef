@@ -43,9 +43,9 @@ basedef --version
 
 The [shell](install.sh) and [PowerShell](install.ps1) installers fetch the latest stable [GitHub Release](https://github.com/kush-js/basedef/releases/latest), verify the archive's SHA-256 and check the binary's version. Neither needs administrator privileges nor starts a daemon. [Pin a version](docs/getting-started.md#install-basedef) or [build from source](docs/getting-started.md#build-the-cli).
 
-The same release publishes a [multi-architecture agent](https://github.com/kush-js/basedef/pkgs/container/basedef) for Linux AMD64 and ARM64. Bootstrap pulls the tag matching your CLI, not `latest`. For a registry-free agent install, use `basedef host bootstrap --offline`. The macOS and Windows executables include both Linux architectures. No separate agent download, WSL or Linux CLI installation is required. To update an enrolled Host without changing its policy or environment, [upgrade one Host at a time](docs/upgrading.md#upgrade-an-enrolled-host) with `basedef --host edge host upgrade`.
+The same release publishes a [multi-architecture agent](https://github.com/kush-js/basedef/pkgs/container/basedef) for Linux AMD64 and ARM64. Bootstrap pulls the tag matching your CLI, not `latest`. For a registry-free agent install, use `basedef host bootstrap --offline`. The macOS and Windows executables include both Linux architectures. No separate agent download, WSL or Linux CLI installation is required. To update an enrolled Host without changing its policy or environment, [upgrade one Host at a time](docs/upgrading.md#upgrade-an-enrolled-host) with `basedef --host api host upgrade`.
 
-**New in [v0.12.0](https://github.com/kush-js/basedef/releases/tag/v0.12.0):** [Automatic Deploy locks](docs/deployments.md#automatic-deploy-locks), [color-coded logs](docs/logging.md#read-color-coded-logs) and agent upgrades that keep Switchboard serving. **Existing Hosts:** schedule the [one-time migration](docs/upgrading.md#from-v011x-to-v0120) before deploying with the new CLI.
+**New in [v0.13.0](https://github.com/kush-js/basedef/releases/tag/v0.13.0):** [Join a Wire from a laptop](docs/wire-join.md). Use the same private database names and ports as your containers, temporarily or across restarts. Existing Bases need a [compatible Switchboard](docs/upgrading.md#from-v012x-to-v0130) on the gateway.
 
 **Upgrading from v0.2.x?** [Move your project files](docs/project-layout.md#migrate-an-existing-project) before using the new CLI. Installing it leaves existing Host agents untouched. Follow the [upgrade guide](docs/getting-started.md#change-or-upgrade) to update agents without losing their identities.
 
@@ -100,12 +100,12 @@ The [multi-Host Manifest](docs/examples/basedef.yml) adds a Redis accessory and 
 
 ```mermaid
 flowchart LR
-    api["API · edge"] -->|inference.wire:8000| inference["Inference · gpu"]
-    api -->|cache.wire:6379| redis["Redis · data"]
+    api["Host: api"] -->|inference.wire:8000| inference["Host: inference"]
+    api -->|cache.wire:6379| redis["Host: db (Redis)"]
 ```
 
 - **Wire** carries private traffic over iroh (default), WireGuard or Tailscale. Use a containerized Tailscale node with Tailscale or Headscale, or reuse an existing Host node. The Deploy control channel is independent.
-- **Callsigns are opt-in.** Only workloads with an explicit `callsign` and `port` receive private TCP connections. `cache.wire` tries the nearest healthy placement. `cache.data.wire` stays on the `data` Host. A caller doesn't need its own Callsign.
+- **Callsigns are opt-in.** Only workloads with an explicit `callsign` and `port` receive private TCP connections. `cache.wire` tries the nearest healthy placement. `cache.db.wire` stays on the `db` Host. A caller doesn't need its own Callsign.
 - **Switchboard** runs in a stable container next to the agent. It keeps private DNS and existing TCP sessions alive across agent swaps; there is no container per name or central routing server. Inspect it with `basedef switchboard routes`.
 - **Named Wires** let a workload join multiple networks, such as `asia` and `africa`. `cache.asia.wire` and `cache.africa.wire` can refer to different Services. For separate Bases, explicitly import and export Callsigns using pinned iroh peers. See [private networking](docs/networking.md).
 - **Ingress** is optional. Caddy (default) and HAProxy both support Let's Encrypt and supplied certificates. Behind the Cloudflare proxy, use DNS-01 and Full (strict) on TCP 443. For no inbound application ports, use [Cloudflare Tunnel](docs/ingress.md#cloudflare-tunnel) instead.
@@ -117,6 +117,18 @@ flowchart LR
 Put `hosts: [api-1, api-2]` on the `api` Service and set its `callsign`, `port` and HTTP health path. Set `ingress.hosts: [front]`, `proxy: haproxy` and `upstream_only: true`. One `basedef deploy api` updates both backend Hosts. The front Host runs the agent, Switchboard and HAProxy, with no application containers. It terminates TLS on TCP 443 and sends requests to healthy backends over iroh. [Three-Host recipe](docs/load-balancers.md#haproxy-in-upstream-only-mode) · [Download the Manifest](docs/examples/upstream.yml)
 
 Keep Tailscale SSH for [bootstrap](docs/control-and-ci.md#bootstrap-with-tailscale-then-deploy-over-iroh). Public DNS stays manual by default. With `ingress.tls.cloudflare.manage_dns: true`, the ingress agent maintains its own A/AAAA records using the public egress IPv4 or explicit `hosts.front.public_ips`. [Review ownership and NAT limits](docs/cloudflare.md#manage-public-dns-automatically) before enabling it.
+
+## Use a Wire from your laptop
+
+With a [Wire grant](docs/wire-join.md#give-a-developer-access) and verified pins, run `basedef wire join` in the project. While it runs, use `redis-cli -h cache.wire -p 6379 PING` from another terminal, with the same authentication as any other client. Ctrl-C leaves. For a persistent connection:
+
+```sh
+basedef wire join --persist
+basedef wire status
+basedef wire leave
+```
+
+This uses machine-wide loopback mappings and needs local administrator approval. It doesn't expose your computer to inbound Wire traffic or publish the database on a Host.
 
 ## Deploy your own application
 
@@ -168,7 +180,7 @@ In a terminal, basedef shows live Host progress, elapsed time and color-coded re
 ```sh
 basedef --non-interactive manifest check
 basedef --json deploy api -P --version v42 --dry-run
-basedef --json --host edge status api
+basedef --json --host api status api
 basedef --jsonl logs api --follow --lines 20
 ```
 

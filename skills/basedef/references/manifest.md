@@ -41,12 +41,12 @@ sites:
   cloud: {region: east}
   office: {}
 hosts:
-  edge: {address: deploy@edge.example.org, site: cloud}
-  gpu: {address: deploy@gpu.example.org, site: office, tags: [gpu]}
-  data: {address: deploy@data.example.org, site: cloud}
+  api: {address: deploy@api.ssh.example.org, site: cloud}
+  inference: {address: deploy@inference.ssh.example.org, site: office, tags: [compute]}
+  db: {address: deploy@db.ssh.example.org, site: cloud}
 services:
   api:
-    hosts: [edge]
+    hosts: [api]
     artifact: registry.example.org/team/api
     callsign: api
     builder: {context: ./api, dockerfile: ./api/Dockerfile}
@@ -59,14 +59,14 @@ services:
         REDIS_URL: redis://cache.wire:6379
       secret: [SESSION_KEY]
   inference:
-    hosts: [gpu]
+    hosts: [inference]
     artifact: registry.example.org/team/inference
     callsign: inference
     port: 8000
     health: {path: /ready, timeout: 120, interval: 2}
 accessories:
   redis:
-    hosts: [data]
+    hosts: [db]
     callsign: cache
     artifact: redis:7-alpine
     port: 6379
@@ -75,7 +75,7 @@ boot: {limit: 1, wait: 0, drain: 5, stop_timeout: 10, retain: 3}
 wire: {transport: iroh}
 ```
 
-An actual database needs application-level authentication and a backup plan. A tag named `gpu` only filters Hosts; it does **not** grant device access. Do not assume a GPU runtime or flags are supported just from placement.
+An actual database needs application-level authentication and a backup plan. A tag named `compute` only filters Hosts; it does **not** grant GPU device access. Do not assume a GPU runtime or flags are supported just from placement.
 
 ## Field checklist
 

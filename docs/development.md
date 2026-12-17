@@ -132,6 +132,7 @@ On interruption, inspect resources from that run and remove only what it created
 | Bootstrap, control and permissions | [host.rs](../src/host.rs), [upgrade.rs](../src/host/upgrade.rs), [control.rs](../src/control.rs), [auth.rs](../src/control/auth.rs), [github.rs](../src/control/github.rs), [rpc.rs](../src/rpc.rs) |
 | Agent state and Releases | [agent.rs](../src/agent.rs), [health recovery](../src/agent/recovery.rs), [deploy.rs](../src/deploy.rs), [docker.rs](../src/docker.rs), [build.rs](../src/build.rs) |
 | Wire and Switchboard | [wire.rs](../src/wire.rs), [DNS](../src/wire/dns.rs), [bridge](../src/wire/bridge.rs), [router.rs](../src/wire/router.rs), [sidecars.rs](../src/wire/sidecars.rs), [peer TLS](../src/wire/tls.rs) |
+| Workstation Wire membership | [Commands](../src/laptop.rs), [native routing](../src/laptop/names.rs), [persistence](../src/laptop/startup.rs), [join protocol](../src/wire/join.rs) |
 | Ingress and ACME | [ingress.rs](../src/ingress.rs), [Caddy](../src/ingress/caddy.rs), [tls.rs](../src/tls.rs) |
 | Log export | [Deployment output](../src/output.rs), [OTLP](../src/otel.rs), [application forwarding](../src/agent/logs.rs) |
 | Secret adapters | [secrets.rs](../src/secrets.rs), [dotenv](../src/secrets/dotenv.rs), [Deadbolt](../src/secrets/deadbolt.rs), [1Password](../src/secrets/onepassword.rs) |

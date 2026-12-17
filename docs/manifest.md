@@ -45,17 +45,17 @@ A valid Manifest isn't a dry run. It doesn't prove an image exists, a Host is re
 ```yaml
 base: shop
 hosts:
-  edge: {address: local}
+  api: {address: local}
 services:
   api:
-    hosts: [edge]
+    hosts: [api]
     artifact: nginx:alpine
     port: 80
 ```
 
 `base` and a nonempty `hosts` map are required. YAML field names are strict. Unknown keys are errors except for top-level `x-` extensions, which are removed after YAML merges. Use lowercase DNS labels (letters, digits, internal hyphens) for the Base, Hosts, workload names, Callsigns, named Wires and destination. The Base is limited to 50 characters; other labels to 63.
 
-Here `port` enables TCP readiness, not a Wire address. Add `callsign: api` to receive at `api.wire:80` and `api.edge.wire:80`. The Service can already call other receivers on the default Wire.
+Here `port` enables TCP readiness, not a Wire address. Add `callsign: api` to receive at `api.wire:80` and `api.api.wire:80`. The Service can already call other receivers on the default Wire.
 
 ## Top-level keys
 
@@ -71,7 +71,7 @@ Here `port` enables TCP readiness, not a Wire address. Add `callsign: api` to re
 | `logging` | Service default for Docker `driver` and `options`, and agent `otel` forwarding. A workload's own block replaces the whole default. Accessories don't inherit it. |
 | `boot` | Host batching, drain, stop and retention settings. |
 | `registry` | Optional `server` (hostname with optional port, no scheme), `username` and `password` reference. All three required together. [Registry behavior](deployments.md#registry-access). |
-| `control` | `transport` and `policy.controllers` / `policy.github`. [Access reference](control-and-ci.md). |
+| `control` | `transport` and `policy.controllers` / `policy.github`. For [laptop access](wire-join.md#give-a-developer-access), a controller can use `scopes: [wire]` with optional `wire`, `service` and `expires`. [Access reference](control-and-ci.md). |
 | `wire` | Common transport for the Base (default `iroh`) and same-Base `peers` pins. [Wire fields](networking.md). |
 | `wires` | Map of additional named Wires, e.g. `{asia: {}, africa: {}}`. The implicit `default` Wire must not be declared here. Named Wires can have [foreign peers](networking.md#connect-two-bases). |
 | `ingress` | Optional public routing. No ingress by default. Once enabled, defaults to Caddy. [TLS and tunnel fields](ingress.md). |
@@ -88,13 +88,13 @@ See [Hosts, Sites and SSH](hosts.md) for inventory examples, privileges and chec
 
 | Field | Meaning |
 | --- | --- |
-| `hosts.<host>.address` | `local` for the operator's Docker context, otherwise an SSH destination such as `deploy@edge.example.org`. Needed for bootstrap and Docker-based control. An enrolled iroh client can use pins alone. |
+| `hosts.<host>.address` | `local` for the operator's Docker context, otherwise an SSH destination such as `deploy@api.ssh.example.org`. Needed for bootstrap and Docker-based control. An enrolled iroh client can use pins alone. |
 | `public_ips` | Only used for [managed Cloudflare records](cloudflare.md#manage-public-dns-automatically). Defaults to `[auto4]`. Supply a nonempty list of public IP literals, `auto4` or `auto6`, at most one source per family. Never inferred from the SSH address. |
 | `site` | Existing key in `sites`; filter with `--site`. |
 | `tags` | List of strings; filter with `--tag`. Default `[]`. |
 | `endpoint` | Pinned iroh control public key. Normally filled from `basedef/<base>.pins.yml`; do not reuse a Wire key. |
 
-Explicit `endpoint` and `wire.peers` entries win over the corresponding saved pins. Filters intersect: `--host edge,worker --site west --tag gpu` selects only Hosts satisfying all three predicates. A Service is deployed only on the intersection with its `hosts` list. `manifest apply` sends a complete Manifest to that subset, not a stripped-down Manifest.
+Explicit `endpoint` and `wire.peers` entries win over the corresponding saved pins. Filters intersect: `--host api,inference --site lab --tag compute` selects only Hosts satisfying all three predicates. A Service is deployed only on the intersection with its `hosts` list. `manifest apply` sends a complete Manifest to that subset, not a stripped-down Manifest.
 
 ## Services and accessories
 

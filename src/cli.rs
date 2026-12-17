@@ -3,7 +3,7 @@
 #[cfg(target_os = "linux")]
 use crate::agent;
 use crate::{
-    build, control, host,
+    build, control, host, laptop,
     manifest::{Manifest, Service},
     output, report,
     rpc::{LeaseId, Logs, Request},
@@ -114,6 +114,9 @@ enum Command {
     /// Sync public routing and TLS or inspect proxy logs.
     #[command(subcommand, alias = "proxy")]
     Ingress(Ingress),
+    /// Access private Callsigns from this computer, using the original names and ports.
+    #[command(subcommand)]
+    Wire(laptop::Wire),
     /// Inspect the installed Wire routing directory.
     #[command(subcommand)]
     Switchboard(Switchboard),
@@ -140,6 +143,10 @@ enum Command {
     Audit,
     /// Remove Releases beyond the retention limit.
     Prune { service: Option<String> },
+    #[command(hide = true)]
+    InternalWireAdmin,
+    #[command(hide = true)]
+    InternalWireRun { id: String },
     #[cfg(target_os = "linux")]
     #[command(hide = true)]
     Agent,
@@ -743,7 +750,14 @@ pub async fn run() -> Result<()> {
     if !alias {
         report::configure(cli.json, cli.jsonl, cli.non_interactive);
     }
+    if let Command::Wire(op) = &cli.cmd
+        && op.local()
+    {
+        return op.run(None, &[]).await;
+    }
     match cli.cmd {
+        Command::InternalWireAdmin => return laptop::admin().await,
+        Command::InternalWireRun { id } => return laptop::daemon(&id).await,
         #[cfg(target_os = "linux")]
         Command::Agent => return agent::serve().await,
         #[cfg(target_os = "linux")]
@@ -1005,6 +1019,7 @@ async fn dispatch(cli: Cli, mut m: Manifest) -> Result<()> {
             };
             return host::batch(&m, &targets, req).await;
         }
+        Command::Wire(op) => return op.run(Some(&m), &hosts).await,
         Command::Switchboard(Switchboard::Routes) => Request::Routes,
         Command::Switchboard(Switchboard::Logs(options)) => Request::Logs {
             service: "@switchboard".into(),

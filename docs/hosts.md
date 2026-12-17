@@ -14,13 +14,13 @@ sites:
   east: {provider: example, region: east-1}
   west: {provider: example, region: west-1}
 hosts:
-  edge-a: {address: atlas-a, site: east, tags: [web, canary]}
-  edge-b: {address: deploy@b.example.org, site: east, tags: [web]}
+  api-a: {address: atlas-a, site: east, tags: [web, canary]}
+  api-b: {address: deploy@b.example.org, site: east, tags: [web]}
   worker: {address: 'ssh://deploy@jobs.example.org:2222', site: west, tags: [jobs]}
 control: {transport: iroh}
 ```
 
-`edge-a` is the key used for placement, selectors, public pins and exact Wire addresses. `atlas-a` is an SSH alias. Neither has to be the operating system's hostname. If a Service has `hosts: [edge-b, edge-a]`, that list determines the order of its rollout batches. A tag never adds a Host to that list.
+`api-a` is the key used for placement, selectors, public pins and exact Wire addresses. `atlas-a` is an SSH alias. Neither has to be the operating system's hostname. If a Service has `hosts: [api-b, api-a]`, that list determines the order of its rollout batches. A tag never adds a Host to that list.
 
 A Site preference is based on matching `site` keys, not measured latency or matching `provider` / `region` strings. No Site is a valid choice, but two unassigned Hosts don't gain same-Site preference. See [how Switchboard chooses a connection](networking.md#how-a-connection-is-chosen).
 
@@ -70,11 +70,11 @@ Expect the intended account and `Linux`. If you plan to reuse an existing Engine
 
 | Situation | Authorized action | What changes |
 | --- | --- | --- |
-| Existing, working Engine | `basedef --host edge-a host bootstrap` | Install or start the agent and Switchboard through Docker. No package installation or systemd change. |
-| Fresh Linux Host with a supported package source | `basedef --host edge-a host setup --yes` | Prepare Docker over SSH, check access and bootstrap. May install Docker packages, enable Docker at boot and grant the SSH account root-equivalent access. |
+| Existing, working Engine | `basedef --host api-a host bootstrap` | Install or start the agent and Switchboard through Docker. No package installation or systemd change. |
+| Fresh Linux Host with a supported package source | `basedef --host api-a host setup --yes` | Prepare Docker over SSH, check access and bootstrap. May install Docker packages, enable Docker at boot and grant the SSH account root-equivalent access. |
 | Existing local Engine | `basedef --host dev host setup` with a `dev` Host using `address: local` | Check and bootstrap the selected Engine only. No local package installation. |
-| Running agent needs a code update | `basedef --host edge-a host upgrade` | Keep enrollment and the running Switchboard. Allow a [one-time maintenance window](upgrading.md#upgrade-an-enrolled-host) for a legacy combined agent. |
-| Refresh Switchboard, change policy, environment or Host Tailscale binding | `basedef --host edge-a host bootstrap --replace` | Re-enroll and recreate **both** containers, retaining state but interrupting private connections. Repeat all required `--env NAME` flags. |
+| Running agent needs a code update | `basedef --host api-a host upgrade` | Keep enrollment and the running Switchboard. Allow a [one-time maintenance window](upgrading.md#upgrade-an-enrolled-host) for a legacy combined agent. |
+| Refresh Switchboard, change policy, environment or Host Tailscale binding | `basedef --host api-a host bootstrap --replace` | Re-enroll and recreate **both** containers, retaining state but interrupting private connections. Repeat all required `--env NAME` flags. |
 
 For remote setup, the SSH user needs root, `sudo -n` or `doas -n` for privileged changes. A working Engine with a usable Unix socket needs no package installation. On a fresh machine, choose an image with a package source for Docker Engine API 1.44+:
 
@@ -109,7 +109,7 @@ Review `basedef/atlas.pins.yml`. Each Host has a public control `endpoint` and a
 ```sh
 basedef manifest apply
 basedef host status
-basedef --host edge-a host logs -n 20
+basedef --host api-a host logs -n 20
 ```
 
 For this inventory-only example expect an online Host line for each machine, not a serving Release. To exercise real traffic, use the [three-Host lab](multi-host.md) in its own project.
@@ -118,10 +118,10 @@ For this inventory-only example expect an online Host line for each machine, not
 
 ```sh
 basedef --site east host status
-basedef --host edge-a,edge-b --tag canary host status
-basedef --host edge-a --site east --tag web audit
+basedef --host api-a,api-b --tag canary host status
+basedef --host api-a --site east --tag web audit
 ```
 
-The first command targets `edge-a` and `edge-b`. The second targets only `edge-a`. The third narrows the audit to the same Host. `--host worker --site east` matches nothing and fails. A workload command intersects these filters with the workload's own placements. Filters on `manifest apply` choose **recipients**, not which parts of the Manifest they receive.
+The first command targets `api-a` and `api-b`. The second targets only `api-a`. The third narrows the audit to the same Host. `--host worker --site east` matches nothing and fails. A workload command intersects these filters with the workload's own placements. Filters on `manifest apply` choose **recipients**, not which parts of the Manifest they receive.
 
 When adding a Host, bootstrap just the new machine, verify its keys, then distribute the updated Manifest and pins to affected peers. Deployment is a separate step. Before removing a Host, drain traffic, remove its recorded Releases while still assigned and retire trust deliberately. See [moving workloads](operations.md#move-or-retire-a-workload) and [recovery](recovery.md).

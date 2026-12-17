@@ -25,16 +25,16 @@ Save this development Manifest as `basedef/basedef.yml`:
 ```yaml
 base: shop-dev
 hosts:
-  edge: {address: local}
+  web: {address: local}
 secrets: {env_file: basedef/secrets.dev}
 services:
   web:
-    hosts: [edge]
+    hosts: [web]
     artifact: nginx:alpine
     port: 80
 accessories:
   postgres:
-    hosts: [edge]
+    hosts: [web]
     artifact: postgres:16-alpine
     port: 5432
     volumes: [shop-dev-pg16:/var/lib/postgresql/data]
@@ -47,17 +47,17 @@ Save this complete production Manifest as `basedef/basedef.prod.yml`:
 ```yaml
 base: shop-prod
 hosts:
-  edge: {address: deploy@prod.example.org}
+  web: {address: deploy@prod.example.org}
 secrets: {env_file: basedef/secrets.prod}
 services:
   web:
-    hosts: [edge]
+    hosts: [web]
     artifact: nginx:alpine
     port: 80
     replicas: 2
 accessories:
   postgres:
-    hosts: [edge]
+    hosts: [web]
     artifact: postgres:16-alpine
     port: 5432
     volumes: [shop-prod-pg16:/var/lib/postgresql/data]
@@ -83,7 +83,7 @@ Use a separate checkout for this alternative. Start with the development YAML ab
 ```yaml
 base: shop-prod
 hosts:
-  edge: {address: deploy@prod.example.org}
+  web: {address: deploy@prod.example.org}
 services:
   web: {replicas: 2}
 accessories:

@@ -1,15 +1,15 @@
 # Save as basedef/basedef.yml. Replace the SSH destinations and image repositories.
 base: platform-prod
 hosts:
-  edge: {address: deploy@edge.example.org}
-  gpu: {address: deploy@gpu.example.org}
+  api: {address: deploy@api.ssh.example.org}
+  inference: {address: deploy@inference.ssh.example.org}
 wire:
   transport: iroh
 
 # Both Services join the default Wire. Only inference needs an inbound name.
 services:
   api:
-    hosts: [edge]
+    hosts: [api]
     artifact: registry.example.org/team/api
     builder: {context: ./api, dockerfile: ./api/Dockerfile}
     port: 3000
@@ -18,7 +18,7 @@ services:
       clear:
         INFERENCE_URL: http://inference.wire:8000
   inference:
-    hosts: [gpu]
+    hosts: [inference]
     artifact: registry.example.org/team/inference
     builder: {context: ./inference, dockerfile: ./inference/Dockerfile}
     callsign: inference

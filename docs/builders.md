@@ -4,7 +4,7 @@
 
 How do you build just `api` from a monorepo, publish it for both amd64 and arm64, then deploy the approved image without rebuilding it?
 
-Start in the application repository with the [example Manifest](examples/basedef.yml) adapted as `basedef/basedef.yml`. Substitute your own registry and source paths. The CLI runs `docker buildx build` on the workstation or CI runner. Buildx chooses where the build runs. The `edge` Host in `services.api.hosts` is a deployment target, not a build machine.
+Start in the application repository with the [example Manifest](examples/basedef.yml) adapted as `basedef/basedef.yml`. Substitute your own registry and source paths. The CLI runs `docker buildx build` on the workstation or CI runner. Buildx chooses where the build runs. The `api` Host in `services.api.hosts` is a deployment target, not a build machine.
 
 ## Try a single-platform build locally
 
@@ -20,7 +20,7 @@ docker image inspect --format '{{.Os}}/{{.Architecture}} {{.Id}}' registry.examp
 
 `build dev` uses `--load`, not `--push`. Look for the intended OS and architecture in the current Docker image store. No agent receives an image or starts a Release. The build may still fetch base images or use a configured external cache. Use a single platform for `--load` if the local store doesn't support multi-platform images.
 
-Omitting `api` builds all matching Services, **not** accessories. Filters still apply: `--host gpu` would exclude `api` from this example, not move the build to `gpu`. A Service placed on several selected Hosts builds once.
+Omitting `api` builds all matching Services, **not** accessories. Filters still apply: `--host inference` would exclude `api` from this example, not move the build to `inference`. A Service placed on several selected Hosts builds once.
 
 ## Share source between directories
 
@@ -92,7 +92,7 @@ docker buildx imagetools inspect registry.example.org/team/api:v42
 After approval, use the same repository and tag in a separate job with Deploy access to the enrolled Host:
 
 ```sh
-basedef --host edge deploy api -P --version v42
+basedef --host api deploy api -P --version v42
 ```
 
 `-P` skips the build and push but still pulls. `build pull api --version v42` can prefetch without activation; `build deliver` combines build, push and prefetch. Only use `--local-image` as an administrator when that exact reference is already on every target Engine. Loading it on a laptop isn't enough.

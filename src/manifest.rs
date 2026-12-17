@@ -426,6 +426,14 @@ impl Manifest {
             );
         }
         self.control.policy.validate()?;
+        for grant in &self.control.policy.controllers {
+            if let Some(name) = &grant.wire {
+                ensure!(
+                    name == "default" || self.wires.contains_key(name),
+                    "controller grant names unknown Wire {name}"
+                );
+            }
+        }
         secrets::validate(self)?;
         wire::validate(self)?;
         ingress::validate(self)

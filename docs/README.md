@@ -1,8 +1,8 @@
 # basedef documentation
 
-[basedef v0.12.0](https://github.com/kush-js/basedef/releases/tag/v0.12.0) runs on Linux, macOS and Windows. It deploys Docker services across Linux hosts and connects them by name on a private Wire. Start with the [private nginx demo](examples.md#run-a-private-web-server) or [upgrade an existing installation](getting-started.md#change-or-upgrade).
+[basedef v0.13.0](https://github.com/kush-js/basedef/releases/tag/v0.13.0) runs on Linux, macOS and Windows. It deploys Docker services across Linux hosts and connects them by name on a private Wire. Start with the [private nginx demo](examples.md#run-a-private-web-server) or [upgrade an existing installation](getting-started.md#change-or-upgrade).
 
-**New in v0.12.0:** [Automatic Deploy locks](deployments.md#automatic-deploy-locks), [color-coded logs](logging.md#read-color-coded-logs) and [live agent upgrades](upgrading.md#upgrade-an-enrolled-host). If you already have Hosts, [plan the one-time Switchboard migration](upgrading.md#from-v011x-to-v0120) before resuming Deploys.
+**New in v0.13.0:** [Join a Wire from your laptop](wire-join.md). Use the same connection strings as your Services. Choose a foreground session or `--persist` for automatic reconnection. [Prepare an existing gateway](upgrading.md#from-v012x-to-v0130) before joining.
 
 New to the terminology? Start with the [CLI quick reference](quick-reference.md). For the exact syntax in your version, use `basedef --version` and `basedef <command> --help`. The [original design](../DESIGN.md) also discusses proposals that aren't commands.
 
@@ -28,6 +28,7 @@ Already operating a Base? Jump to the [CLI reference](commands.md), [troubleshoo
 | Run different processes | [Web and worker roles](services.md) · [Redis and PostgreSQL accessories](accessories.md) · [Environment and file injection](environment.md) |
 | Produce an Artifact | [Buildx and multi-platform images](builders.md) · [Push and pull credentials](registry.md) |
 | Ship a Release | [Deploy and rollback](deployments.md) · [Hooks](hooks.md) · [Readiness, batching and canaries](rollout.md) |
+| Connect from a laptop | [Temporary and persistent Wire sessions](wire-join.md) · [Developer grants](wire-join.md#give-a-developer-access) |
 | Connect workloads | [Callsigns, Switchboard and cross-Base contracts](networking.md) · [iroh](iroh.md) · [WireGuard](wireguard.md) · [Tailscale and Headscale](tailscale.md) |
 | Publish HTTPS | [Ingress choices](ingress.md) · [Certificates and rotation](certificates.md) · [Cloudflare proxy or Tunnel](cloudflare.md) · [Dedicated load balancers](load-balancers.md) · [Automatic DNS](cloudflare.md#manage-public-dns-automatically) |
 | Bootstrap private SSH access | [Existing SSH server](opkssh.md#existing-server) · [New VPS with cloud-init](opkssh.md#new-vps-with-cloud-init) · [Developer login](opkssh.md#developer-login) |

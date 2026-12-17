@@ -6,14 +6,14 @@ The CLI reported an error. Is the old Release still serving? That depends on **w
 
 ## Establish what is serving
 
-Use the same checkout, Base, destination and filters as the failed command. This example uses the adapted [production overlay](examples/basedef.prod.yml), where `api` runs on `edge`. Use a controller with Host-wide `read`, not a Deploy-only credential.
+Use the same checkout, Base, destination and filters as the failed command. This example uses the adapted [production overlay](examples/basedef.prod.yml), where the API runs on Host `api`. Use a controller with Host-wide `read`, not a Deploy-only credential.
 
 ```sh
-basedef -d prod --host edge lock status
-basedef -d prod --host edge status api
-basedef -d prod --host edge service releases api
-basedef -d prod --host edge audit
-basedef -d prod --host edge host logs -n 40 -t
+basedef -d prod --host api lock status
+basedef -d prod --host api status api
+basedef -d prod --host api service releases api
+basedef -d prod --host api audit
+basedef -d prod --host api host logs -n 40 -t
 ```
 
 Read the evidence together:
@@ -28,7 +28,7 @@ A `start` without a terminal event is ambiguous: work may still be running, or t
 
 ## Choose the recovery action
 
-Check `basedef --host edge audit` for `health restart` or `health rollback` before issuing another operation. [Automatic recovery](health.md) runs independently per Host; compare the version, image ID and replica count on every placement.
+Check `basedef --host api audit` for `health restart` or `health rollback` before issuing another operation. [Automatic recovery](health.md) runs independently per Host; compare the version, image ID and replica count on every placement.
 
 | Last reliable evidence | Likely boundary | Next action |
 | --- | --- | --- |
@@ -44,39 +44,39 @@ Check `basedef --host edge audit` for `health restart` or `health rollback` befo
 
 ## Repair only the affected placements
 
-Suppose `api` is deployed on `edge-a` and `edge-b`, and a rollout to `v42` failed on `edge-b`. These are example Host keys, **not** those in the download. Ask for both histories first:
+Suppose `api` is deployed on `api-a` and `api-b`, and a rollout to `v42` failed on `api-b`. These are example Host keys, **not** those in the download. Ask for both histories first:
 
 ```sh
-basedef --host edge-a,edge-b service releases api
-basedef --host edge-a,edge-b status api
+basedef --host api-a,api-b service releases api
+basedef --host api-a,api-b status api
 ```
 
-If `edge-a` serves `v42`, `edge-b` serves `v41` and the cause was a repaired registry outage, finish only the missing placement:
+If `api-a` serves `v42`, `api-b` serves `v41` and the cause was a repaired registry outage, finish only the missing placement:
 
 ```sh
-basedef --host edge-b deploy api -P --version v42
+basedef --host api-b deploy api -P --version v42
 ```
 
 If `v42` is faulty, `v41` is still retained and its code is compatible with current schema and credentials, revert only the upgraded Host **instead**:
 
 ```sh
-basedef --host edge-a rollback v41 --service api
+basedef --host api-a rollback v41 --service api
 ```
 
 Without a version, rollback uses each Host's previous retained entry; those can differ. If the target isn't retained, use an approved prebuilt tag from the registry rather than deleting the journal. If the fault is configuration, restore the correct Manifest and secret sources separately. Recheck both Hosts, exact routes and traffic before resuming automation.
 
 ## Use a lock for maintenance, not for deployment
 
-`basedef --host edge lock acquire` creates a persistent lock on **that Host**. It prevents new Apply, Deploy, pull, rollback, lifecycle, pairing, ingress sync and pruning operations, including your own. A mutation already in progress may complete first. The lock doesn't stop application traffic, freeze reconciliation, disable authorized `exec`, block local builds and pushes or prevent a Docker administrator from making changes.
+`basedef --host api lock acquire` creates a persistent lock on **that Host**. It prevents new Apply, Deploy, pull, rollback, lifecycle, pairing, ingress sync and pruning operations, including your own. A mutation already in progress may complete first. The lock doesn't stop application traffic, freeze reconciliation, disable authorized `exec`, block local builds and pushes or prevent a Docker administrator from making changes.
 
 Before maintenance, use `lock status` and `audit`. Wait for any Deploy to finish. If a maintenance lock is already held, find who is maintaining the Host. Unlike an automatic Deploy lock, the maintenance lock survives agent restarts and never expires. Record ownership and the release plan in your incident or deployment process.
 
 ```sh
-basedef --host edge lock status
-basedef --host edge audit
+basedef --host api lock status
+basedef --host api audit
 ```
 
-After explicit approval and verification that maintenance has ended, use `basedef --host edge lock release` and recheck `lock status`. This releases **only a maintenance lock**. A multi-Host acquire or release can partially succeed. Resolve it Host by Host. Never wire an unconditional release into a CI error trap.
+After explicit approval and verification that maintenance has ended, use `basedef --host api lock release` and recheck `lock status`. This releases **only a maintenance lock**. A multi-Host acquire or release can partially succeed. Resolve it Host by Host. Never wire an unconditional release into a CI error trap.
 
 ## When the agent itself is offline
 

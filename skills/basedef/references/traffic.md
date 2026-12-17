@@ -4,12 +4,18 @@
 
 Separate the operator-to-agent **control** channel from container-to-container **Wire** and public **ingress**. `bd-<base>-agent` uses only the Base bridge. `bd-<base>-switchboard` joins both bridges and owns Wire DNS, listeners, peers and transport helpers. Only Switchboard needs `NET_ADMIN` in its namespace. A routine [agent upgrade](operations.md#agent-upgrades) leaves it running. Tailscale for SSH can coexist with an iroh Wire and a Cloudflare public route. A public web proxy cannot carry arbitrary database or WireGuard traffic.
 
-1. Only explicit `callsign` and `port` enable inbound Wire traffic. With `redis` and `callsign: cache`, `basedef callsign redis` gives `cache.wire:6379`; `basedef --host data callsign redis` gives `cache.data.wire:6379`. No bare alias or `redis.*` fallback. Unqualified addresses try local, same named Site, then other Hosts. Exact addresses never change Hosts.
-2. Callers don't need a Callsign. Check both memberships. `wires` defaults to `[default]`; `[asia, africa]` replaces it. With `wires: []`, omit `callsign`. A portless Callsign still reserves its name. `basedef callsign redis --wire asia` prints `cache.asia.wire:6379` if Redis joins `asia`. Use `cache.data.asia.wire` for the `data` placement. The local Switchboard checks membership for DNS and TCP. `switchboard.wire` and `dns.wire` serve private DNS, not an admin API.
+1. Only explicit `callsign` and `port` enable inbound Wire traffic. With `redis` and `callsign: cache`, `basedef callsign redis` gives `cache.wire:6379`; `basedef --host db callsign redis` gives `cache.db.wire:6379`. No bare alias or `redis.*` fallback. Unqualified addresses try local, same named Site, then other Hosts. Exact addresses never change Hosts.
+2. Callers don't need a Callsign. Check both memberships. `wires` defaults to `[default]`; `[asia, africa]` replaces it. With `wires: []`, omit `callsign`. A portless Callsign still reserves its name. `basedef callsign redis --wire asia` prints `cache.asia.wire:6379` if Redis joins `asia`. Use `cache.db.asia.wire` for the `db` placement. The local Switchboard checks membership for DNS and TCP. `switchboard.wire` and `dns.wire` serve private DNS, not an admin API.
 3. Separate Bases need matching named Wires and explicit iroh contracts. On each side pin the other Host's **public Wire key** in `wires.<scope>.peers.<host>.key` and set `base` to the remote Base. Declare `imports: {cache: 6379}` on the caller side and `exports: [cache]` on the serving side. Do not share controller credentials, export imports, bypass conflicts or change trust without approval.
-4. For authorized live checks compare `basedef --host edge switchboard routes`, `basedef status redis` and workload logs. Probe the real protocol from a member container. DNS alone doesn't prove reachability. Use a single writer placement for writable databases. Broken sessions are not moved or replayed.
+4. For authorized live checks compare `basedef --host api switchboard routes`, `basedef status redis` and workload logs. Probe the real protocol from a member container. DNS alone doesn't prove reachability. Use a single writer placement for writable databases. Broken sessions are not moved or replayed.
 5. When upgrading from 0.1, explicitly add Callsigns where inbound access is intended. Replace agents, re-pass required `--env` names, apply on all affected Hosts, then recreate workloads for the new Docker network and DNS. Get approval for downtime. Wire membership doesn't isolate arbitrary same-bridge IP traffic.
 
+## Join from a laptop
+
+- Check CLI and selected **Switchboard** are v0.13.0 or newer. [Operator instructions](https://basedef.sh/docs/wire-join/). Do not change a Host just to investigate. `host upgrade` preserves Switchboard; older gateways or changed grants require separately approved re-enrollment, planned interruption and all `--env` names.
+- Verify the Base, Wire, public pins, issuer ID (`basedef auth id`) and enrollment. Prefer `scopes: [wire]`, `wire: default` or a declared name, `service: redis` (workload key) and a Unix `expires`. Use separate grants for other actions. CI tokens and GitHub OIDC cannot join. Never request a controller key, database password or stored profile.
+- Only with explicit permission to change machine-wide name mappings and expose authorized listeners to **all local users**: `basedef --host api wire join` until Ctrl-C, or `basedef --host api wire join --wire asia --persist` to install a startup worker and reconnect. Preserve original names and TCP ports; choose only one mode per Base/Wire. No general VPN or inbound developer services. Local administrator access is required; `--yes` is approval, not elevation. On Unix invoke as the developer and let the CLI elevate the helper. On Windows use the developer's elevated terminal.
+- `basedef --json wire status` is local. Use `--jsonl` for an authorized foreground join, `--json` for a persistent one. Inspect reported routes, then test the actual application protocol using normal credentials. For a conflict, stop rather than overwriting another session or unrelated hosts entries. `basedef wire leave --base shop --wire asia` closes the session, removes its mappings and disables persistence. Confirm removal. Don't stop unrelated sessions.
 ## Wire transport
 
 Active multi-Host Wires require all Host Wire pins. Enroll all Hosts before applying, and apply route changes on callers and destinations. Do not replace pins automatically.
@@ -33,7 +39,7 @@ No `ingress` means no public web routing. Select one proxy engine per Base: `pro
 
 ```yaml
 ingress:
-  hosts: [edge]
+  hosts: [api]
   routes: {api.example.org: api}
   tls:
     cloudflare:

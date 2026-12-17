@@ -21,9 +21,9 @@ The following is a complete example. It uses an existing API image that can run 
 ```yaml
 base: accounts
 hosts:
-  edge: {address: deploy@edge.example.org}
+  api: {address: deploy@api.ssh.example.org}
   jobs: {address: deploy@jobs.example.org}
-  data: {address: deploy@data.example.org}
+  db: {address: deploy@db.ssh.example.org}
 env:
   clear:
     LOG_LEVEL: info
@@ -32,7 +32,7 @@ env:
     METRICS_KEY: dotenv://DEFAULT_METRICS_KEY
 services:
   api:
-    hosts: [edge]
+    hosts: [api]
     artifact: registry.example.org/accounts/api:v42
     user: "1000:1000"
     port: 3000
@@ -51,7 +51,7 @@ services:
     artifact: registry.example.org/accounts/worker:v42
 accessories:
   cache:
-    hosts: [data]
+    hosts: [db]
     artifact: redis:7-alpine
     callsign: cache
     port: 6379
@@ -63,9 +63,9 @@ accessories:
 | `worker` | `LOG_LEVEL=info`, metrics enabled and the default metrics key | `DEFAULT_METRICS_KEY` |
 | `cache` | No inherited application variables or files | None |
 
-Service entries replace inherited entries **within the same map**. The API's override prevents `DEFAULT_METRICS_KEY` from being sent to `edge`. Don't define a variable as both clear and secret, even across scopes. A top-level variable is not a fallback that an accessory can request by omission.
+Service entries replace inherited entries **within the same map**. The API's override prevents `DEFAULT_METRICS_KEY` from being sent to `api`. Don't define a variable as both clear and secret, even across scopes. A top-level variable is not a fallback that an accessory can request by omission.
 
-`SIGNING_KEY_PATH` is just an application setting. The key under `files` becomes the filename. The source `file:///state/credentials/signing.pem` is a regular text file you must provision **inside the agent on `edge`**. It is neither a path in your checkout nor the application's own mount. Use a vault reference instead if your operator cannot securely provision that file.
+`SIGNING_KEY_PATH` is just an application setting. The key under `files` becomes the filename. The source `file:///state/credentials/signing.pem` is a regular text file you must provision **inside the agent on `api`**. It is neither a path in your checkout nor the application's own mount. Use a vault reference instead if your operator cannot securely provision that file.
 
 ## Pick one syntax for each secret map
 
@@ -87,7 +87,7 @@ secret: [METRICS_KEY:API_METRICS_KEY, SESSION_KEY]
 ```sh
 basedef manifest check
 basedef manifest apply
-basedef --host edge secrets check
+basedef --host api secrets check
 basedef --host jobs secrets check
 ```
 
@@ -96,7 +96,7 @@ The CLI reads operator dotenv files only when a selected Host needs values. A re
 `secrets check` resolves the installed references but doesn't authenticate to your application. To deploy the tagged images after approval, run `basedef deploy api -P` and `basedef deploy worker -P`. Check their Status. If the API image contains `sh`, this command checks availability **without printing values**:
 
 ```sh
-basedef --host edge service exec api sh -ec 'test -n "$SESSION_KEY" && test -s "$SIGNING_KEY_PATH" && test -r "$SIGNING_KEY_PATH"'
+basedef --host api service exec api sh -ec 'test -n "$SESSION_KEY" && test -s "$SIGNING_KEY_PATH" && test -r "$SIGNING_KEY_PATH"'
 ```
 
 A successful, silent command means the first current replica on that Host has a nonempty variable and readable, nonempty file. It doesn't validate the key format or every replica. Test an application operation that actually uses the key. Avoid dumping `env`, files or unfiltered Docker metadata.

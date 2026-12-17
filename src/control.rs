@@ -35,6 +35,9 @@ use crate::{Context, rpc};
 use auth::Proof;
 #[cfg(target_os = "linux")]
 pub use auth::agent_id;
+pub(crate) use auth::wire_controller;
+#[cfg(target_os = "linux")]
+pub(crate) use auth::{Grant, now};
 pub use auth::{Policy, admin_policy, controller_id, token};
 
 const ALPN: &[u8] = b"basedef/control/1";
@@ -391,6 +394,7 @@ mod tests {
             id: reader.public().to_string(),
             scopes: vec!["read".into()],
             service: Some("api".into()),
+            wire: None,
             expires: None,
         });
         let manifest = serde_json::json!({
@@ -439,6 +443,7 @@ mod tests {
             id: reader.public().to_string(),
             scopes: vec!["read".into()],
             service: None,
+            wire: None,
             expires: None,
         });
 

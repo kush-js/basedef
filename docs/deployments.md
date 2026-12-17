@@ -8,7 +8,7 @@ Running more than one application? [Use a shared Manifest and deploy one Service
 
 | What changed? | Command for Service `api` |
 | --- | --- |
-| New Host without Docker | [Prepare the Host](getting-started.md#prepare-a-remote-host) with `basedef --host edge host setup --yes`. No application Deploy. |
+| New Host without Docker | [Prepare the Host](getting-started.md#prepare-a-remote-host) with `basedef --host api host setup --yes`. No application Deploy. |
 | New project and Docker-ready Hosts | `basedef setup api` — enroll, apply, boot missing accessories and deploy |
 | Dockerfile or app source | `basedef deploy api` — apply, build, push, pull, roll out |
 | CI has already pushed `v42` | `basedef deploy api -P --version v42` — apply, pull, roll out |
@@ -20,20 +20,20 @@ Running more than one application? [Use a shared Manifest and deploy one Service
 
 ## Automatic Deploy locks
 
-**Upgrade existing agents first.** For v0.12.0, pause pipelines and let active changes finish. With the new operator CLI and Docker admin access, [upgrade one Host at a time](upgrading.md#upgrade-an-enrolled-host), for example `basedef --host edge host upgrade`. Verify the agent version and real traffic on each Host, then update the other operator CLIs and CI pins before resuming.
+**Upgrade existing agents first.** For v0.12.0, pause pipelines and let active changes finish. With the new operator CLI and Docker admin access, [upgrade one Host at a time](upgrading.md#upgrade-an-enrolled-host), for example `basedef --host api host upgrade`. Verify the agent version and real traffic on each Host, then update the other operator CLIs and CI pins before resuming.
 
 `deploy` (including `-P` and `--skip-apply`), `redeploy`, Service and accessory `boot` and `reboot`, `rollback` and the rollout portion of `setup` take locks automatically. After any `setup` enrollment, the CLI must reserve **all affected Hosts** before Apply, build, hooks or rollout, including Hosts in later batches:
 
 - **With Apply:** every selected Host, even a database Host that doesn't run the named Service.
 - **Without Apply:** only the selected workloads' target Hosts.
 
-Each Host agent admits one Deploy at a time for its Base, across all [control paths](control-and-ci.md#control-paths). The lock belongs to the command, not the login. While a laptop is deploying to `edge`, a CI job can't deploy there even with the same credentials or for a different Service. Deploys on disjoint Hosts or in different Bases can proceed. Read-only commands, `deploy --dry-run` and standalone builds don't take Deploy locks.
+Each Host agent admits one Deploy at a time for its Base, across all [control paths](control-and-ci.md#control-paths). The lock belongs to the command, not the login. While a laptop is deploying to `api`, a CI job can't deploy there even with the same credentials or for a different Service. Deploys on disjoint Hosts or in different Bases can proceed. Read-only commands, `deploy --dry-run` and standalone builds don't take Deploy locks.
 
 If any Host is busy, unreachable or too old to accept the reservation, the command stops before changing traffic. It never falls back to an unlocked rollout. On success or error, including a partial reservation, the CLI tries to release **only its own** locks.
 
 ### If a Deploy is blocked or interrupted
 
-With Host-wide read access, run `basedef --host edge lock status` for each affected Host. **Don't run `lock release` for a Deploy.**
+With Host-wide read access, run `basedef --host api lock status` for each affected Host. **Don't run `lock release` for a Deploy.**
 
 | Status | What to do |
 | --- | --- |
@@ -52,8 +52,8 @@ By default, `basedef deploy` runs the equivalent of `basedef manifest apply` **o
 # Apply the reviewed configuration and release only api
 basedef deploy api
 
-# Apply on edge only, then pull a prebuilt tag there
-basedef -d prod --host edge deploy api -P --version v42
+# Apply only on the API Host, then pull a prebuilt tag there
+basedef -d prod --host api deploy api -P --version v42
 
 # Leave runtime configuration and dotenv snapshots alone
 basedef -d prod deploy api -P --version v43 --skip-apply
@@ -73,10 +73,10 @@ Use the exact Manifest, destination, filters, image flags and credentials planne
 
 ```sh
 basedef --json -d prod deploy api -P --version v42 --dry-run
-basedef --json -d prod --host edge deploy api -P --version v42 --skip-apply --dry-run
+basedef --json -d prod --host api deploy api -P --version v42 --skip-apply --dry-run
 ```
 
-Read each `plan` in `results`. `hosts` lists the Hosts receiving the Service Release. `apply_hosts` lists the Hosts receiving the **same single Apply** across all plans. The first command can include a database Host in `apply_hosts` even if `api` runs only on `edge`. The second has `apply_hosts: []`. `build` includes the push; `pull` says whether Hosts will fetch the image.
+Read each `plan` in `results`. `hosts` lists the Hosts receiving the Service Release. `apply_hosts` lists the Hosts receiving the **same single Apply** across all plans. The first command can include a database Host in `apply_hosts` even if the API runs only on Host `api`. The second has `apply_hosts: []`. `build` includes the push; `pull` says whether Hosts will fetch the image.
 
 This is a local selection check, not a diff against installed state. It reads the Manifest, overlays and local pins, validates them and resolves the image tag. It doesn't contact Hosts or registries, load secret values, start Deploy output sinks, run hooks, build, push or pull. A dirty Git build can generate a different tag on the real run; pass an explicit `--version` for a reproducible plan. Verify access, available images and readiness separately. Only remove `--dry-run` when the change is authorized.
 
@@ -156,9 +156,9 @@ A nonzero exit stops the command. The deployment hooks also run for `boot`/`rebo
 ## Rolling back safely
 
 ```sh
-basedef --host edge service releases api
-basedef --host edge rollback v41 --service api
-basedef --host edge status api
+basedef --host api service releases api
+basedef --host api rollback v41 --service api
+basedef --host api status api
 ```
 
 The target must be retained on **every selected Host**. Without a version, the previous entry is chosen independently on each Host. Rollback creates fresh containers from the old image with the **current** Manifest and current secrets. It does not restore data, schema, files or historical configuration. Check database compatibility first. See [operations](operations.md) for pruning and partial failures.

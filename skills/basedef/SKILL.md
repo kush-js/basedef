@@ -1,11 +1,11 @@
 ---
 name: basedef
-description: Configure, deploy and troubleshoot Linux Docker Services with basedef. Use for basedef/basedef.yml Manifests, local Deploy plans, JSON and JSONL automation, opkssh and Pigeons setup over SSH or cloud-init, Host enrollment and upgrades, Kamal migrations, CI Deploys, Caddy or HAProxy, upstream-only load balancing, managed Cloudflare DNS, DNS-01 or Tunnel, Wire networking over iroh, WireGuard, Tailscale or Headscale, Callsigns, secret rotation, automatic Deploy locks, color-coded Docker logs, OTLP log export, readiness failures and rollback. Distinguish review from authorization to change a live Base.
+description: Configure, deploy and troubleshoot Linux Docker Services with basedef. Use for basedef/basedef.yml Manifests, local Deploy plans, JSON and JSONL automation, opkssh and Pigeons setup over SSH or cloud-init, Host enrollment and upgrades, Kamal migrations, CI Deploys, Caddy or HAProxy, upstream-only load balancing, managed Cloudflare DNS, DNS-01 or Tunnel, temporary and persistent developer Wire joins, Wire networking over iroh, WireGuard, Tailscale or Headscale, Callsigns, secret rotation, automatic Deploy locks, color-coded Docker logs, OTLP log export, readiness failures and rollback. Distinguish review from authorization to change a live Base.
 license: MIT
-compatibility: Targets basedef v0.12.0 on Linux, macOS or Windows, deploying to Linux Docker Engines. Automated opkssh access needs a macOS or Linux operator and a Linux Host with OpenSSH server and a supported service manager. Cloud-init generation and Manifest validation are local. Check --help on older CLIs. Bootstrap and builds require Docker access. Remote operations need authorized Host access.
+compatibility: Targets basedef v0.13.0 on Linux, macOS or Windows, deploying to Linux Docker Engines. Automated opkssh access needs a macOS or Linux operator and a Linux Host with OpenSSH server and a supported service manager. Cloud-init generation and Manifest validation are local. Check --help on older CLIs. Bootstrap and builds require Docker access. Remote operations need authorized Host access.
 metadata:
   author: kush-js
-  version: "1.12.0"
+  version: "1.13.0"
 ---
 
 # Operate basedef
@@ -32,22 +32,23 @@ For longer worked examples, the public manual includes [OpenTelemetry log export
 5. **Validate locally.** Use `basedef --json manifest check` with the intended selectors. For a Deploy plan, use the built-in `deploy` with `--dry-run` and the actual image flags. Compare `hosts` with `apply_hosts`; do not remove `--dry-run` without deployment authority. If unsupported, use plain `manifest check` and review placement manually. Never substitute a live command. Validation doesn't test access, readiness, DNS or secret values. `manifest` can print clear settings; don't paste it wholesale.
 6. **Choose output deliberately.** Prefer `--json` before the command, or `--jsonl` for live events. Both imply `--non-interactive`, never approval. Keep stderr separate. Check exit status and final `ok`; no final result means unknown outcome. Treat `auth token`, log lines and `exec` results as sensitive. See [automation rules](references/operations.md#automation).
 
-Keep the same target options on every command. For example, if the actual target is a production overlay on `edge`:
+Keep the same target options on every command. For example, if the actual target is a production overlay on `api`:
 
 ```sh
-basedef --json -c basedef/basedef.yml -d prod --host edge manifest check
-basedef --json -c basedef/basedef.yml -d prod --host edge deploy api -P --version v42 --skip-apply --dry-run
-basedef --json -c basedef/basedef.yml -d prod --host edge status api
-basedef --json -c basedef/basedef.yml -d prod --host edge service releases api
+basedef --json -c basedef/basedef.yml -d prod --host api manifest check
+basedef --json -c basedef/basedef.yml -d prod --host api deploy api -P --version v42 --skip-apply --dry-run
+basedef --json -c basedef/basedef.yml -d prod --host api status api
+basedef --json -c basedef/basedef.yml -d prod --host api service releases api
 ```
 
-Only the first two commands are local. The plan is for an image-only Deploy; expect `apply_hosts: []` and `hosts: ["edge"]`. Stop there for local review. The last two contact Hosts and need read access, not Deploy-only CI credentials.
+Only the first two commands are local. The plan is for an image-only Deploy; expect `apply_hosts: []` and `hosts: ["api"]`. Stop there for local review. The last two contact Hosts and need read access, not Deploy-only CI credentials.
 
 ## Select the least disruptive action
 
 | Intent | Use | Avoid |
 | --- | --- | --- |
 | Create a project | `basedef init` at the project root creates a Manifest, private secrets template, inactive hook samples and ignore rules | Replacing a user's existing Manifest or committing secrets |
+| Join from a laptop | [Developer Wire access](references/traffic.md#join-from-a-laptop) uses the original names and ports. Get approval for machine-wide listeners and host mappings, separately for `--persist`. | Treating SSH, a Deploy token or a controller ID alone as permission; changing a gateway without approval |
 | Private SSH access | Check `host --help`, then follow [private SSH](references/access.md#private-ssh-with-opkssh-and-pigeons). Existing server: `host access`. New VPS: `host cloud-init` and a trusted console profile. | Opening port 22, removing Tailscale, trusting an unknown issuer, or granting a shared account without explicit authorization |
 | Prepare a remote Host | Verify the SSH fingerprint, target and privileges first. Only with authorization to install Docker, enable it at boot and grant Docker access: `basedef --host NAME host setup --yes` | Changing startup policy or granting root-equivalent access without consent, installing host agents, or using CI Deploy credentials |
 | Bootstrap a new Base | `host bootstrap`, review pins, `manifest apply`, then boot dependencies before Services | Re-running `setup` to debug a live deployment; it applies configuration and boots missing accessories |
@@ -81,6 +82,6 @@ These are alternatives, not a script to run in sequence. Use the narrowest comma
 
 **“Convert this Kamal config, don't deploy.”** Inspect roles, image, ingress and accessories. Produce the smallest equivalent Manifest, list unsupported features, run local validation and report the commands a human would run next. Don't bootstrap.
 
-**“Deploy the existing `r17` image to the canary.”** Resolve the canary Host and destination. Confirm the approved image repository, pre-check the previous Release if authorized, and use `basedef --host edge deploy api -P --version r17 --skip-apply` with the verified Host and Service. On an older CLI without that flag, use `redeploy api --version r17` with the same Host selector. Do not roll out to the rest unless requested.
+**“Deploy the existing `r17` image to the canary.”** Resolve the canary Host and destination. Confirm the approved image repository, pre-check the previous Release if authorized, and use `basedef --host api deploy api -P --version r17 --skip-apply` with the verified Host and Service. On an older CLI without that flag, use `redeploy api --version r17` with the same Host selector. Do not roll out to the rest unless requested.
 
 **“The API returns 526 through Cloudflare.”** Identify proxied DNS versus Tunnel. Check Full (strict), SNI, chain, DNS-01 permissions and ingress logs. Do not change zone mode, switch to Flexible or publish port 80 as a workaround.

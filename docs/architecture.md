@@ -4,13 +4,13 @@
 
 The operator runs `basedef` on a workstation or in CI. The same executable runs in **two containers per Base on each enrolled Host**. The agent handles commands, Releases, health checks, secrets and ingress configuration. Switchboard serves private DNS and routes TCP. Keeping Switchboard running lets the agent [upgrade](upgrading.md#upgrade-an-enrolled-host) without dropping Wire connections. There is no leader, central database or container per Callsign.
 
-Here an HTTPS request reaches the `api` Service on `edge`. The API reads from the `redis` accessory on `data` using its Callsign, `cache`. Solid arrows trace the request and cache lookup. Dashed arrows show how the operator and agents manage the deployment.
+Here an HTTPS request reaches the API on Host `api`. The API reads from the `redis` accessory on `db` using its Callsign, `cache`. Solid arrows trace the request and cache lookup. Dashed arrows show how the operator and agents manage the deployment.
 
 ```mermaid
 flowchart TD
   M[Manifest and pins] -.-> CLI[Operator CLI or CI]
   CLI -.->|Buildx push| REG[Image registries]
-  subgraph H1[Host: edge]
+  subgraph H1[Host: api]
     T[Optional cloudflared] -->|loopback| P[Caddy or HAProxy]
     P -->|HTTP| API[api Service]
     API -->|cache.wire:6379| B1[Switchboard]
@@ -20,7 +20,7 @@ flowchart TD
     B1 -.->|socket| D1
   end
   A1 -.->|Opt-in A and AAAA updates| DNS[Cloudflare DNS]
-  subgraph H2[Host: data]
+  subgraph H2[Host: db]
     S2[Private state] -.-> A2[Agent]
     S2 -.-> B2[Switchboard]
     B2 -->|TCP 6379| DB[redis accessory]
@@ -33,6 +33,7 @@ flowchart TD
   CF -->|Encrypted Tunnel| T
   CLI -.->|Deploy and Status| A1
   CLI -.->|Boot and Status| A2
+  Dev[Joined laptop] -->|Authorized TCP over iroh| B1
   B1 -->|Encrypted Wire| B2
   D1 -.->|pull| REG
   D2 -.->|pull| REG
@@ -41,17 +42,19 @@ flowchart TD
 ## Follow a request
 
 1. **Ingress.** The agent configures Caddy or HAProxy to route a public hostname to ready `api` replicas. The proxy can terminate TLS on Host TCP 443, directly or behind the Cloudflare proxy. Alternatively, Cloudflare terminates TLS at its edge and `cloudflared` opens an outbound encrypted Tunnel, handing HTTP to the proxy over shared loopback. With the Tunnel, the proxy publishes no Host port. Omit [ingress](ingress.md) for a private Base.
-2. **DNS.** The API connects to `redis://cache.wire:6379`. Docker's embedded resolver forwards the lookup to Switchboard on `edge`. `switchboard.wire` is that local DNS server (UDP and TCP 53), not an administrative endpoint. The answer directs the API's TCP connection to a local Switchboard listener.
-3. **Routing.** Switchboard uses the applied Manifest and public peer pins to choose a placement. Only `data` hosts `redis`, so Switchboard opens an encrypted [Wire](networking.md) stream to its pinned peer on `data`. That Switchboard connects to a healthy local Redis container on port 6379. Neither Host publishes the database port.
+2. **DNS.** The API connects to `redis://cache.wire:6379`. Docker's embedded resolver forwards the lookup to Switchboard on `api`. `switchboard.wire` is that local DNS server (UDP and TCP 53), not an administrative endpoint. The answer directs the API's TCP connection to a local Switchboard listener.
+3. **Routing.** Switchboard uses the applied Manifest and public peer pins to choose a placement. Only `db` hosts `redis`, so Switchboard opens an encrypted [Wire](networking.md) stream to its pinned peer on `db`. That Switchboard connects to a healthy local Redis container on port 6379. Neither Host publishes the database port.
 
 The caller chooses how much freedom to give Switchboard:
 
 - **Nearest:** `cache.wire:6379` tries healthy replicas on the caller's Host, then other Hosts in the same named Site, then the remaining Hosts. A local connection needs no remote peer.
-- **Exact Host:** `cache.data.wire:6379` selects only healthy replicas on `data`. No other Host will receive that connection. The key `redis` is not an additional address.
+- **Exact Host:** `cache.db.wire:6379` selects only healthy replicas on `db`. No other Host will receive that connection. The key `redis` is not an additional address.
 
 Only managed Services and accessories with both an explicit Callsign and a TCP port receive Wire traffic. A caller needs membership, not a Callsign. Switchboard checks that membership on DNS lookup and again on connection. The Wire does not move open connections or provide general access to a Host's network.
 
 A [dedicated upstream proxy](load-balancers.md#haproxy-in-upstream-only-mode) instead runs on a Host without any workload containers. The proxy balances across per-Host listeners in its local Switchboard; each remote Switchboard selects a healthy replica. [Managed public DNS](cloudflare.md#manage-public-dns-automatically) points to the ingress Host, never the API replicas or the SSH destination.
+
+[Developer sessions](wire-join.md) connect to a pinned Switchboard over iroh. Each authorized TCP name gets a machine-wide loopback listener on the laptop. These sessions do not advertise a new Host, publish a Callsign or grant access to the Docker socket.
 
 ## Named Wires and separate Bases
 
@@ -60,12 +63,12 @@ An application can belong to more than one named Wire. In this example, a caller
 ```mermaid
 flowchart TD
   subgraph Apps[Base: apps]
-    Client[API on edge] -->|PostgreSQL over TCP| Local[Local Switchboard]
+    Client[Host: api] -->|PostgreSQL over TCP| Local[Local Switchboard]
     Local -->|db.asia.wire:5432| LocalDB[Postgres on asia]
     Imports[Imports db on africa] -.-> Local
   end
   subgraph Storage[Base: storage]
-    Exports[Exports db to edge] -.-> Remote[Remote Switchboard]
+    Exports[Exports db to Host api] -.-> Remote[Remote Switchboard]
     Remote -->|Declared port 5432| RemoteDB[Postgres on africa]
   end
   Local -->|db.africa.wire via pinned iroh| Remote
@@ -77,7 +80,7 @@ Within a Base, `wire.transport` selects iroh, WireGuard or Tailscale. Across Bas
 
 1. **Enroll.** On a fresh supported Linux Host, `host setup` can install Docker Engine and containerd over SSH. With Docker already available, use `host bootstrap`. Enrollment pulls the versioned image for that Engine (or imports the bundled Linux payload), starts both containers and records separate public control and Wire identities. There is no basedef OS package or system service on the Host.
 2. **Apply.** Enroll all peers first, then run `manifest apply` on all affected Hosts. Each agent stores the approved Manifest and its scoped dotenv snapshot, then uses infrastructure credentials as needed. A successful Apply doesn't prove all workload credentials resolve. `secrets check` checks installed references; the agent resolves application values when it creates a Release. See [secret delivery](environment.md). Sites and tags filter actions, not permissions.
-3. **Build and deploy.** In this example `basedef accessory boot redis` starts a prebuilt image on `data`. `basedef deploy api --skip-apply` reuses the configuration from step 2 and uses Buildx to push the API image, then requests a Release on `edge`. The agent uses the Docker Unix socket to pull the image and start replicas with the **already approved** configuration. Without `--skip-apply`, an operator `deploy` performs step 2 automatically first. The Deploy RPC itself still carries no replacement configuration.
+3. **Build and deploy.** In this example `basedef accessory boot redis` starts a prebuilt image on `db`. `basedef deploy api --skip-apply` reuses the configuration from step 2 and uses Buildx to push the API image, then requests a Release on `api`. The agent uses the Docker Unix socket to pull the image and start replicas with the **already approved** configuration. Without `--skip-apply`, an operator `deploy` performs step 2 automatically first. The Deploy RPC itself still carries no replacement configuration.
 4. **Check health.** The agent checks container state, image health checks and configured TCP or HTTP readiness before switching Service traffic. It keeps probing live replicas. `basedef status api` reports the Release and ready versus desired replicas. Check the actual HTTPS and cache paths too: a DNS answer or healthy connector alone does not prove the request works.
 
 [Control](control-and-ci.md) carries commands and Status, not application traffic. Local Docker and Docker over SSH (including over Tailscale) give administrative access. With iroh the operator verifies the pinned control endpoint and the agent checks a controller proof, scoped Deploy token or GitHub OIDC grant. Deploy-only credentials cannot read Status. Registry push and pull credentials are separate from these grants.
@@ -116,7 +119,7 @@ docker inspect -f '{{.Name}} {{.Config.Cmd}} {{.HostConfig.RestartPolicy.Name}}'
 - **Agent upgrade.** With a separate Switchboard, `host upgrade` swaps only the agent. Control may briefly disconnect; established Wire streams, new lookups and connections, workloads and public proxies stay live. [Migrating a combined agent or replacing Switchboard](upgrading.md#upgrade-an-enrolled-host) requires a maintenance window.
 - **Local restart.** Docker's `unless-stopped` policy restarts the agent, Switchboard and running workloads **once the Engine starts**. Socket activation alone can leave everything offline after a reboot. Check [Docker startup at boot](getting-started.md#prepare-a-remote-host). Switchboard restores routes from local state. Back up that state separately from application data. Never clone a live Host identity.
 - **Interrupted Wire.** A new iroh route can reconnect before forwarding application data. A broken TCP stream cannot resume on another connection. Discard stale pooled connections and [check transaction outcomes](networking.md#postgresql-over-tcp) before retrying writes.
-- **Lost Host.** Surviving Switchboards keep routing independently. A nearest-name call can use another healthy placement if one already exists. In the example, losing `data` leaves `api` without its cache. No agent provisions a replacement Host, migrates workloads or copies volumes. Plan [placement and data recovery](operations.md#move-or-retire-a-workload) and external ingress failover separately.
+- **Lost Host.** Surviving Switchboards keep routing independently. A nearest-name call can use another healthy placement if one already exists. In the example, losing Host `db` leaves the API without its cache. No agent provisions a replacement Host, migrates workloads or copies volumes. Plan [placement and data recovery](operations.md#move-or-retire-a-workload) and external ingress failover separately.
 - **Interrupted rollout.** The CLI coordinates [Deploy batches](deployments.md), but disconnecting does not cancel an accepted remote rollout. Locks and Release journals are per Host. There is no Base-wide transaction or automatic distributed rollback. Check [Status and audit](operations.md) on each Host before retrying.
 
 ## Security checklist

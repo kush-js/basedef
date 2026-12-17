@@ -2,7 +2,7 @@
 
 [Docs](README.md) · [Secret sources](secrets.md) · [Host enrollment](hosts.md) · [Recovery](recovery.md)
 
-How can `api` get its session key without putting it on the build or Deploy runner? Give the **agent on `edge`** access to a dedicated vault. Deadbolt keeps a synchronized copy there. With 1Password Connect the agent makes HTTPS requests to a server you operate. Neither adapter needs a vault login in the Service.
+How can `api` get its session key without putting it on the build or Deploy runner? Give the **agent on `api`** access to a dedicated vault. Deadbolt keeps a synchronized copy there. With 1Password Connect the agent makes HTTPS requests to a server you operate. Neither adapter needs a vault login in the Service.
 
 **First time?** [Set up Deadbolt from your laptop](deadbolt.md). This page covers importing a field from a file, pairing failures and the alternative of 1Password Connect. The examples assume the [example Manifest](examples/basedef.yml) adapted as `basedef/basedef.yml`, with Docker ready on all three Hosts. Keep `services.api.env.clear` and replace `services.api.env.secret` rather than adding a second `secret` key.
 
@@ -25,11 +25,11 @@ Use a unique item title or ID and the **exact** field name. `deadbolt://Session/
 
 ## Enroll, then pair one Host at a time
 
-Follow [Host preparation](deadbolt.md#prepare-the-host) and [pairing with hidden input](deadbolt.md#pair-the-host) before the first Deploy. In the example, look for `bd-inference-demo-edge` in `deadbolt -v prod devices`. A new Host needs its own invitation, not a copy of another Host's state.
+Follow [Host preparation](deadbolt.md#prepare-the-host) and [pairing with hidden input](deadbolt.md#pair-the-host) before the first Deploy. In the example, look for `bd-inference-demo-api` in `deadbolt -v prod devices`. A new Host needs its own invitation, not a copy of another Host's state.
 
 Apply provisions a sidecar where an effective reference needs Deadbolt. Setting `secrets.provider: deadbolt` alone doesn't do that. The agent downloads the pinned Linux x86-64 or arm64 archive from `anoma.ly` and verifies its size and SHA-256. A running, unpaired sidecar is expected before the first join.
 
-`basedef --host edge secrets check` resolves each distinct effective reference in the **installed** Manifest, including applicable registry, Wire, ingress and log-export credentials. It doesn't print values or test application authentication. Peer counts don't prove the latest change arrived.
+`basedef --host api secrets check` resolves each distinct effective reference in the **installed** Manifest, including applicable registry, Wire, ingress and log-export credentials. It doesn't print values or test application authentication. Peer counts don't prove the latest change arrived.
 
 ### When the first Apply fails
 
@@ -39,7 +39,7 @@ Apply provisions a sidecar where an effective reference needs Deadbolt. Setting 
 
 ## Use 1Password Connect instead
 
-[Deploy Connect](https://www.1password.dev/connect/get-started) separately. Grant it access to a dedicated `Production` vault. Keep `1password-credentials.json` on the Connect side. Give `edge` a separate expiring **read-only Connect token** for that vault, not a personal login. The agent must reach a trusted HTTPS origin directly: no URL credentials, subpath, query, fragment or redirects.
+[Deploy Connect](https://www.1password.dev/connect/get-started) separately. Grant it access to a dedicated `Production` vault. Keep `1password-credentials.json` on the Connect side. Give `api` a separate expiring **read-only Connect token** for that vault, not a personal login. The agent must reach a trusted HTTPS origin directly: no URL credentials, subpath, query, fragment or redirects.
 
 Add this top-level block, substituting your origin:
 
@@ -61,14 +61,14 @@ files:
 
 Create item `API` with field `Key` in section `Sessions` and UTF-8 attachment `signing.pem` in `TLS`. The latter becomes `/run/secrets/SIGNING_CERT`, mode `0400`. Set `services.api.user` to the application's numeric UID for a non-root reader.
 
-Supply the exported token from a secure store with tracing off. On **fresh** Hosts, pass it only to `edge`:
+Supply the exported token from a secure store with tracing off. On **fresh** Hosts, pass it only to `api`:
 
 ```sh
 basedef manifest check
-basedef --host edge host bootstrap --env OP_CONNECT_TOKEN
-basedef --host gpu,data host bootstrap
+basedef --host api host bootstrap --env OP_CONNECT_TOKEN
+basedef --host inference,db host bootstrap
 basedef manifest apply
-basedef --host edge secrets check
+basedef --host api secrets check
 ```
 
 Omitting `host` or `token` selects agent variables `OP_CONNECT_HOST` or `OP_CONNECT_TOKEN` respectively. Pass each required name at bootstrap. An explicit token reference accepts only `env://` or an agent-local regular file such as `file:///state/credentials/connect-token`, provisioned separately. The adapter strips trailing CR/LF from the token, not from an attachment.
@@ -79,6 +79,6 @@ Omitting `host` or `token` selects agent variables `OP_CONNECT_HOST` or `OP_CONN
 
 ## Rotate without guessing which value is live
 
-1. Keep the old credential accepted during overlap where possible. Update the provider, wait for sync and run `basedef --host edge secrets check`. If the reference changed, apply first. For a new Connect token in the environment, [replace the agent](access-policy.md) with **all** required `--env` names, then check before [revoking the old token](https://www.1password.dev/connect/manage-connect#revoke-a-token).
+1. Keep the old credential accepted during overlap where possible. Update the provider, wait for sync and run `basedef --host api secrets check`. If the reference changed, apply first. For a new Connect token in the environment, [replace the agent](access-policy.md) with **all** required `--env` names, then check before [revoking the old token](https://www.1password.dev/connect/manage-connect#revoke-a-token).
 2. For a changed application value, recreate its consumers. For example, with approved immutable tag `v42`, run `basedef deploy api -P --version v42`. Restart reuses the old environment and mounts. Rollback also resolves current references; restore the source if the new value is wrong.
 3. Check `basedef status api` and a real session operation before retiring the old credential. Retained Releases can still hold copies. On Host retirement, remove its verified device from the trusted Deadbolt device or revoke its Connect token, then rotate values it could read. Removing a reference isn't revocation.

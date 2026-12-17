@@ -51,11 +51,13 @@ During a backend outage, allow time for health checks to remove the failing path
 
 ## Start with the pool you need
 
-In the [example Manifest](examples/basedef.yml), `api` runs on `edge`. Put ingress on `edge` too and set `services.api.replicas: 2` for a simple local pool. Apply, then deploy `api` to create the extra replica. Caddy or HAProxy dials each ready container directly on port `3000`. A port suffices for local ingress; removing the Callsign would also remove the API's inbound Wire route.
+In the [example Manifest](examples/basedef.yml), the API runs on Host `api`. Put ingress on that Host too and set `services.api.replicas: 2` for a simple local pool. Apply, then deploy `api` to create the extra replica. Caddy or HAProxy dials each ready container directly on port `3000`. A port suffices for local ingress; removing the Callsign would also remove the API's inbound Wire route.
 
-For a dedicated proxy, keep `api` on `edge`, add a second placement on `api-2`, and run only ingress on `front-a`. This is a variation of the example, not the production overlay. `inference` stays on `gpu` and the `redis` accessory stays on `data` as `cache`.
+For a dedicated proxy, use two API Hosts, `api-1` and `api-2`, and run only ingress on `front-a`. This is a variation of the example, not the production overlay. The `inference` Host still runs the model and `db` still runs the `redis` accessory as `cache`.
 
-Start from an already enrolled, privately deployed example saved as `basedef/basedef.yml`. **Merge** these entries into the existing top-level maps. Replace only `services.api.hosts`, add `replicas`, and keep the Artifact, `callsign: api`, `port: 3000`, environment, builder and inherited `/health` check. Add the whole `ingress` block. Replace the sample addresses and public name.
+Start with the example saved as `basedef/basedef.yml`. Before enrollment, change the Host key `api` to `api-1` and set `services.api.hosts: [api-1]`. [Deploy privately](getting-started.md#staged-enrollment-for-multiple-hosts). If the Host is already enrolled as `api`, use that name instead of `api-1` below rather than renaming it.
+
+**Merge** these entries into the existing top-level maps. Replace only `services.api.hosts`, add `replicas`, and keep the Artifact, `callsign: api`, `port: 3000`, environment, builder and inherited `/health` check. Add the whole `ingress` block. Replace the sample addresses and public name.
 
 ```yaml
 hosts:
@@ -63,7 +65,7 @@ hosts:
   api-2: {address: deploy@api-2.example.org, site: cloud}
 services:
   api:
-    hosts: [edge, api-2]
+    hosts: [api-1, api-2]
     replicas: 2
 ingress:
   hosts: [front-a]
@@ -94,19 +96,19 @@ Apply to **all** Hosts so both ends know the placements and pins. This example a
 basedef manifest apply
 basedef --host api-2 deploy api -P --version v42 --skip-apply
 basedef --host api-2 status api
-basedef --host edge deploy api -P --version v42 --skip-apply
+basedef --host api-1 deploy api -P --version v42 --skip-apply
 basedef status api
 basedef --host front-a switchboard routes
 basedef --host front-a ingress logs -n 50
 ```
 
-Expect two ready replicas **per API Host**, four total. `status api` selects the application Hosts, not the dedicated proxy. `switchboard routes` on `front-a` should identify `api.edge.wire:3000` and `api.api-2.wire:3000` as remote placements. A listed peer isn't proof that a request gets through.
+Expect two ready replicas **per API Host**, four total. `status api` selects the application Hosts, not the dedicated proxy. `switchboard routes` on `front-a` should identify `api.api-1.wire:3000` and `api.api-2.wire:3000` as remote placements. A listed peer isn't proof that a request gets through.
 
 ## Understand which backend receives a request
 
 Each proxy builds a round-robin pool per public hostname. On `front-a` the pool has **two entries, not four**: one private TCP listener on the local Switchboard for each remote API Host. Each listener opens a Wire stream to that specific peer. The receiving agent selects a ready local replica for each new connection. It won't forward the request on to another Host.
 
-If you instead colocate the proxy on `edge` with the same API placements, it sees **three** entries: two local replica addresses and one listener for `api-2`. That isn't equal weighting per replica. Connection reuse, failures and in-flight requests also affect distribution. The nearest-Callsign preference for local and same-Site targets doesn't govern this pool. Neither engine offers Manifest settings for sticky sessions, custom weights or path-based traffic splits.
+If you instead colocate the proxy on `api-1` with the same API placements, it sees **three** entries: two local replica addresses and one listener for `api-2`. That isn't equal weighting per replica. Connection reuse, failures and in-flight requests also affect distribution. The nearest-Callsign preference for local and same-Site targets doesn't govern this pool. Neither engine offers Manifest settings for sticky sessions, custom weights or path-based traffic splits.
 
 ## Check both layers of health
 
@@ -137,7 +139,7 @@ Add `front-b` under `hosts` with its own SSH address, change `ingress.hosts` to 
 - **External steering:** point a health-aware TCP load balancer at both Hosts on 443, passing TLS through unchanged. Probe HTTPS with the correct SNI, `Host` and `/health`, not just an open socket. Alternatively use managed DNS failover. Multiple static A/AAAA answers alone don't withdraw a failed Host, and clients can cache old answers.
 - **Cloudflare:** an orange-cloud origin must still see a Cloudflare source address. For [Tunnel](cloudflare.md), let Cloudflare route to connected replicas of the same tunnel instead of pointing DNS at Host IPs.
 
-Confirm normal public requests work with each entry point independently drained from external traffic. Two ingress Hosts don't replicate `redis`, protect a single `gpu` or guarantee an application response.
+Confirm normal public requests work with each entry point independently drained from external traffic. Two ingress Hosts don't replicate `redis`, protect the lone `inference` Host or guarantee an application response.
 
 ## Change proxy engines safely
 

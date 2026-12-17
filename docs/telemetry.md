@@ -18,10 +18,10 @@ For an existing project, add `logging` under the Service you want to observe. Th
 ```yaml
 base: shop
 hosts:
-  edge: {address: deploy@edge.example.org}
+  api: {address: deploy@api.ssh.example.org}
 services:
   api:
-    hosts: [edge]
+    hosts: [api]
     artifact: nginx:alpine
     port: 80
     logging:
@@ -35,10 +35,10 @@ On an already enrolled and deployed Base:
 
 ```sh
 basedef manifest check
-basedef --host edge manifest apply
-basedef --host edge secrets check
-basedef --host edge service logs api -n 20 -t
-basedef --host edge host logs -n 50 --grep 'log forwarding'
+basedef --host api manifest apply
+basedef --host api secrets check
+basedef --host api service logs api -n 20 -t
+basedef --host api host logs -n 50 --grep 'log forwarding'
 ```
 
 For a new Base, follow [enrollment and first Deploy](getting-started.md) instead. Applying a change to `logging.otel` starts, changes or stops forwarding on the selected Hosts, including current containers. It doesn't create a new Release or replay an existing container's old history. An operator `deploy` applies these changes before rollout unless you pass `--skip-apply`. Upgrade pre-v0.4 agents before applying these fields.
@@ -54,7 +54,7 @@ This example shares one destination between the CLI, Services and a Redis access
 ```yaml
 base: shop
 hosts:
-  edge: {address: deploy@edge.example.org}
+  api: {address: deploy@api.ssh.example.org}
 x-logs: &logs
   endpoint: https://logs.example.org/otlp
   headers:
@@ -67,11 +67,11 @@ logging:
   options: {max-size: "10m", max-file: "3"}
   otel: *logs
 services:
-  api: {hosts: [edge], artifact: nginx:alpine, port: 80}
-  private: {hosts: [edge], artifact: nginx:alpine, logging: {}}
+  api: {hosts: [api], artifact: nginx:alpine, port: 80}
+  private: {hosts: [api], artifact: nginx:alpine, logging: {}}
 accessories:
   redis:
-    hosts: [edge]
+    hosts: [api]
     artifact: redis:7-alpine
     port: 6379
     logging: {otel: *logs}

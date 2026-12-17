@@ -6,9 +6,9 @@ How do you ship new API code without restarting the database? Put the database u
 
 ## Choose one Host for the data
 
-Use the [example Manifest](examples/basedef.yml) adapted as `basedef/basedef.yml`, with enrolled Hosts and verified pins. `redis` is the command target, `data` is its Host, and `cache` is the receiving Callsign. `api` on `edge` connects to `cache.wire:6379`. No database port is published on the Host.
+Use the [example Manifest](examples/basedef.yml) adapted as `basedef/basedef.yml`, with enrolled Hosts and verified pins. `redis` is the command target, `db` is its Host, and `cache` is the receiving Callsign. The API connects to `cache.wire:6379`. No database port is published on the Host.
 
-An accessory must have **one replica per listed Host**. Listing another Host starts another instance; it does not copy data, configure replication or elect a writer. Even identical local Docker volume names on two Hosts refer to different storage. Use an exact address such as `cache.data.wire:6379` when only that placement is correct. A nearest name is appropriate only for interchangeable targets.
+An accessory must have **one replica per listed Host**. Listing another Host starts another instance; it does not copy data, configure replication or elect a writer. Even identical local Docker volume names on two Hosts refer to different storage. Use an exact address such as `cache.db.wire:6379` when only that placement is correct. A nearest name is appropriate only for interchangeable targets.
 
 Use a prebuilt Artifact. Neither `build` nor `deploy` selects accessories. A tag in `artifact` selects that tag by default; `accessory boot redis --version 7-alpine` explicitly selects it for the configured repository. Tags can move. Pin a verified digest for reproducible pulls; a different version can't override it. `--local-image` requires admin and the image on each selected Engine.
 
@@ -30,13 +30,13 @@ With `SESSION_KEY` available for the example API, install the reviewed Manifest 
 ```sh
 basedef manifest check
 basedef manifest apply
-basedef --host data accessory boot redis
-basedef --host data accessory status redis
-basedef --host data accessory exec redis redis-cli ping
-basedef --host data accessory exec redis redis-cli INFO persistence
+basedef --host db accessory boot redis
+basedef --host db accessory status redis
+basedef --host db accessory exec redis redis-cli ping
+basedef --host db accessory exec redis redis-cli INFO persistence
 ```
 
-Look for `PONG` and check `loading`, `aof_enabled` and write status against your policy. This tests Redis locally. Once the API is running, exercise a cache read through it. If its image includes `redis-cli`, `basedef --host edge service exec api redis-cli -h cache.wire -p 6379 ping` tests the demo's cross-Host path.
+Look for `PONG` and check `loading`, `aof_enabled` and write status against your policy. This tests Redis locally. Once the API is running, exercise a cache read through it. If its image includes `redis-cli`, `basedef --host api service exec api redis-cli -h cache.wire -p 6379 ping` tests the demo's cross-Host path.
 
 ## Initialize a PostgreSQL database
 
@@ -44,7 +44,7 @@ To add a database alongside Redis, insert **this entry under `accessories`** in 
 
 ```yaml
 postgres:
-  hosts: [data]
+  hosts: [db]
   artifact: postgres:16-alpine
   callsign: db
   port: 5432
@@ -62,16 +62,16 @@ Set `PG_BOOTSTRAP_PASSWORD` privately in the operator's `basedef/secrets`, along
 ```sh
 basedef manifest check
 basedef manifest apply
-basedef --host data secrets check
-basedef --host data accessory boot postgres
-basedef --host data status postgres
-basedef --host data accessory exec postgres pg_isready -h 127.0.0.1 -U postgres -d inference
-basedef --host data accessory exec postgres psql -X -w -U postgres -d inference -c 'SELECT 1'
+basedef --host db secrets check
+basedef --host db accessory boot postgres
+basedef --host db status postgres
+basedef --host db accessory exec postgres pg_isready -h 127.0.0.1 -U postgres -d inference
+basedef --host db accessory exec postgres psql -X -w -U postgres -d inference -c 'SELECT 1'
 ```
 
 On an empty data directory the image initializes the cluster, sets the `postgres` superuser password and creates `inference`. Its temporary initialization server listens on a Unix socket, not the container TCP port. If initialization scripts fail partway through, a restart with a populated directory may skip them. Inspect the data before trying again; never erase the directory to clear a timeout.
 
-Neither database speaks HTTP. Omit `health.path`: the agent checks running state, any image health check and TCP connectivity. A socket can open before recovery finishes. `pg_isready` checks acceptance, not credentials; the local socket query doesn't prove remote login either. Provision a restricted application role, configure [PostgreSQL authentication and TLS](networking.md#postgresql-over-tcp) and test a real query from the API against `db.data.wire:5432`. Don't give it the bootstrap account.
+Neither database speaks HTTP. Omit `health.path`: the agent checks running state, any image health check and TCP connectivity. A socket can open before recovery finishes. `pg_isready` checks acceptance, not credentials; the local socket query doesn't prove remote login either. Provision a restricted application role, configure [PostgreSQL authentication and TLS](networking.md#postgresql-over-tcp) and test a real query from the API against `db.db.wire:5432`. Don't give it the bootstrap account.
 
 ## Back up and rotate before replacement
 
@@ -84,14 +84,14 @@ Neither database speaks HTTP. Omit `health.path`: the agent checks running state
 Schedule a window, pause writers, verify the backup and allow enough `boot.stop_timeout` for clean shutdown. Apply any reviewed configuration changes first. For example, to replace Redis using the selected prebuilt reference:
 
 ```sh
-basedef --host data accessory releases redis
-basedef --host data accessory reboot redis
-basedef --host data status redis
-basedef --host data accessory logs redis -n 40
+basedef --host db accessory releases redis
+basedef --host db accessory reboot redis
+basedef --host db status redis
+basedef --host db accessory logs redis -n 40
 ```
 
 `boot` and `reboot` do the same work, even if a Release exists. `setup api` only boots accessories without any Release on the selected Hosts. It does not replace, restart or resume an existing accessory, even if stopped or degraded. [Health monitoring](health.md) never automatically restarts or rolls back an accessory. The agent resolves the image before stopping the old container. Creation, secret injection and readiness happen after the stop. On candidate rejection it tries to discard the candidate and restart the previous container if it wasn't deliberately stopped. Check Status, data and client access; that restart isn't a restore.
 
-`accessory restart redis` interrupts the existing container without refreshing settings. Use `accessory stop redis` and `accessory start redis` for a longer pause. An admin can use `basedef --host data rollback --service redis` only if a previous Release is retained and compatible with today's data. It uses the retained image with **current** settings and secrets.
+`accessory restart redis` interrupts the existing container without refreshing settings. Use `accessory stop redis` and `accessory start redis` for a longer pause. An admin can use `basedef --host db rollback --service redis` only if a previous Release is retained and compatible with today's data. It uses the retained image with **current** settings and secrets.
 
-**Destructive:** `basedef --host data accessory remove redis --yes` stops Redis and removes current and retained containers and their Release secret volumes. Container-local data and anonymous volumes can be lost. Explicitly named data volumes and Host bind paths remain; no backup or migration is performed. Verify recovery before removal, then edit placement and [apply to affected Hosts](operations.md#move-or-retire-a-workload). Stopping alone doesn't clear Release history.
+**Destructive:** `basedef --host db accessory remove redis --yes` stops Redis and removes current and retained containers and their Release secret volumes. Container-local data and anonymous volumes can be lost. Explicitly named data volumes and Host bind paths remain; no backup or migration is performed. Verify recovery before removal, then edit placement and [apply to affected Hosts](operations.md#move-or-retire-a-workload). Stopping alone doesn't clear Release history.

@@ -2,9 +2,9 @@
 # Maps merge recursively. Lists, including wires and volumes, replace base lists.
 base: inference-prod
 hosts:
-  edge: {address: deploy@prod-edge.example.org}
-  gpu: {address: deploy@prod-gpu.example.org}
-  data: {address: deploy@prod-data.example.org}
+  api: {address: deploy@prod-api.ssh.example.org}
+  inference: {address: deploy@prod-inference.ssh.example.org}
+  db: {address: deploy@prod-db.ssh.example.org}
 services:
   api:
     replicas: 2
@@ -12,6 +12,6 @@ accessories:
   redis:
     volumes: [inference-prod-data:/data]
 ingress:
-  hosts: [edge]
+  hosts: [api]
   routes: {api.example.org: api}
   tunnel: dotenv://TUNNEL_TOKEN

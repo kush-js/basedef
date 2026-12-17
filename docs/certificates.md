@@ -4,27 +4,27 @@
 
 How do you prove `api.example.org` reaches the right Host, serves the right certificate **and** returns the API's response? Check these separately. A ready Release can sit behind an expired certificate, and a proxy with a valid certificate can have no healthy backends.
 
-Start with an adapted [example Manifest](examples/basedef.yml) saved as `basedef/basedef.yml`, without the production overlay. [Deploy privately](getting-started.md#staged-enrollment-for-multiple-hosts) first. The examples assume `api` on `edge` serves HTTP on container port `3000` and returns `200` at `/health`. Substitute your own names, addresses and email.
+Start with an adapted [example Manifest](examples/basedef.yml) saved as `basedef/basedef.yml`, without the production overlay. [Deploy privately](getting-started.md#staged-enrollment-for-multiple-hosts) first. The examples assume the API on Host `api` serves HTTP on container port `3000` and returns `200` at `/health`. Substitute your own names, addresses and email.
 
 ## Get a certificate on one public Host
 
 Use direct [TLS-ALPN-01](https://letsencrypt.org/docs/challenge-types/) only when Let's Encrypt can reach the **same** proxy on TCP 443 for every route. A CDN terminating TLS, a second ingress Host or an upstream that strips ALPN breaks this arrangement. Use [DNS-01](cloudflare.md) or supplied PEMs instead. A Tunnel needs neither.
 
 1. Check that Host TCP 443 is free. Allow inbound TCP 443 through the firewall and NAT, and outbound DNS and HTTPS for issuance and renewal. Check the Host clock. Don't open port 80 for a challenge or redirect: basedef publishes neither there. Leave `3000` private.
-2. Point the public A and, if applicable, AAAA records at `edge`. Check public DNS from outside your network. Fix stale IPv6 answers even if your own client uses IPv4. Check any CAA policy on the name and its parents permits Let's Encrypt.
+2. Point the public A and, if applicable, AAAA records at `api`. Check public DNS from outside your network. Fix stale IPv6 answers even if your own client uses IPv4. Check any CAA policy on the name and its parents permits Let's Encrypt.
 
 ```sh
 dig +short A api.example.org
 dig +short AAAA api.example.org
 dig +short CAA api.example.org
-basedef --host edge status api
+basedef --host api status api
 ```
 
 3. For a first test on a **non-live** endpoint, add this top-level block. Staging still **exposes the application** and requests real validation, but the certificate isn't publicly trusted. Don't change an existing production listener to staging for a rehearsal.
 
 ```yaml
 ingress:
-  hosts: [edge]
+  hosts: [api]
   proxy: caddy
   routes: {api.example.org: api}
   tls:
@@ -37,8 +37,8 @@ ingress:
 ```sh
 basedef manifest check
 basedef manifest apply
-basedef --host edge ingress logs -n 50
-basedef --host edge host logs -n 50
+basedef --host api ingress logs -n 50
+basedef --host api host logs -n 50
 ```
 
 ## Inspect the served leaf, then enable production
@@ -69,7 +69,7 @@ The last request is for a **direct or DNS-only** origin. Replace the example IP 
 
 For agent-managed ACME, one certificate covers the exact route set. Adding **or removing** a name can require a new order. The agent normally rechecks configuration hourly and attempts renewal in the final third of certificate life, or final half for lifetimes under ten days. If maintenance fails it can reuse a still-valid matching pair, checking public trust in production. Watch `host logs` for maintenance warnings and monitor served expiry independently. Successful reconciliation doesn't guarantee a new certificate.
 
-After fixing DNS, firewall or credential access, use `basedef --host edge ingress sync` to reconcile the **installed** configuration. It doesn't force reissuance or upload edits. Don't delete state to trigger renewal.
+After fixing DNS, firewall or credential access, use `basedef --host api ingress sync` to reconcile the **installed** configuration. It doesn't force reissuance or upload edits. Don't delete state to trigger renewal.
 
 ## Check a supplied certificate before installing it
 
@@ -98,6 +98,6 @@ Omit `email`, `staging` and `tunnel`. For an orange-cloud origin also keep the [
 
 ## Rotate without losing the previous pair
 
-Publish both new fields under a new item before switching both references together. Retain the old, still-valid pair for recovery. Use `manifest check` and `manifest apply`, then `basedef --host edge secrets check` and repeat the external checks. Compare the served leaf fingerprint with the local one for direct origins. Repeat for every ingress Host before retiring old material.
+Publish both new fields under a new item before switching both references together. Retain the old, still-valid pair for recovery. Use `manifest check` and `manifest apply`, then `basedef --host api secrets check` and repeat the external checks. Compare the served leaf fingerprint with the local one for direct origins. Repeat for every ingress Host before retiring old material.
 
 If only existing vault or agent-file contents changed, wait for both values to be available and run `ingress sync`. Dotenv changes require Apply. A mismatched pair fails before a normal reload replaces the serving pair. If clients reject the new chain, restore the previous good references and apply again. Rolling back the Service doesn't restore TLS. To return to automatic issuance, prepare the challenge path first, then remove **both** PEM references together.

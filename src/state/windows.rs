@@ -46,7 +46,7 @@ fn check(success: i32) -> io::Result<()> {
     }
 }
 
-fn with_user<T>(f: impl FnOnce(PSID) -> io::Result<T>) -> io::Result<T> {
+pub(crate) fn with_user<T>(f: impl FnOnce(PSID) -> io::Result<T>) -> io::Result<T> {
     // TokenUser contains the SID in the same pointer-aligned buffer. The
     // callback uses it in place; moving the buffer would invalidate the SID.
     const SIZE: usize = size_of::<TOKEN_USER>() + SECURITY_MAX_SID_SIZE as usize;
@@ -166,7 +166,7 @@ fn check_acl(file: &File, sid: PSID) -> io::Result<()> {
     Ok(())
 }
 
-pub(super) fn require_private(file: &File) -> io::Result<()> {
+pub(crate) fn require_private(file: &File) -> io::Result<()> {
     with_user(|sid| check_acl(file, sid))
 }
 

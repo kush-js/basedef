@@ -10,28 +10,28 @@ For a live incident, [trace a request with logs and exec](logging.md) or [determ
 
 ```sh
 basedef status
-basedef --host edge status api
-basedef --host edge service releases api
-basedef --host edge switchboard routes
-basedef --host edge audit
+basedef --host api status api
+basedef --host api service releases api
+basedef --host api switchboard routes
+basedef --host api audit
 ```
 
 `status` reports `healthy`, `degraded`, `stopped` or `not deployed`. A successful command can still report a degraded workload. Compare ready/desired replicas, Release and returned Host list. A missing Host response is not a health verdict. `service releases` prints the current and retained versions with image and container IDs. `audit` shows Host-local events, not a central transaction log or full proof of application availability.
 
-Verify the path users take. Check a private endpoint **from a caller container on the same Wire** and an HTTPS endpoint from outside if one is configured. A reachable proxy, a healthy tunnel or a resolved Callsign alone is insufficient. Compare a nearest address such as `cache.wire:6379` with the exact `cache.data.wire:6379` to isolate a placement. `basedef callsign redis` computes addresses; `basedef --host edge switchboard routes` shows the caller Host's installed routes.
+Verify the path users take. Check a private endpoint **from a caller container on the same Wire** and an HTTPS endpoint from outside if one is configured. A reachable proxy, a healthy tunnel or a resolved Callsign alone is insufficient. Compare a nearest address such as `cache.wire:6379` with the exact `cache.db.wire:6379` to isolate a placement. `basedef callsign redis` computes addresses; `basedef --host api switchboard routes` shows the caller Host's installed routes.
 
-For Wire diagnostics, `basedef --host edge switchboard logs -n 40` needs `read` covering `@switchboard`. An unreachable control agent doesn't mean Switchboard stopped forwarding. [Inspect both containers](recovery.md#when-the-agent-itself-is-offline) before restarting anything. A routine `host upgrade` leaves a separate Switchboard running; the first migration from a combined agent and `host bootstrap --replace` require a maintenance window.
+For Wire diagnostics, `basedef --host api switchboard logs -n 40` needs `read` covering `@switchboard`. An unreachable control agent doesn't mean Switchboard stopped forwarding. [Inspect both containers](recovery.md#when-the-agent-itself-is-offline) before restarting anything. A routine `host upgrade` leaves a separate Switchboard running; the first migration from a combined agent and `host bootstrap --replace` require a maintenance window.
 
 ## Logs and non-interactive execution
 
 ```sh
 basedef logs api --lines 50 --timestamps
-basedef --host edge service logs api --grep 'timeout' -f
-basedef --host data accessory logs redis -n 20
+basedef --host api service logs api --grep 'timeout' -f
+basedef --host db accessory logs redis -n 20
 basedef host logs --lines 30
 basedef ingress logs -f
 basedef ingress logs --tunnel -n 40
-basedef --host data accessory exec redis redis-cli ping
+basedef --host db accessory exec redis redis-cli ping
 ```
 
 Use `--tunnel` only with Cloudflare Tunnel. `host logs` means the agent container, not the Host journal. Docker stdout and stderr from the current replicas are prefixed with Host and container. Following attaches to the containers selected at command start; reconnect after a rollout. Use bounded output before following. `--grep` is a case-sensitive substring filter, not a regex. Scrub private values before sharing logs.
@@ -43,21 +43,21 @@ Use `--tunnel` only with Cloudflare Tunnel. `host logs` means the agent containe
 Deploys take [automatic locks](deployments.md#automatic-deploy-locks). Use `lock acquire` only for an administrative maintenance freeze. Check that the Host is idle first.
 
 ```sh
-basedef --host edge lock status
-basedef --host edge lock acquire
-basedef --host edge lock status
+basedef --host api lock status
+basedef --host api lock acquire
+basedef --host api lock status
 ```
 
 The maintenance lock survives agent restarts. It blocks all new Deploys (including yours), Apply, rollback, lifecycle changes, pruning, pairing, ingress sync and [automatic health recovery](health.md) on that Host. It does **not** freeze traffic, stop periodic reconciliation or prevent authorized `exec`. Concurrent work on other Hosts may proceed.
 
-`basedef --host edge lock release` clears only a maintenance lock. Use it only once you know why the lock was acquired and have approval to resume. If a multi-Host change fails, inspect lock status on each target: earlier changes are not undone automatically.
+`basedef --host api lock release` clears only a maintenance lock. Use it only once you know why the lock was acquired and have approval to resume. If a multi-Host change fails, inspect lock status on each target: earlier changes are not undone automatically.
 
 ## Recover a partial rollout
 
 1. Stop the deployment pipeline from starting another run. If the CLI disconnected, assume the agent may still finish the accepted request. Check `lock status` on each Host and wait for the [Deploy lock to clear](deployments.md#automatic-deploy-locks).
 2. Compare `status`, `service releases api` and `audit` per Host. Separate untouched Hosts, upgraded Hosts and the failing Host.
 3. Determine whether the error was before or after traffic switched. A failed post-deploy hook or pruning error is not evidence that the previous Release is live.
-4. Choose one healthy version. If the intended configuration is already installed, retry only the failed Host with `basedef --host edge deploy api -P --version v42 --skip-apply`. To revert an upgraded Host, first verify the older version is retained, then use `basedef --host edge rollback v41 --service api`. Use the correct destination for both commands.
+4. Choose one healthy version. If the intended configuration is already installed, retry only the failed Host with `basedef --host api deploy api -P --version v42 --skip-apply`. To revert an upgraded Host, first verify the older version is retained, then use `basedef --host api rollback v41 --service api`. Use the correct destination for both commands.
 5. Recheck each affected path. Record any Hosts still on a different version and any data migration requiring separate recovery.
 
 ## Move or retire a workload

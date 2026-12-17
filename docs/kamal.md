@@ -52,7 +52,7 @@ Use `basedef init` in a clean migration branch and replace the generated starter
 ```yaml
 base: shop-stage
 hosts:
-  edge: {address: deploy@web-stage.example.org, tags: [http]}
+  web: {address: deploy@web-stage.example.org, tags: [http]}
   jobs: {address: deploy@jobs-stage.example.org, tags: [queue]}
 x-app: &app
   artifact: registry.example.org/team/shop
@@ -61,7 +61,7 @@ x-app: &app
 services:
   web:
     <<: *app
-    hosts: [edge]
+    hosts: [web]
     port: 3000
     callsign: shop
     health: {path: /up, timeout: 45}
@@ -84,7 +84,7 @@ basedef manifest apply
 basedef secrets check
 basedef deploy web -P --version v42
 basedef status web
-basedef --host edge switchboard routes
+basedef --host web switchboard routes
 ```
 
 Verify public pins after bootstrap and before Apply. On a fresh machine use [Host setup](hosts.md) first. If building instead, run `basedef build push web --version v42` **before** the first Deploy, only for an unused tag. Don't rebuild the worker under an already published tag.
@@ -108,10 +108,10 @@ A worker can be running without consuming jobs. Verify queue progress with an ap
 | `kamal deploy -P` | `basedef deploy web -P --version v42` still pulls. `--local-image` skips that too and requires admin. |
 | `output.file` and `output.otel` | [Save or export Deploy progress](telemetry.md) on the operator. Use `logging.otel` separately to forward application stdout and stderr from the Host. |
 | `kamal app logs` | `basedef logs web -f -n 50`. `app` is also an alias for `service`. |
-| `kamal app exec` | `basedef --host edge service exec web bin/version` if the image provides that executable. First current replica per selected Host, non-interactive. |
+| `kamal app exec` | `basedef --host web service exec web bin/version` if the image provides that executable. First current replica per selected Host, non-interactive. |
 | `kamal config` | `basedef manifest` prints the merged local configuration, not remote state. `manifest check` is safer to share. |
-| `kamal rollback` | `basedef --host edge rollback v41 --service web` requires a retained **basedef** Release on that Host. |
-| Host and role filters | Use `--host edge`, `--site west` or `--tag queue` with actual keys. `-h` means help. No `--roles` or wildcard Host matching. |
+| `kamal rollback` | `basedef --host web rollback v41 --service web` requires a retained **basedef** Release on that Host. |
+| Host and role filters | Use `--host web`, `--site west` or `--tag queue` with actual keys. `-h` means help. No `--roles` or wildcard Host matching. |
 
 ## Cut over and keep an exit path
 

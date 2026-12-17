@@ -22,7 +22,7 @@ Follow the full procedure for [issuing or rotating a certificate](certificates.m
 ```yaml
 ingress:
   proxy: caddy
-  hosts: [edge]
+  hosts: [api]
   routes:
     api.example.org: api
   tls:
@@ -40,7 +40,7 @@ Keep the DNS record proxied. Set the zone to **Full (strict)** and redirect HTTP
 
 ```yaml
 ingress:
-  hosts: [edge]
+  hosts: [api]
   routes: {api.example.org: api}
   tls:
     email: ops@example.org
@@ -64,7 +64,7 @@ For a **DNS-only** Cloudflare record, set `proxied: false` and omit `set_strict`
 ```yaml
 ingress:
   proxy: haproxy
-  hosts: [edge]
+  hosts: [api]
   routes: {api.example.org: api}
   tls:
     certificate_pem: deadbolt://production/origin/fullchain
@@ -81,7 +81,7 @@ You own renewal. Update both source values, apply changed references or dotenv s
 
 ```yaml
 ingress:
-  hosts: [edge]
+  hosts: [api]
   routes: {api.example.org: api}
   tunnel: dotenv://TUNNEL_TOKEN
 ```
@@ -96,20 +96,20 @@ Don't point `cloudflared` at a `proxied: true` origin on port 443. The connectio
 
 For a [dedicated HAProxy Host with two private API Hosts](load-balancers.md#haproxy-in-upstream-only-mode), set `ingress.upstream_only: true`, `ingress.proxy: haproxy` and keep all workloads off the ingress Hosts.
 
-For a local backend on each ingress Host, a Service `port` is enough; a Callsign is optional. To use a **remote** backend, explicitly give the Service a Callsign and port on a [Wire](networking.md#addressing-and-traffic). For example, to dedicate `edge` to ingress, set `ingress.hosts: [edge]` and place `api` on `[api-1, api-2]` with `callsign: api` and `port: 3000` on the default Wire. Keep `routes: {api.example.org: api}`: the public hostname still maps to the **Service key**, not its Wire address.
+For a local backend on each ingress Host, a Service `port` is enough; a Callsign is optional. To use a **remote** backend, explicitly give the Service a Callsign and port on a [Wire](networking.md#addressing-and-traffic). For example, to dedicate `front` to ingress, set `ingress.hosts: [front]` and place `api` on `[api-1, api-2]` with `callsign: api` and `port: 3000` on the default Wire. Keep `routes: {api.example.org: api}`: the public hostname still maps to the **Service key**, not its Wire address.
 
 The proxy reaches ready local replicas directly and remote placements through the agent. Configure a real HTTP health path so a probe tests the remote application, not just the local TCP listener. For multiple ingress Hosts use DNS-01, supplied PEMs or a tunnel. Provide external traffic steering or failover; the Manifest does not create an external load balancer.
 
-After reviewing and applying the Manifest and deploying `api`, check the selected ingress Host. Use the same destination throughout. Replace the example hostname and health path with your own.
+After reviewing and applying the Manifest and deploying `api`, check the selected ingress Host (`api` in the examples above, or `front` for dedicated ingress). Use the same destination throughout. Replace the example hostname and health path with your own.
 
 ```sh
 basedef status api
-basedef --host edge ingress sync
-basedef --host edge ingress logs --lines 50
+basedef --host api ingress sync
+basedef --host api ingress logs --lines 50
 curl -fsS https://api.example.org/health
 ```
 
-`ingress sync` reconciles the installed configuration. It doesn't upload local edits or new dotenv values; those need `basedef manifest apply`. Check for the expected application response, not just a successful TLS handshake. For Tunnel, also inspect `basedef --host edge ingress logs --tunnel --lines 50`.
+`ingress sync` reconciles the installed configuration. It doesn't upload local edits or new dotenv values; those need `basedef manifest apply`. Check for the expected application response, not just a successful TLS handshake. For Tunnel, also inspect `basedef --host api ingress logs --tunnel --lines 50`.
 
 With Cloudflare, the public client sees the **edge** certificate. For an orange-cloud origin check Full (strict), the Host's proxy logs and the public response together. A direct request from a laptop is expected to fail the source check. For a direct or DNS-only origin using a publicly trusted certificate, test a specific Host with `curl --resolve api.example.org:443:ORIGIN_IP https://api.example.org/health`. Substitute its actual IP. This preserves the hostname and TLS verification.
 

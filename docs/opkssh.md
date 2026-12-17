@@ -52,23 +52,23 @@ From a new application directory, run `basedef init`. For this test, replace `ba
 ```yaml
 base: lab
 hosts:
-  edge: {address: admin@edge-tailnet}
+  api: {address: admin@api-tailnet}
 control: {transport: iroh}
 ```
 
-Replace `admin@edge-tailnet` with the current, trusted SSH destination. This initial account needs root or non-interactive sudo or doas. It need not be the same account as `--ssh-user`. A Tailscale SSH alias works if the local OpenSSH client can reach it in batch mode with strict host-key checking.
+Replace `admin@api-tailnet` with the current, trusted SSH destination. This initial account needs root or non-interactive sudo or doas. It need not be the same account as `--ssh-user`. A Tailscale SSH alias works if the local OpenSSH client can reach it in batch mode with strict host-key checking.
 
 ```sh
-basedef --host edge host access
+basedef --host api host access
 ```
 
 Enter the issuer and an **existing** Linux account such as `debian`, then approve the access grant. Or pass both explicitly:
 
 ```sh
-basedef --host edge host access --issuer https://auth.example.org --ssh-user debian
+basedef --host api host access --issuer https://auth.example.org --ssh-user debian
 ```
 
-basedef installs the pinned developer tools and completes browser login **before** sending the Host installer through the existing SSH connection. The Host generates its own keys. The CLI saves the public result to `basedef/lab.edge.ssh.json`, verifies the new route and account with `id -un`, then installs the SSH alias. No Docker installation, enrollment, Apply or Deploy is performed by `host access`.
+basedef installs the pinned developer tools and completes browser login **before** sending the Host installer through the existing SSH connection. The Host generates its own keys. The CLI saves the public result to `basedef/lab.api.ssh.json`, verifies the new route and account with `id -un`, then installs the SSH alias. No Docker installation, enrollment, Apply or Deploy is performed by `host access`.
 
 If both `sudo -n` and `doas -n` are unavailable, the CLI stops. An administrator can run the [Host installer](../setup-ssh-host.sh) directly from a trusted checkout on the VPS:
 
@@ -76,7 +76,7 @@ If both `sudo -n` and `doas -n` are unavailable, the CLI stops. An administrator
 sh setup-ssh-host.sh --issuer https://auth.example.org --ssh-user debian
 ```
 
-Transfer the single JSON result securely to `basedef/lab.edge.ssh.json` and retry `host access`. Use a trusted route to supply the file. Do not give basedef a sudo or doas password.
+Transfer the single JSON result securely to `basedef/lab.api.ssh.json` and retry `host access`. Use a trusted route to supply the file. Do not give basedef a sudo or doas password.
 
 ## New VPS with cloud-init
 
@@ -84,21 +84,21 @@ No SSH connection to the VPS is needed for this path. Use a cloud-init capable L
 
 ```yaml
 base: lab
-hosts: {edge: {}}
+hosts: {api: {}}
 control: {transport: iroh}
 ```
 
 1. Generate the exact user data locally:
 
    ```sh
-   basedef --host edge host cloud-init \
+   basedef --host api host cloud-init \
      --issuer https://auth.example.org --ssh-user debian
    ```
 
-   The file is `basedef/lab.edge.cloud-init.sh`. Generation does not contact a Host, create a VPS or overwrite an existing file. For automation add `--yes --json`; use the returned `cloud_init.path`.
-2. Supply the **whole file**, starting at `#!`, to your provider's cloud-init/user-data field when creating the VPS. Choose shell script, not a YAML fragment. If the provider takes raw user data, don't base64-encode it yourself. [Cloud-init runs it once per instance](https://cloudinit.readthedocs.io/en/latest/explanation/format/user-data-script.html). If the provider limits user data to 16 KiB, use `gzip -c basedef/lab.edge.cloud-init.sh > user-data.gz` and upload the [gzip data](https://cloudinit.readthedocs.io/en/latest/explanation/format/gzip.html) through its binary user-data option. Do not paste compressed bytes into a text box.
+   The file is `basedef/lab.api.cloud-init.sh`. Generation does not contact a Host, create a VPS or overwrite an existing file. For automation add `--yes --json`; use the returned `cloud_init.path`.
+2. Supply the **whole file**, starting at `#!`, to your provider's cloud-init/user-data field when creating the VPS. Choose shell script, not a YAML fragment. If the provider takes raw user data, don't base64-encode it yourself. [Cloud-init runs it once per instance](https://cloudinit.readthedocs.io/en/latest/explanation/format/user-data-script.html). If the provider limits user data to 16 KiB, use `gzip -c basedef/lab.api.cloud-init.sh > user-data.gz` and upload the [gzip data](https://cloudinit.readthedocs.io/en/latest/explanation/format/gzip.html) through its binary user-data option. Do not paste compressed bytes into a text box.
 3. Get the line beginning `basedef SSH public profile:` from the **authenticated provider console**, or read `/root/basedef-ssh.json` there. Verify the instance, issuer, client and account. This is the one-time trust step, not an SSH password. Never substitute a profile from an untrusted chat, build or pull request.
-4. Run `basedef --host edge host access`. Paste the public JSON when asked and complete browser login. For unattended operation, have provisioner automation place just the JSON in `basedef/lab.edge.ssh.json` before running the CLI. No initial SSH connection is attempted when the profile is present.
+4. Run `basedef --host api host access`. Paste the public JSON when asked and complete browser login. For unattended operation, have provisioner automation place just the JSON in `basedef/lab.api.ssh.json` before running the CLI. No initial SSH connection is attempted when the profile is present.
 
 **Without a CLI on the provisioning machine:** [Download the configurable cloud-init script](../setup-ssh-host.sh). Edit only the three assignments at the top and pass the entire file as user data. Setting `cloud_issuer` opts into the unattended, issuer-wide grant. Example values:
 
@@ -115,8 +115,8 @@ The service keys are generated on the VPS, never embedded in user data. Don't cl
 Use a verified copy of `basedef/<base>.<host>.ssh.json` and a matching Manifest. The profile contains the issuer, client ID, Linux user, Pigeons endpoint and public SSH host key. It contains no login credentials, but anyone with the endpoint ID can attempt authentication. Keep it in a trusted internal channel. Existing projects should ignore `basedef/*.ssh.json` and `basedef/*.cloud-init.sh` in both Git and Docker contexts; new `init` projects include those rules.
 
 ```sh
-basedef --host edge host access
-ssh bd-lab-edge 'id -un'
+basedef --host api host access
+ssh bd-lab-api 'id -un'
 ```
 
 The first command installs or refreshes the local login. With a profile it never runs the Host installer. The second uses stock OpenSSH and should print `debian` for the example. The alias is `bd-<base>-<host>`. Repeat `host access` after the 12-hour credential window. Test a second authorized developer with their own login, then a nonmember. Only disable the old route after a successful connection from outside the tailnet **and** a reboot test. Keep provider console access for recovery.
@@ -128,7 +128,7 @@ On the developer machine, tools, provider configurations, temporary SSH keys and
 `--non-interactive`, `--json` and `--jsonl` disable interactive approval and browser login. Pass `--yes` **only** for an approved target. A previous managed login or an existing, unencrypted, matching opkssh key and adjacent `-cert.pub` must be valid. Supply an absolute path with `--identity` to use the latter. Never pass private key contents, copy one developer's key to another or put it in the Manifest.
 
 ```sh
-basedef --json --host edge host access --yes \
+basedef --json --host api host access --yes \
   --issuer https://auth.example.org --ssh-user debian \
   --identity "$HOME/.ssh/opk_dex"
 ```
@@ -141,15 +141,15 @@ If you want only machine administration, stop here. For a basedef enrollment, ei
 
 ```sh
 # Fresh Docker installation or preparation, then enrollment
-basedef --host edge host setup --opkssh --issuer https://auth.example.org --ssh-user debian
+basedef --host api host setup --opkssh --issuer https://auth.example.org --ssh-user debian
 
 # Existing, accessible Engine: skip Docker installation and group changes
-basedef --host edge host bootstrap --opkssh
+basedef --host api host bootstrap --opkssh
 ```
 
 The CLI verifies the private SSH route before using Docker over it. `host setup` needs root or non-interactive sudo or doas on the **destination** account when preparing Docker. Granting Docker access gives **everyone authorized for the SSH client** root-equivalent control over that Engine. `--offline` skips the agent image pull only, not the SSH tool downloads. Neither command applies the Manifest or deploys applications. Review the separate `basedef/<base>.pins.yml` before [Apply](hosts.md#verify-enrollment-before-apply).
 
-The alias is used only for that operation. Set `address: bd-lab-edge` explicitly if you want future Docker admin commands such as `host upgrade` to use it. `control.transport: iroh` and the application Wire remain unchanged.
+The alias is used only for that operation. Set `address: bd-lab-api` explicitly if you want future Docker admin commands such as `host upgrade` to use it. `control.transport: iroh` and the application Wire remain unchanged.
 
 ## Recovery and security boundaries
 
