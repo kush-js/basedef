@@ -43,13 +43,24 @@ ingress:
       set_strict: false
 ```
 
-The agent handles DNS-01 and cleanup for both engines. It needs a scoped API token, not a CLI login or Tunnel connector token. Use DNS Edit and Zone Settings Read, Full (strict), edge HTTPS enforcement and direct TCP 443 from Cloudflare edge addresses. Staging is rejected. Never enable `set_strict: true` without approval to change the **whole zone** and checking other origins; it also needs Zone Settings Edit. `proxied` controls origin trust and only changes records when `manage_dns` is enabled. Use `proxied: false` only for DNS-only origins. Multi-ingress setups need DNS-01, supplied certs or Tunnel plus independent traffic steering.
+The agent handles DNS-01 and cleanup for both engines. Use Full (strict), edge HTTPS enforcement and direct TCP 443 from Cloudflare edge addresses. Staging is rejected. `proxied` controls origin trust and only changes records when `manage_dns` is enabled. Use `proxied: false` only for DNS-only origins. Multi-ingress setups need DNS-01, supplied certs or Tunnel plus independent traffic steering.
 
-**Automatic addresses:** `ingress.tls.cloudflare.manage_dns: true` is a separate opt-in. Confirm approval for DNS writes, target zone and names, ownership, inbound reachability and token access to Zone Read and DNS Read/Edit. It defaults to discovering the agent's egress IPv4, never the SSH address. Use `hosts.front.public_ips` for explicit public IPs or `[auto4, auto6]` for dual stack. Check NAT or exit nodes. DNS-only exposes the origin. Keep unowned records manual. Never remove a conflict or forge a `basedef:` comment. Inspect provider state after uncertain writes. Disabling, rollback or removal doesn't delete DNS. `ingress sync`, Apply and reconciliation can change records, including with custom PEMs.
+**Automatic addresses:** `ingress.tls.cloudflare.manage_dns: true` is a separate opt-in. Confirm approval for DNS writes, target zone and names, ownership, inbound reachability and [token permissions](#cloudflare-token-permissions). It defaults to discovering the agent's egress IPv4, never the SSH address. Use `hosts.front.public_ips` for explicit public IPs or `[auto4, auto6]` for dual stack. Check NAT or exit nodes. DNS-only exposes the origin. Keep unowned records manual. Never remove a conflict or forge a `basedef:` comment. Inspect provider state after uncertain writes. Disabling, rollback or removal doesn't delete DNS. `ingress sync`, Apply and reconciliation can change records, including with custom PEMs.
 
 **Custom PEM:** use both `ingress.tls.certificate_pem` and `private_key_pem` as secret references. Omit email and staging. Use a leaf-first chain, matching unencrypted key and SANs covering every route. Wildcard SANs are allowed. For Cloudflare Origin CA keep the proxied block; browser trust is different from edge-to-origin trust. Renew manually, refresh the source, Apply updated references or dotenv snapshots and run `basedef ingress sync` if authorized. Never paste the private key.
 
 **Tunnel:** set `ingress.tunnel` to a connector token reference, omit `tls`, retain `hosts` and `routes`. Cloudflare's remotely managed hostname must point at `http://127.0.0.1:8080` and preserve Host. `cloudflared` and the proxy share a network namespace. Allow outbound TCP/UDP 7844. No public proxy port is needed. Forwarded HTTP visitors get 403; redirect at the edge. A connector dialing a `proxied: true` listener on 443 is not a Cloudflare edge IP and can cause 502. Do not disable verification to fix it. Direct WireGuard still needs UDP ingress.
+
+## Cloudflare token permissions
+
+Read the effective `ingress` settings before recommending [token permissions](https://basedef.sh/docs/cloudflare/#cloudflare-token-permissions). For `ingress.tunnel`, use **only the tunnel connector token**. Direct HTTPS without Cloudflare, SSH and Wire need no Cloudflare token.
+
+For `ingress.tls.cloudflare`, use **Create token → Start from scratch → Zone** and **Include → Specific zone** for the zone matching `zone_id`. Combine only these permissions:
+
+- **Zone → DNS → Edit** for Let's Encrypt DNS-01 **or** `manage_dns: true`. No DNS grant for supplied PEMs with manual records. DNS Edit covers record reads and [zone lookup by ID](https://developers.cloudflare.com/api/resources/zones/methods/get/); don't request separate DNS Read or Zone Read.
+- **Zone → Zone Settings → Read** for `proxied: true` (default). Omit it for DNS-only. Only with explicit approval to change the entire zone and after reviewing all origins, use **Edit** instead of Read for `set_strict: true`.
+
+Never ask for the token value or a Global API Key. Use `dotenv://CF_API_TOKEN` with the destination's secrets file, or `env://CF_API_TOKEN` with `--env CF_API_TOKEN` at enrollment. A workstation Cloudflare login does not authorize the Host agent.
 
 ## Verify or recover
 

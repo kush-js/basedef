@@ -6,11 +6,32 @@ Can Cloudflare reach `edge` on TCP 443? If so, keep the DNS record **proxied** (
 
 Choose **one** runbook. Each starts from a separate copy of the [example project](examples.md). Replace sample addresses, domains, Artifacts and build paths. Use an administrator for Apply. Store dotenv assignments in an owner-only file (`0600`) outside Git and all build contexts. Apply sends only referenced keys to each Host, where the agent keeps a private plaintext snapshot. Never put Cloudflare credentials in the Service environment, command arguments or the Manifest.
 
+## Cloudflare token permissions
+
+For **orange cloud + Let's Encrypt**, give basedef two permissions: **Zone → DNS → Edit** and **Zone → Zone Settings → Read**. This also covers automatic A/AAAA records. For a [Tunnel](#tunnel-connect-without-an-inbound-application-port), skip API token creation: basedef only needs that tunnel's [connector token](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/configure-tunnels/remote-tunnel-permissions/).
+
+1. Open [Cloudflare API Tokens](https://dash.cloudflare.com/profile/api-tokens/), select **Create token → Start from scratch**, and start a **Zone** policy.
+2. Under **Zone Resources**, choose **Include → Specific zone** and select the zone that owns the routes, for example `example.org` for `api.example.org`. DNS Edit can change **any record in that zone**. Don't select all zones or use a Global API Key.
+3. Choose the permissions below for your Manifest. Review the summary, create the token and store it immediately. Cloudflare [shows the secret only once](https://developers.cloudflare.com/fundamentals/api/get-started/create-token/).
+
+| Configuration | Permissions on the selected zone |
+| --- | --- |
+| Let's Encrypt DNS-01, `proxied: true` (default) | DNS → Edit and Zone Settings → Read |
+| Let's Encrypt DNS-01, `proxied: false` | DNS → Edit only |
+| Supplied certificate, proxied, manual A/AAAA | Zone Settings → Read only |
+| Supplied certificate, `manage_dns: true` | DNS → Edit; add Zone Settings → Read if proxied |
+
+**No separate DNS Read or Zone → Zone → Read grant is needed.** Cloudflare calls DNS Edit `DNS Write` in its API. It accepts that permission for the [zone lookup by ID](https://developers.cloudflare.com/api/resources/zones/methods/get/), [record listing](https://developers.cloudflare.com/api/resources/dns/subresources/records/methods/list/) and [batch updates](https://developers.cloudflare.com/api/resources/dns/subresources/records/methods/batch/) used by `manage_dns`. Manual A/AAAA records don't remove the need for DNS Edit when Let's Encrypt must write temporary TXT records.
+
+Keep `set_strict: false` and select Full (strict) yourself. Only if you authorize basedef to change the **whole zone** with `set_strict: true`, replace Zone Settings → Read with **Zone Settings → Edit**. That covers both the [SSL check](https://developers.cloudflare.com/api/resources/zones/subresources/settings/methods/get/) and [update](https://developers.cloudflare.com/api/resources/zones/subresources/settings/methods/edit/).
+
+Direct HTTPS without `tls.cloudflare`, private SSH and Wire networking don't require a Cloudflare token.
+
 ## Orange cloud: prepare the zone and origin
 
 Start with the [Base Manifest](examples/basedef.yml) as `basedef/basedef.yml`, no destination overlay, and [a working private Deploy](getting-started.md#staged-enrollment-for-multiple-hosts). Keep `SESSION_KEY` in `basedef/secrets`.
 
-1. Use one authoritative Cloudflare zone for all route names and their `_acme-challenge` records. Copy the **Zone ID**, not the Account ID. Create an API token restricted to that zone with **Zone → DNS → Edit** and **Zone → Zone Settings → Read**. Save its value as `CF_API_TOKEN` in `basedef/secrets`. Keep it available for renewals. A workstation login doesn't authorize the agent.
+1. Use one authoritative Cloudflare zone for all route names and their `_acme-challenge` records. Copy the **Zone ID**, not the Account ID. Save the [scoped API token](#cloudflare-token-permissions) as `CF_API_TOKEN` in `basedef/secrets`. Keep it available for renewals. A workstation login doesn't authorize the agent.
 2. Allow Cloudflare edge addresses to reach `edge` on TCP 443. The proxy must see a Cloudflare source IP, not a connection re-originated by a local load balancer. Allow outbound HTTPS from the agent to Let's Encrypt, `api.cloudflare.com` and `cloudflare-dns.com`.
 3. Review **every origin in the zone** before selecting [Full (strict)](https://developers.cloudflare.com/ssl/origin-configuration/ssl-modes/full-strict/) under SSL/TLS Overview. Check hostname-specific rules too. Configure an HTTP-to-HTTPS redirect at Cloudflare: Full (strict) can still use HTTP for HTTP visitors, and basedef doesn't publish port 80.
 4. Add this top-level block to `basedef/basedef.yml`. Replace the quoted 32-digit hexadecimal ID. This requests a **production** certificate.
@@ -73,7 +94,7 @@ ingress:
 - **Bootstrap and DNS are independent.** `address` can permanently point to a Tailscale IP or MagicDNS name. The agent never uses that address, your laptop or a CI runner to determine the public record. With `control.transport: iroh`, a Deploy runner uses the public control pins, not SSH.
 - **Default: one A record per ingress Host per route.** The agent makes a direct HTTPS request to Cloudflare's `/cdn-cgi/trace` from inside its container to discover its outbound IPv4 address. It doesn't send the API token to the discovery endpoint. The observed address must actually accept incoming TCP 443 on this Host. This is **not** guaranteed behind NAT, an exit node, outbound proxy or external load balancer.
 - **Optional override:** `hosts.edge.public_ips: [auto4, auto6]` requests both families. `[auto6]` publishes only IPv6. Instead of an `auto4` or `auto6` entry, supply the actual public IP as a string. A literal bypasses discovery for that family. Only enable IPv6 if the agent has IPv6 egress for `auto6` and the inbound IPv6 path works. The list replaces the IPv4 default. Private, Tailscale, loopback and special-use addresses are rejected.
-- **Permissions:** scope the token to this zone. Allow zone lookup, DNS reads and DNS Edit, including when supplying your own TLS certificate. With `proxied: true`, keep Zone Settings Read and Full (strict). With `proxied: false` the agent publishes DNS-only records, exposing the origin address. Only `set_strict: true` authorizes a zone-wide SSL change.
+- **Permissions:** [DNS Edit](#cloudflare-token-permissions) is required even with your own certificate. With `proxied: true`, keep Zone Settings Read and Full (strict). With `proxied: false` the agent publishes DNS-only records, exposing the origin address.
 - **Ownership:** use a fresh hostname. The agent tags its records with a `basedef:` comment tied to the Base and enrolled Host identity. It won't adopt manual A/AAAA records, overwrite another Host's address or replace a CNAME. Conflicts stop the address batch even if the existing IP matches. Keep the ownership comments intact. For existing production records, leave management off until you've planned a deliberate cutover.
 
 Apply the full reviewed Manifest on affected Hosts. Publication runs after the proxy activates and any required SSL audit succeeds. A local route needs a backend; a dedicated load balancer has remote listeners even before the applications are ready, so [deploy backend Hosts first](load-balancers.md#haproxy-in-upstream-only-mode). The agent checks addresses during ingress reconciliation, including normal hourly maintenance. To check sooner, run:
