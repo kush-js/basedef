@@ -2,7 +2,27 @@
 
 [Docs](README.md) · [Install](getting-started.md#install-basedef) · [Hosts and SSH](hosts.md) · [Recovery](recovery.md)
 
-The installer updates an executable on the machine where you run it. It **doesn't** replace running agents, deploy your Services or update your coding agent's skill. Decide which of those changes you intend before rolling through a Base.
+`basedef upgrade` updates the CLI on **this computer**. `basedef host upgrade` updates **enrolled agents** to the CLI's version. Neither deploys your Services, changes controller grants or updates the coding agent's skill.
+
+## Update the local CLI
+
+On Linux, macOS or Windows, run these from any directory. No Manifest, Docker, SSH or Host credentials are needed.
+
+```sh
+basedef --version
+basedef upgrade --check
+basedef upgrade
+basedef --version
+```
+
+**On v0.13.0 or earlier?** The old binary doesn't have `upgrade`. Rerun the [original installer](getting-started.md#install-basedef) once, using the same installation directory as before. Check `command -v basedef` or `Get-Command basedef` if the shell still runs an older copy. CLI self-updates don't require a Host or Switchboard update. [Joining a Wire from a laptop](#from-v012x-to-v0131) does require a compatible gateway.
+
+By default, basedef reads the latest stable release tag once and upgrades only if it's newer. `--version v0.13.1` selects an exact release instead and takes precedence over `BASEDEF_VERSION`. An explicit older version is refused. For a deliberate rollback, [install a specific release](#install-a-specific-cli-release) after checking compatibility with your Base.
+
+- **Preview:** `basedef --json upgrade --check` compares versions without fetching the archive or modifying files. Read `results[0].available`; a successful check exits zero whether or not there's an update. Comparing an explicit pin doesn't verify the release exists.
+- **Install:** The command replaces the executable you ran, including when invoked through a symlink. It doesn't search `PATH` for other copies or use `BASEDEF_INSTALL_DIR`. Run it as the installation owner. If the directory is read-only or managed by a package manager, use the original installation method.
+- **Verification:** It downloads the matching architecture's archive from the release or a [trusted mirror](getting-started.md#integrity-and-mirrors), checks the compressed SHA-256 and runs the staged executable with `--version` before replacement. Failed download, checksum or version checks leave the current executable intact. The checksum detects corruption, not a compromised publisher.
+- **Existing sessions:** Running commands and [persistent Wire sessions](wire-join.md) keep using their existing code. To update a persistent client, leave and rejoin with `--persist` when you're ready to interrupt its connections. Update CI pins and checksums separately.
 
 ## Inventory the versions
 
@@ -33,16 +53,16 @@ A separate Switchboard can legitimately run an older version than the agent. [Ro
 To reproduce the current guide's Linux or macOS CLI version:
 
 ```sh
-curl -fsSL https://basedef.sh/install.sh | BASEDEF_VERSION=v0.13.0 sh
+curl -fsSL https://basedef.sh/install.sh | BASEDEF_VERSION=v0.13.1 sh
 export PATH="$HOME/.local/bin:$PATH"
 basedef --version
 ```
 
-The installer selects the operator's architecture. **Installing the CLI never upgrades a Host.** New enrollments and upgrades ask each target Engine to pull the corresponding Linux AMD64 or ARM64 image, for example `ghcr.io/kush-js/basedef:v0.13.0`. The tag is the CLI version, not your application's version or `latest`. The CLI checks the executable's reported version before granting it access to the Docker socket. Use only trusted releases.
+The installer selects the operator's architecture. **Installing the CLI never upgrades a Host.** New enrollments and upgrades ask each target Engine to pull the corresponding Linux AMD64 or ARM64 image, for example `ghcr.io/kush-js/basedef:v0.13.1`. The tag is the CLI version, not your application's version or `latest`. The CLI checks the executable's reported version before granting it access to the Docker socket. Use only trusted releases.
 
-## From v0.12.x to v0.13.0
+## From v0.12.x to v0.13.1
 
-Use the new CLI on the laptop. A fresh v0.13.0 Host already includes the [developer Wire protocol](wire-join.md). An existing v0.12.0 Switchboard does not. **`host upgrade` alone leaves the old Switchboard in place.** If not using laptop joins, no networking restart is required.
+Use the new CLI on the laptop. A fresh v0.13.1 Host already includes the [developer Wire protocol](wire-join.md). An existing v0.12.0 Switchboard does not. **`host upgrade` alone leaves the old Switchboard in place.** If not using laptop joins, no networking restart is required.
 
 1. Select the gateway Host, for example `api`. On its Docker Engine, check `docker exec bd-inference-demo-switchboard /basedef --version` with the actual Base name. Update the verified [controller grants](wire-join.md#give-a-developer-access) first. Keep the Base and Host names in your existing project; changed names in the examples are not a migration instruction.
 2. For an older Switchboard or changed grants, pause Deploys and schedule a network interruption for that Host. Back up state, review the current enrollment, verify pins and re-pass every required `--env NAME`. For a Host without forwarded variables, run `basedef --host api host bootstrap --replace` using the intended administrator. This recreates **both** components and keeps their state. Existing sessions on that gateway must reconnect.

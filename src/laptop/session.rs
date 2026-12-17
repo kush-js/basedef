@@ -146,9 +146,11 @@ pub(super) async fn run(
     let id = session_id(&profile.base, &profile.wire);
     let dir = session_dir(&id);
     let mut view = View::new(&profile.base, &profile.wire, persistent, "connecting");
+    // Publish startup before touching the resolver. If it's locked, the
+    // installer can detect a stopped worker and unregister it immediately.
+    admin::save_view(&dir, &view)?;
+    names::remove(&id)?;
     let online = async {
-        names::remove(&id)?;
-        admin::save_view(&dir, &view)?;
         let mut backoff = 1;
         loop {
             let connected = timeout(Duration::from_secs(60), connect(profile))

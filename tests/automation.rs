@@ -79,6 +79,181 @@ fn machine(root: &Path, args: &[&str], code: i32) -> Value {
 }
 
 #[test]
+fn upgrade_checks_the_target_without_downloading_a_binary_or_loading_a_manifest() {
+    let dir = project("bad: [");
+    let root = dir.path();
+    let latest = root.join("latest/download");
+    fs::create_dir_all(&latest).unwrap();
+    let mirror = reqwest::Url::from_directory_path(root).unwrap();
+    let run = |args: &[&str], code| {
+        let output = basedef(root)
+            .env("BASEDEF_DOWNLOAD_BASE", mirror.as_str())
+            .arg("--json")
+            .arg("upgrade")
+            .args(args)
+            .output()
+            .unwrap();
+        report(output, false, code)
+    };
+    fs::write(latest.join("VERSION"), "v100.2.3\r\n").unwrap();
+    let check = run(&["--check"], 0);
+    let event = &check["results"][0];
+    assert_eq!(event["target"], "100.2.3");
+    assert_eq!(event["current"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(event["available"], true);
+    assert_eq!(event["updated"], false);
+    fs::write(
+        latest.join("VERSION"),
+        concat!("v", env!("CARGO_PKG_VERSION")),
+    )
+    .unwrap();
+    let current = run(&[], 0);
+    assert_eq!(current["results"][0]["available"], false);
+    assert_eq!(current["results"][0]["updated"], false);
+    fs::write(latest.join("VERSION"), "v99.0.0/../../other").unwrap();
+    assert!(
+        run(&["--check"], 1)["error"]
+            .as_str()
+            .unwrap()
+            .contains("release tag")
+    );
+    assert!(
+        run(&["--version", "v0.0.1"], 1)["error"]
+            .as_str()
+            .unwrap()
+            .contains("downgrade")
+    );
+    assert!(
+        run(&["--host", "db"], 1)["error"]
+            .as_str()
+            .unwrap()
+            .contains("host upgrade")
+    );
+    let insecure = basedef(root)
+        .env("BASEDEF_DOWNLOAD_BASE", "http://example.invalid/")
+        .args(["--json", "upgrade", "--check"])
+        .output()
+        .unwrap();
+    assert!(
+        report(insecure, false, 1)["error"]
+            .as_str()
+            .unwrap()
+            .contains("HTTPS")
+    );
+}
+
+#[test]
+fn upgrade_preserves_the_running_cli_on_failure_and_replaces_only_the_invoked_copy() {
+    use flate2::{Compression, write::GzEncoder};
+    use sha2::{Digest, Sha256};
+    use std::io::Write;
+
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let bin = root.join("custom bin");
+    let mirror = root.join("local releases");
+    let release = mirror.join("download/v100.0.0");
+    fs::create_dir_all(&bin).unwrap();
+    fs::create_dir_all(&release).unwrap();
+    let cli = bin.join(format!("custom-name{}", std::env::consts::EXE_SUFFIX));
+    // Keep the write descriptor out of concurrent test forks. Even a briefly
+    // inherited descriptor can make exec return ETXTBSY before the child execs.
+    #[cfg(unix)]
+    assert!(
+        Command::new("cp")
+            .arg(env!("CARGO_BIN_EXE_basedef"))
+            .arg(&cli)
+            .status()
+            .unwrap()
+            .success()
+    );
+    #[cfg(windows)]
+    fs::copy(env!("CARGO_BIN_EXE_basedef"), &cli).unwrap();
+    let platform = match std::env::consts::OS {
+        "linux" => "unknown-linux-musl",
+        "macos" => "apple-darwin",
+        "windows" => "pc-windows-msvc",
+        _ => return,
+    };
+    let asset = release.join(format!("basedef-{}-{platform}.gz", std::env::consts::ARCH));
+    let checksum = asset.with_extension("gz.sha256");
+    let run = |code| {
+        let output = Command::new(&cli)
+            .current_dir(root)
+            .env(
+                "BASEDEF_DOWNLOAD_BASE",
+                reqwest::Url::from_directory_path(&mirror).unwrap().as_str(),
+            )
+            .env("BASEDEF_VERSION", "v100.0.0")
+            .env("BASEDEF_INSTALL_DIR", root.join("unused"))
+            .args(["upgrade", "--jsonl"])
+            .output()
+            .unwrap();
+        report(output, true, code)
+    };
+    let version = || Command::new(&cli).arg("--version").output().unwrap().stdout;
+    let before = version();
+    fs::write(&asset, "invalid").unwrap();
+    fs::write(&checksum, "0".repeat(64)).unwrap();
+    assert!(
+        run(1)["error"]
+            .as_str()
+            .unwrap()
+            .contains("checksum mismatch")
+    );
+    fs::write(&checksum, hex::encode(Sha256::digest(b"invalid"))).unwrap();
+    assert!(run(1)["error"].as_str().unwrap().contains("gzip"));
+    assert_eq!(version(), before);
+
+    // A small native executable exercises the real mapped-image swap on Windows, too.
+    let candidate = root.join(format!("candidate{}", std::env::consts::EXE_SUFFIX));
+    let source = root.join("candidate.rs");
+    fs::write(&source, r#"fn main() { println!("basedef 100.0.0"); }"#).unwrap();
+    assert!(
+        Command::new("rustc")
+            .arg(&source)
+            .arg("-o")
+            .arg(&candidate)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let mut gzip = GzEncoder::new(Vec::new(), Compression::fast());
+    gzip.write_all(&fs::read(&candidate).unwrap()).unwrap();
+    let archive = gzip.finish().unwrap();
+    fs::write(&asset, &archive).unwrap();
+    fs::write(
+        &checksum,
+        format!("{:x}  release.gz\n", Sha256::digest(&archive)),
+    )
+    .unwrap();
+    let wrong = mirror.join("download/v100.0.1");
+    fs::rename(&release, &wrong).unwrap();
+    let mismatch = Command::new(&cli)
+        .env(
+            "BASEDEF_DOWNLOAD_BASE",
+            reqwest::Url::from_directory_path(&mirror).unwrap().as_str(),
+        )
+        .args(["--json", "upgrade", "--version", "v100.0.1"])
+        .output()
+        .unwrap();
+    assert!(
+        report(mismatch, false, 1)["error"]
+            .as_str()
+            .unwrap()
+            .contains("did not report")
+    );
+    assert_eq!(version(), before);
+    fs::rename(&wrong, &release).unwrap();
+
+    let result = run(0);
+    assert_eq!(result["results"][0]["updated"], true);
+    assert_eq!(version(), b"basedef 100.0.0\n");
+    assert!(!root.join("unused").exists());
+    assert_eq!(fs::read_dir(&bin).unwrap().count(), 1);
+}
+
+#[test]
 fn init_and_check_report_the_written_manifest() {
     let dir = tempdir().unwrap();
     let root = dir.path();

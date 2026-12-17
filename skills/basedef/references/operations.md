@@ -37,6 +37,10 @@ Use the actual `basedef <command> --help` for installed syntax. No shell or netw
 
 Use an explicit immutable version in split builds. Without one, a prebuilt operation uses the pinned tag/digest or clean Git HEAD. Dirty builds append a random suffix. Dirty prebuilt operations refuse to guess. Do not replace a digest pin with a tag. Starting in v0.7.0, `deploy` applies the whole Manifest and selected Hosts' dotenv values once **before** building, running hooks or rolling out. The Service name limits Releases only. Use `--skip-apply` for an authorized code-only rollout, including prebuilt `-P` deployments. Tokens and GitHub OIDC skip Apply automatically; scoped controller keys need the flag. Never skip a failed Apply as a retry strategy. A later failure does not undo it. `redeploy` and `service reboot` still use installed settings. No ordinary Deploy reboots accessories.
 
+## Local CLI updates
+
+Run `basedef --version` and confirm `upgrade` in the installed command list. From v0.13.1 use `basedef --json upgrade --check` without project or Host selectors. Inspect `path`, `current`, `target` and `available`. Check `BASEDEF_VERSION` and trust the source in `BASEDEF_DOWNLOAD_BASE` before downloading code. With approval, `basedef upgrade` installs a newer CLI; `--version v0.13.1` selects a pin. Verify `updated` and the installed version. No Host or controller change. Persistent Wire clients keep their original copy until explicitly restarted with leave and join. On older versions use the platform installer once, preserving the installation directory. Do not change CI pins implicitly.
+
 ## Agent upgrades
 
 Check the CLI and each Host separately. With approved Docker access, inspect `docker ps -a --filter label=basedef.base=demo` and `docker exec bd-demo-agent /basedef --version` for the verified Base. Check `bd-demo-switchboard` the same way where present; its version can differ.

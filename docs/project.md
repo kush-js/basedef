@@ -6,6 +6,7 @@ Editing `basedef/basedef.yml` doesn't change a running application. Three differ
 
 | Command | Reads | Writes |
 | --- | --- | --- |
+| `basedef upgrade` | Local version and release metadata | Only the running CLI's executable. `--check` changes nothing. |
 | `basedef init` | Existing project paths | Local starter files only |
 | `basedef manifest check` | Local YAML, optional destination, public pins | Nothing on a Host |
 | `basedef manifest` | Same local inputs | Normalized configuration on stdout |

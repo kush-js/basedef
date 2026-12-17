@@ -1,11 +1,11 @@
 ---
 name: basedef
-description: Configure, deploy and troubleshoot Linux Docker Services with basedef. Use for basedef/basedef.yml Manifests, local Deploy plans, JSON and JSONL automation, opkssh and Pigeons setup over SSH or cloud-init, Host enrollment and upgrades, Kamal migrations, CI Deploys, Caddy or HAProxy, upstream-only load balancing, managed Cloudflare DNS, DNS-01 or Tunnel, temporary and persistent developer Wire joins, Wire networking over iroh, WireGuard, Tailscale or Headscale, Callsigns, secret rotation, automatic Deploy locks, color-coded Docker logs, OTLP log export, readiness failures and rollback. Distinguish review from authorization to change a live Base.
+description: Configure, deploy and troubleshoot Linux Docker Services with basedef. Use for basedef/basedef.yml Manifests, local Deploy plans, JSON and JSONL automation, local CLI upgrades, opkssh and Pigeons setup over SSH or cloud-init, Host enrollment and upgrades, Kamal migrations, CI Deploys, Caddy or HAProxy, upstream-only load balancing, managed Cloudflare DNS, DNS-01 or Tunnel, temporary and persistent developer Wire joins, Wire networking over iroh, WireGuard, Tailscale or Headscale, Callsigns, secret rotation, automatic Deploy locks, color-coded Docker logs, OTLP log export, readiness failures and rollback. Distinguish review from authorization to change a live Base.
 license: MIT
-compatibility: Targets basedef v0.13.0 on Linux, macOS or Windows, deploying to Linux Docker Engines. Automated opkssh access needs a macOS or Linux operator and a Linux Host with OpenSSH server and a supported service manager. Cloud-init generation and Manifest validation are local. Check --help on older CLIs. Bootstrap and builds require Docker access. Remote operations need authorized Host access.
+compatibility: Targets basedef v0.13.1 on Linux, macOS or Windows, deploying to Linux Docker Engines. Automated opkssh access needs a macOS or Linux operator and a Linux Host with OpenSSH server and a supported service manager. Cloud-init generation and Manifest validation are local. Check --help on older CLIs. Bootstrap and builds require Docker access. Remote operations need authorized Host access.
 metadata:
   author: kush-js
-  version: "1.13.0"
+  version: "1.13.1"
 ---
 
 # Operate basedef
@@ -52,6 +52,7 @@ Only the first two commands are local. The plan is for an image-only Deploy; exp
 | Private SSH access | Check `host --help`, then follow [private SSH](references/access.md#private-ssh-with-opkssh-and-pigeons). Existing server: `host access`. New VPS: `host cloud-init` and a trusted console profile. | Opening port 22, removing Tailscale, trusting an unknown issuer, or granting a shared account without explicit authorization |
 | Prepare a remote Host | Verify the SSH fingerprint, target and privileges first. Only with authorization to install Docker, enable it at boot and grant Docker access: `basedef --host NAME host setup --yes` | Changing startup policy or granting root-equivalent access without consent, installing host agents, or using CI Deploy credentials |
 | Bootstrap a new Base | `host bootstrap`, review pins, `manifest apply`, then boot dependencies before Services | Re-running `setup` to debug a live deployment; it applies configuration and boots missing accessories |
+| Update the local CLI | [Check the target](https://basedef.sh/docs/upgrading/#update-the-local-cli) with `basedef --json upgrade --check`. With approval, run `basedef upgrade` and verify `basedef --version`. On v0.13.0 or older use the installer once. | Updating Hosts or interrupting Wire sessions as part of a CLI update |
 | Upgrade the agent binary | With approval, verify both pins and run `basedef --host NAME host upgrade` via Docker admin access. Schedule the first migration from a combined agent; verify private sessions and new requests per Host. | Re-enrolling with `--replace` for a code-only upgrade; trusting `latest` |
 | Provide a named secret | Default to `env.secret` list entries backed by private `basedef/secrets` or the destination file. | Configuring Deadbolt or 1Password unless selected, or printing secret values |
 | Deploy changed source | `basedef deploy api` applies the whole Manifest on selected Hosts first. Use `--skip-apply` for code-only approval. | Rebuilding a previously approved tag |

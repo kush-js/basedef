@@ -24,6 +24,7 @@ mod state;
 mod terminal;
 #[cfg(target_os = "linux")]
 mod tls;
+mod upgrade;
 mod wire;
 
 #[cfg(target_os = "linux")]

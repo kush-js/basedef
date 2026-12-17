@@ -45,7 +45,9 @@ The [shell](install.sh) and [PowerShell](install.ps1) installers fetch the lates
 
 The same release publishes a [multi-architecture agent](https://github.com/kush-js/basedef/pkgs/container/basedef) for Linux AMD64 and ARM64. Bootstrap pulls the tag matching your CLI, not `latest`. For a registry-free agent install, use `basedef host bootstrap --offline`. The macOS and Windows executables include both Linux architectures. No separate agent download, WSL or Linux CLI installation is required. To update an enrolled Host without changing its policy or environment, [upgrade one Host at a time](docs/upgrading.md#upgrade-an-enrolled-host) with `basedef --host api host upgrade`.
 
-**New in [v0.13.0](https://github.com/kush-js/basedef/releases/tag/v0.13.0):** [Join a Wire from a laptop](docs/wire-join.md). Use the same private database names and ports as your containers, temporarily or across restarts. Existing Bases need a [compatible Switchboard](docs/upgrading.md#from-v012x-to-v0130) on the gateway.
+**Update the CLI:** `basedef upgrade --check` previews the target. `basedef upgrade` [updates the local executable](docs/upgrading.md#update-the-local-cli), not your Hosts. On v0.13.0 or earlier, rerun the installer once to get [v0.13.1](https://github.com/kush-js/basedef/releases/tag/v0.13.1) or later.
+
+**[Join a Wire from a laptop](docs/wire-join.md).** Use the same private database names and ports as your containers, temporarily or across restarts. Existing Bases need a [compatible Switchboard](docs/upgrading.md#from-v012x-to-v0131) on the gateway.
 
 **Upgrading from v0.2.x?** [Move your project files](docs/project-layout.md#migrate-an-existing-project) before using the new CLI. Installing it leaves existing Host agents untouched. Follow the [upgrade guide](docs/getting-started.md#change-or-upgrade) to update agents without losing their identities.
 

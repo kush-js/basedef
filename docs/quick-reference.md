@@ -60,6 +60,7 @@ These are alternatives, not a script. Examples use the [API and inference Base](
 
 | Command | Effect |
 | --- | --- |
+| `upgrade --check` / `upgrade` | Compare versions / [update only the local CLI](upgrading.md#update-the-local-cli). No project or Host needed. |
 | `init` | Create local starter files. No Host contact. |
 | `manifest check` / `manifest apply` | [Lint locally](manifest.md#validate-before-deploying) / install the complete configuration on selected agents. Deploys validate automatically. Neither Manifest command rolls out an image. |
 | `host access` / `host cloud-init` | [Private SSH](opkssh.md) via an existing SSH route / generate first-boot user data for a new VPS. `--opkssh` opts Docker enrollment into this access path. |

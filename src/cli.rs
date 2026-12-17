@@ -56,6 +56,15 @@ struct Cli {
 enum Command {
     /// Create a starter Manifest, private secrets template, hook samples and ignore rules.
     Init,
+    /// Update this local CLI only. Use `host upgrade` for enrolled agents.
+    Upgrade {
+        /// Compare versions without downloading or installing the executable.
+        #[arg(long)]
+        check: bool,
+        /// Select a release tag (e.g. v1.2.3) instead of the latest stable release.
+        #[arg(long, env = "BASEDEF_VERSION", value_name = "TAG")]
+        version: Option<String>,
+    },
     /// Enroll Docker-ready Hosts, apply the Manifest, boot accessories and deploy.
     Setup {
         #[command(flatten)]
@@ -756,6 +765,13 @@ pub async fn run() -> Result<()> {
         return op.run(None, &[]).await;
     }
     match cli.cmd {
+        Command::Upgrade { check, version } => {
+            ensure!(
+                cli.host.is_empty() && cli.site.is_none() && cli.tag.is_none(),
+                "upgrade only updates the local CLI; use `basedef host upgrade` for Hosts"
+            );
+            return crate::upgrade::run(check, version.as_deref()).await;
+        }
         Command::InternalWireAdmin => return laptop::admin().await,
         Command::InternalWireRun { id } => return laptop::daemon(&id).await,
         #[cfg(target_os = "linux")]

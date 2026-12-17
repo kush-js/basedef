@@ -1,6 +1,6 @@
 [package]
 name = "basedef"
-version = "0.13.0"
+version = "0.13.1"
 edition = "2024"
 description = "Deploy containerized services on Linux hosts with plain Docker"
 license = "MIT"
@@ -17,6 +17,7 @@ bytes = "1"
 clap = { version = "4.5", features = ["derive", "env", "wrap_help"] }
 console = "0.16"
 dotenvy = "0.15.7"
+flate2 = "1"
 futures-util = "0.3"
 hex = "0.4"
 http = "1"
@@ -28,11 +29,13 @@ prost = "0.14"
 rand = "0.9"
 ring = "0.17"
 reqwest = { version = "0.12.28", default-features = false, features = ["rustls-tls-webpki-roots", "json", "stream"] }
+semver = "1"
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = { version = "1", features = ["raw_value"] }
 serde_yaml_ng = "0.10"
 sha2 = "0.10"
 tar = { version = "0.4", default-features = false }
+tempfile = "3"
 tokio = { version = "1", features = ["full"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
@@ -50,6 +53,7 @@ x509-parser = "0.18"
 libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
+self-replace = "1.5.1"
 windows = { version = "0.62.2", features = [
     "Win32_Foundation",
     "Win32_System_Com",
@@ -68,9 +72,6 @@ windows-sys = { version = "0.61.2", features = [
     "Win32_System_SystemServices",
     "Win32_UI_Shell",
 ] }
-
-[dev-dependencies]
-tempfile = "3"
 
 [profile.dev]
 debug = 0

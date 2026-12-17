@@ -208,7 +208,22 @@ impl<'a> Hosts<'a> {
                 "insecure ownership or permissions on {}",
                 path.display()
             );
-            file.try_lock().context("locking system hosts file")?;
+            // A previous writer's lock can outlive close briefly on macOS.
+            // Wait for the inode before reading, but don't stall leave on a
+            // long-lived external editor.
+            use std::time::{Duration, Instant};
+            let start = Instant::now();
+            loop {
+                match file.try_lock() {
+                    Ok(()) => break,
+                    Err(std::fs::TryLockError::WouldBlock)
+                        if start.elapsed() < Duration::from_secs(2) =>
+                    {
+                        std::thread::sleep(Duration::from_millis(20));
+                    }
+                    Err(err) => return Err(err).context("locking system hosts file"),
+                }
+            }
         }
         // On Windows open_regular denies sharing for writes and deletes.
         let mut original = Vec::new();

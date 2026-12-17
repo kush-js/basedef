@@ -12,6 +12,7 @@ basedef [GLOBAL OPTIONS] COMMAND [SUBCOMMAND] [ARGUMENTS] [OPTIONS]
 
 | I want to… | Start with | Worked example |
 | --- | --- | --- |
+| Update this computer's CLI | `upgrade --check`, `upgrade` | [Local CLI upgrades](upgrading.md#update-the-local-cli) |
 | Prepare a project or install changed settings | `init`, `manifest check`, `manifest apply` | [Local files versus installed configuration](project.md) |
 | Choose a destination or restrict a change | `-c`, `-d`, `--site`, `--tag`, `--host` | [Merge and inspect two environments](destinations.md) |
 | Set up private SSH with OIDC | `host access`, `host cloud-init` | [Existing server or first boot](opkssh.md) |
@@ -39,9 +40,13 @@ basedef [GLOBAL OPTIONS] COMMAND [SUBCOMMAND] [ARGUMENTS] [OPTIONS]
 | `--json` | Emit one result object on stdout. Implies `--non-interactive`. |
 | `--jsonl` | Flush one JSON event per line. Implies `--non-interactive`. Use this for `--follow`. |
 | `-h, --help` | Show help for the current command. |
-| `-V, --version` | At the top level, print the CLI version. On a build or Deploy command, `--version TAG` selects an Artifact instead. |
+| `-V, --version` | At the top level, print the CLI version. On a build or Deploy command, `--version TAG` selects an Artifact. On `upgrade` it selects a CLI release. |
 
 Host, Site and tag filters intersect. They select where a command runs; they don't edit placement or restrict the contents of an applied Manifest. Use `basedef -d prod --host api status api`. Put flags **before** an `exec` command's executable to avoid passing them to the container.
+
+## Local CLI updates
+
+`basedef upgrade [--check] [--version TAG]` updates only the executable you invoked. No Manifest or Host access. Default: latest stable release. Use `--check` to compare versions without installing, `--version v0.13.1` or `BASEDEF_VERSION` to pin a target, and `BASEDEF_DOWNLOAD_BASE` for a trusted HTTPS or local `file:///` mirror. No automatic downgrades. For v0.13.0 or older, [rerun the installer once](upgrading.md#update-the-local-cli). For a Host, use `basedef --host api host upgrade` instead.
 
 ## Project and Manifest
 
@@ -301,6 +306,7 @@ basedef --jsonl --host api logs api -n 20 --follow
 | `log`, `exec`, `audit` | `host` and `line`. A line is data, not another basedef event. |
 | `progress`, `message` | Descriptive `message`; Host messages include `host`. Unrecognized Host lines are preserved here. |
 | `help`, `version` | Help `text` or the CLI `version`. |
+| `upgrade` | Local executable `path`, starting `current` version, `target`, whether the target was newer (`available`) and whether it was installed (`updated`). |
 
 Check both process status and the final result. `0` means the command completed, `1` an operational or validation failure and `2` a command-line parsing error. On failure `ok` is false, `error` is a diagnostic string and earlier events can still be present. Don't match error wording. Interrupted streams may have no final record. Failed batches do not undo Hosts that already succeeded. Events from different Hosts can interleave.
 

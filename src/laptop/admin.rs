@@ -174,15 +174,15 @@ async fn stop(id: &str, dir: &Path, persistent: bool) -> Result<()> {
     .context("Wire session is still shutting down; retry wire leave")??;
     if persistent {
         startup::remove(id)?;
-    }
-    names::remove(id)?;
-    if persistent {
         let binary = executable(dir);
         if state::inspect(&binary)?.is_some() {
             fs::remove_file(binary)?;
         }
         forget(dir, "profile.json")?;
     }
+    // A busy resolver must not retain credentials. Keep the status and
+    // stop marker until the operator can finish withdrawing stale names.
+    names::remove(id)?;
     forget(dir, "status.json")?;
     forget(dir, "stop")
 }

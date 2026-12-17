@@ -1,8 +1,11 @@
 # basedef documentation
 
-[basedef v0.13.0](https://github.com/kush-js/basedef/releases/tag/v0.13.0) runs on Linux, macOS and Windows. It deploys Docker services across Linux hosts and connects them by name on a private Wire. Start with the [private nginx demo](examples.md#run-a-private-web-server) or [upgrade an existing installation](getting-started.md#change-or-upgrade).
+[basedef v0.13.1](https://github.com/kush-js/basedef/releases/tag/v0.13.1) runs on Linux, macOS and Windows. It deploys Docker services across Linux hosts and connects them by name on a private Wire. Start with the [private nginx demo](examples.md#run-a-private-web-server) or [upgrade an existing installation](getting-started.md#change-or-upgrade).
 
-**New in v0.13.0:** [Join a Wire from your laptop](wire-join.md). Use the same connection strings as your Services. Choose a foreground session or `--persist` for automatic reconnection. [Prepare an existing gateway](upgrading.md#from-v012x-to-v0130) before joining.
+**New in v0.13.1:**
+
+- [Join a Wire from your laptop](wire-join.md). Use the same connection strings as your Services. Choose a foreground session or `--persist` for automatic reconnection. [Prepare an existing gateway](upgrading.md#from-v012x-to-v0131) before joining.
+- [Update your local CLI](upgrading.md#update-the-local-cli) with `basedef upgrade`. Use `--check` to preview without installing.
 
 New to the terminology? Start with the [CLI quick reference](quick-reference.md). For the exact syntax in your version, use `basedef --version` and `basedef <command> --help`. The [original design](../DESIGN.md) also discusses proposals that aren't commands.
 

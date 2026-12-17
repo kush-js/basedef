@@ -4,7 +4,7 @@
 
 Run a database client, browser or local application against the **same TCP names and ports** used by containers. If your API uses `redis://cache.wire:6379`, so can your laptop. No port forwarding command per Service, Docker installation on the laptop, public database listener or SSH access to the Host is required.
 
-You need the v0.13.0 or newer CLI, the project Manifest, verified public pins and a controller authorized by a compatible Switchboard. If you're the original enrolling administrator on that workstation, you already have a controller grant. For a new laptop or developer, [authorize its controller](#give-a-developer-access) first. **An older Switchboard needs a [planned update](upgrading.md#from-v012x-to-v0130)** even if the agent has been upgraded.
+You need the v0.13.1 or newer CLI, the project Manifest, verified public pins and a controller authorized by a compatible Switchboard. If you're the original enrolling administrator on that workstation, you already have a controller grant. For a new laptop or developer, [authorize its controller](#give-a-developer-access) first. **An older Switchboard needs a [planned update](upgrading.md#from-v012x-to-v0131)** even if the agent has been upgraded.
 
 ## Temporary: disconnect with Ctrl-C
 
@@ -109,4 +109,5 @@ Use `--jsonl` instead of `--json` for a foreground join. `--yes` approves the lo
 - **No Wire pin:** check the destination, selected gateway and verified public pins. The Wire key is distinct from the control endpoint.
 - **Denied or unavailable:** verify the live Switchboard version, developer ID, grant scope and expiry, and that the applied Wire actually has a receiver with both a Callsign and TCP port. `manifest check` alone can't verify remote access.
 - **Name or port conflict:** inspect other sessions and existing local listeners. Don't delete unrelated hosts entries. A listener on all interfaces can prevent binding the original port.
+- **Locked system hosts file:** finish the edit or wait for the other writer to release the file. If cleanup failed, run `basedef wire leave --base NAME --wire NAME` before joining again. Don't remove the file or its access controls.
 - **Offline or stale:** inspect `wire status`. A persistent worker retries lost connectivity. After a hard kill or failed cleanup, run `wire leave --base NAME --wire NAME` with the affected Base and Wire, then join again. Loopback reachability isn't a health check for a remote backend.
