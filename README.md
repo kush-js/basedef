@@ -9,6 +9,7 @@
 <p align="center">
   <a href="#quickstart">Quickstart</a> ·
   <a href="https://basedef.sh/docs/">Documentation</a> ·
+  <a href="docs/key-concepts.md">Key concepts</a> ·
   <a href="docs/quick-reference.md">CLI quick reference</a> ·
   <a href="https://basedef.sh/docs/commands/">CLI reference</a> ·
   <a href="docs/examples.md">Examples</a> ·

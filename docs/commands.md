@@ -1,6 +1,6 @@
 # basedef CLI reference
 
-[Docs](README.md) · [Quick reference and terminology](quick-reference.md) · [Manifest](manifest.md) · [Deployments](deployments.md) · [Access scopes](control-and-ci.md)
+[Docs](README.md) · [Key concepts](key-concepts.md) · [Quick reference](quick-reference.md) · [Manifest](manifest.md) · [Deployments](deployments.md) · [Access scopes](control-and-ci.md)
 
 ```text
 basedef [GLOBAL OPTIONS] COMMAND [SUBCOMMAND] [ARGUMENTS] [OPTIONS]

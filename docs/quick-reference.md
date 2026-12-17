@@ -1,8 +1,8 @@
 # CLI quick reference
 
-[Docs](README.md) · [All commands and flags](commands.md) · [Manifest fields](manifest.md) · [Multiple applications](multiple-apps.md)
+[Docs](README.md) · [Key concepts](key-concepts.md) · [All commands and flags](commands.md) · [Manifest fields](manifest.md)
 
-A **Base** is an environment. A **Service** is one application in it. A **Host** is where it runs. A **Wire** is how it talks to other applications.
+A Host and a Service can share a name. Their position in the command tells you which is which:
 
 ```sh
 basedef --host api \
@@ -22,7 +22,7 @@ Read this as: apply configuration to the Host named `api`, then deploy only the 
 | **Host** | One Linux machine running Docker. Its key, such as `api`, is what you pass to `--host`; `address` is how you reach it for enrollment. |
 | **Site** | A group of Hosts, often a region or provider. Used for `--site` selection and nearby routing, not automatic placement. |
 | **Host tag** | A label such as `compute` used by `--tag` to filter Hosts. Not an image tag or a hardware request. |
-| **Agent** | The basedef container on each Host for this Base. It manages Docker, health checks, private DNS and routing. |
+| **Agent** | The container that manages Docker, Releases and health checks for this Base on a Host. [Switchboard](key-concepts.md#switchboard-and-routes) handles private traffic separately. |
 | **Controller** | An operator or automation identity authorized to send commands. The CLI runs on a laptop or CI runner. |
 | **Pin** | A verified public Host identity in `basedef/<base>.pins.yml`. `endpoint` is for iroh control; `wire` is for private traffic. Neither is the controller's private key. |
 
@@ -47,7 +47,7 @@ Read this as: apply configuration to the Host named `api`, then deploy only the 
 | --- | --- |
 | **Wire** | A private DNS and TCP network within a Base. Omit workload `wires` to join `default`. A named Wire requires explicit membership. |
 | **Callsign** | An explicit receiving name. `callsign: inference` plus `port: 8000` gives `inference.wire:8000` on `default`. An outbound-only caller doesn't need a Callsign. |
-| **Switchboard** | Each agent's directory and router for Callsigns. It prefers healthy local placements, then the same Site, then other Hosts. |
+| **Switchboard** | The private DNS and TCP router on each Host. It prefers ready local replicas, then the same Site, then other Hosts. |
 | **Transport** | How traffic travels. `wire.transport` selects iroh, WireGuard or Tailscale for application traffic. `control.transport` separately determines how the CLI reaches agents. |
 | **Ingress** | Incoming HTTP traffic routed to a Service by Caddy or HAProxy, directly or via a Tunnel. A private Wire name doesn't publish a Host port. |
 | **Route** | A destination for traffic. A Wire route maps a private name and port to a workload. An ingress route maps an HTTP hostname to a Service. |

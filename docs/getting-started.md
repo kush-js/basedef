@@ -2,7 +2,9 @@
 
 [Docs](README.md) · [Commands](commands.md) · [Manifest](manifest.md)
 
-After installation, [build and roll back a local website](first-deploy.md), [deploy multiple applications on one Base](multiple-apps.md), [connect three Hosts using public images](multi-host.md), or [migrate from Kamal](kamal.md). See the [CLI quick reference](quick-reference.md) for terminology. For an existing Base, [review the upgrade procedure](upgrading.md) first.
+Start with [Key concepts](key-concepts.md) for the terminology. For an existing Base, [review the upgrade procedure](upgrading.md) first.
+
+After installation, [build and roll back a local website](first-deploy.md), [deploy multiple applications on one Base](multiple-apps.md), [connect three Hosts using public images](multi-host.md), or [migrate from Kamal](kamal.md).
 
 ## Install basedef
 
