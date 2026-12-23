@@ -46,7 +46,7 @@ Host, Site and tag filters intersect. They select where a command runs; they don
 
 ## Local CLI updates
 
-`basedef upgrade [--check] [--version TAG]` updates only the executable you invoked. No Manifest or Host access. Default: latest stable release. Use `--check` to compare versions without installing, `--version v0.13.1` or `BASEDEF_VERSION` to pin a target, and `BASEDEF_DOWNLOAD_BASE` for a trusted HTTPS or local `file:///` mirror. No automatic downgrades. For v0.13.0 or older, [rerun the installer once](upgrading.md#update-the-local-cli). For a Host, use `basedef --host api host upgrade` instead.
+`basedef upgrade [--check] [--version TAG]` updates only the executable you invoked. No Manifest or Host access. Default: latest stable release. Use `--check` to compare versions without installing, `--version v0.14.0` or `BASEDEF_VERSION` to pin a target, and `BASEDEF_DOWNLOAD_BASE` for a trusted HTTPS or local `file:///` mirror. No automatic downgrades. For v0.13.0 or older, [rerun the installer once](upgrading.md#update-the-local-cli). For a Host, use `basedef --host api host upgrade` instead.
 
 ## Project and Manifest
 

@@ -17,7 +17,7 @@ basedef --version
 
 **On v0.13.0 or earlier?** The old binary doesn't have `upgrade`. Rerun the [original installer](getting-started.md#install-basedef) once, using the same installation directory as before. Check `command -v basedef` or `Get-Command basedef` if the shell still runs an older copy. CLI self-updates don't require a Host or Switchboard update. [Joining a Wire from a laptop](#from-v012x-to-v0131) does require a compatible gateway.
 
-By default, basedef reads the latest stable release tag once and upgrades only if it's newer. `--version v0.13.1` selects an exact release instead and takes precedence over `BASEDEF_VERSION`. An explicit older version is refused. For a deliberate rollback, [install a specific release](#install-a-specific-cli-release) after checking compatibility with your Base.
+By default, basedef reads the latest stable release tag once and upgrades only if it's newer. `--version v0.14.0` selects an exact release instead and takes precedence over `BASEDEF_VERSION`. An explicit older version is refused. For a deliberate rollback, [install a specific release](#install-a-specific-cli-release) after checking compatibility with your Base.
 
 - **Preview:** `basedef --json upgrade --check` compares versions without fetching the archive or modifying files. Read `results[0].available`; a successful check exits zero whether or not there's an update. Comparing an explicit pin doesn't verify the release exists.
 - **Install:** The command replaces the executable you ran, including when invoked through a symlink. It doesn't search `PATH` for other copies or use `BASEDEF_INSTALL_DIR`. Run it as the installation owner. If the directory is read-only or managed by a package manager, use the original installation method.
@@ -53,12 +53,18 @@ A separate Switchboard can legitimately run an older version than the agent. [Ro
 To reproduce the current guide's Linux or macOS CLI version:
 
 ```sh
-curl -fsSL https://basedef.sh/install.sh | BASEDEF_VERSION=v0.13.1 sh
+curl -fsSL https://basedef.sh/install.sh | BASEDEF_VERSION=v0.14.0 sh
 export PATH="$HOME/.local/bin:$PATH"
 basedef --version
 ```
 
-The installer selects the operator's architecture. **Installing the CLI never upgrades a Host.** New enrollments and upgrades ask each target Engine to pull the corresponding Linux AMD64 or ARM64 image, for example `ghcr.io/kush-js/basedef:v0.13.1`. The tag is the CLI version, not your application's version or `latest`. The CLI checks the executable's reported version before granting it access to the Docker socket. Use only trusted releases.
+The installer selects the operator's architecture. **Installing the CLI never upgrades a Host.** New enrollments and upgrades ask each target Engine to pull the corresponding Linux AMD64 or ARM64 image, for example `ghcr.io/kush-js/basedef:v0.14.0`. The tag is the CLI version, not your application's version or `latest`. The CLI checks the executable's reported version before granting it access to the Docker socket. Use only trusted releases.
+
+## From v0.13.x to v0.14.0
+
+Update the CLI with `basedef upgrade` on v0.13.1, or use the installer on older versions. Existing Bases don't need a configuration change to keep using their current transports.
+
+To opt into [private iroh](iroh.md#use-your-own-relays), first prepare the approved HTTPS relays and a Docker management path independent of iroh. Update every participating CLI, agent and Switchboard. Follow the [coordinated re-enrollment procedure](iroh.md#enroll-or-migrate-a-base); **`host upgrade` alone cannot switch modes**. Re-enrollment interrupts active Wire connections. Verify both pins and real traffic, then leave and rejoin persistent laptop sessions with the new Manifest. Do not roll back a private Base to pre-v0.14.0 binaries.
 
 ## From v0.12.x to v0.13.1
 

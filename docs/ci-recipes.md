@@ -49,7 +49,7 @@ basedef --host api secrets check
 
 ## Publish and deploy with GitHub Actions
 
-Save as `.github/workflows/ship-api.yml` on the default branch. Set the repository variable `BASEDEF_V0131_SHA256` to the independently reviewed 64-digit checksum of the compressed Linux x86-64 asset from that Release. An unset or incorrect checksum fails installation. Dispatch from `main`. The [checkout revision](https://github.com/actions/checkout/releases/tag/v7.0.1) and compressed [v0.13.1 Linux x86-64 binary](https://github.com/kush-js/basedef/releases/tag/v0.13.1) are pinned. The YAML aliases repeat those steps on a **fresh** runner, not the previous runner's Docker login.
+Save as `.github/workflows/ship-api.yml` on the default branch. Set the repository variable `BASEDEF_V0140_SHA256` to the independently reviewed 64-digit checksum of the compressed Linux x86-64 asset from that Release. An unset or incorrect checksum fails installation. Dispatch from `main`. The [checkout revision](https://github.com/actions/checkout/releases/tag/v7.0.1) and compressed [v0.14.0 Linux x86-64 binary](https://github.com/kush-js/basedef/releases/tag/v0.14.0) are pinned. The YAML aliases repeat those steps on a **fresh** runner, not the previous runner's Docker login.
 
 ```yaml
 name: Ship API
@@ -60,8 +60,8 @@ concurrency:
   group: inference-demo-api
   cancel-in-progress: false
 env:
-  CLI_URL: https://github.com/kush-js/basedef/releases/download/v0.13.1/basedef-x86_64-unknown-linux-musl.gz
-  CLI_SHA256: ${{ vars.BASEDEF_V0131_SHA256 }}
+  CLI_URL: https://github.com/kush-js/basedef/releases/download/v0.14.0/basedef-x86_64-unknown-linux-musl.gz
+  CLI_SHA256: ${{ vars.BASEDEF_V0140_SHA256 }}
 jobs:
   publish:
     if: github.ref == 'refs/heads/main'

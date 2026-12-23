@@ -1,8 +1,10 @@
 # basedef documentation
 
-[basedef v0.13.1](https://github.com/kush-js/basedef/releases/tag/v0.13.1) runs on Linux, macOS and Windows. It deploys Docker services across Linux hosts and connects them by name on a private Wire. Start with the [private nginx demo](examples.md#run-a-private-web-server) or [upgrade an existing installation](getting-started.md#change-or-upgrade).
+[basedef v0.14.0](https://github.com/kush-js/basedef/releases/tag/v0.14.0) runs on Linux, macOS and Windows. It deploys Docker services across Linux hosts and connects them by name on a private Wire. Start with the [private nginx demo](examples.md#run-a-private-web-server) or [upgrade an existing installation](getting-started.md#change-or-upgrade).
 
-**New in v0.13.1:**
+**New in v0.14.0:** [Use your own iroh relays](iroh.md#use-your-own-relays) for control, Switchboard traffic and laptop joins without public endpoint discovery or relay fallback. Existing Wires keep their behavior unless you opt in.
+
+**On v0.13.1 and later:**
 
 - [Join a Wire from your laptop](wire-join.md). Use the same connection strings as your Services. Choose a foreground session or `--persist` for automatic reconnection. [Prepare an existing gateway](upgrading.md#from-v012x-to-v0131) before joining.
 - [Update your local CLI](upgrading.md#update-the-local-cli) with `basedef upgrade`. Use `--check` to preview without installing.

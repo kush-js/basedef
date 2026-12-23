@@ -2,10 +2,10 @@
 name: basedef
 description: Configure, deploy and troubleshoot Linux Docker Services with basedef. Use for basedef/basedef.yml Manifests, local Deploy plans, JSON and JSONL automation, local CLI upgrades, opkssh and Pigeons setup over SSH or cloud-init, Host enrollment and upgrades, Kamal migrations, CI Deploys, Caddy or HAProxy, upstream-only load balancing, managed Cloudflare DNS, DNS-01 or Tunnel, temporary and persistent developer Wire joins, private iroh relays, Wire networking over iroh, WireGuard, Tailscale or Headscale, Callsigns, secret rotation, automatic Deploy locks, color-coded Docker logs, OTLP log export, readiness failures and rollback. Distinguish review from authorization to change a live Base.
 license: MIT
-compatibility: Targets basedef v0.13.1 on Linux, macOS or Windows, deploying to Linux Docker Engines. Automated opkssh access needs a macOS or Linux operator and a Linux Host with OpenSSH server and a supported service manager. Cloud-init generation and Manifest validation are local. Check --help on older CLIs. Bootstrap and builds require Docker access. Remote operations need authorized Host access.
+compatibility: Targets basedef v0.14.0 on Linux, macOS or Windows, deploying to Linux Docker Engines. Automated opkssh access needs a macOS or Linux operator and a Linux Host with OpenSSH server and a supported service manager. Cloud-init generation and Manifest validation are local. Check --help on older CLIs. Bootstrap and builds require Docker access. Remote operations need authorized Host access.
 metadata:
   author: kush-js
-  version: "1.13.1"
+  version: "1.14.0"
 ---
 
 # Operate basedef

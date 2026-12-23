@@ -31,7 +31,7 @@ BASEDEF_INSTALL_DIR="$HOME/bin" sh install.sh
 The script downloads the native binary for your architecture from the [latest stable GitHub Release](https://github.com/kush-js/basedef/releases/latest). To pin a particular release, pass the tag to the installer:
 
 ```sh
-curl -fsSL https://basedef.sh/install.sh | BASEDEF_VERSION=v0.13.1 sh
+curl -fsSL https://basedef.sh/install.sh | BASEDEF_VERSION=v0.14.0 sh
 ```
 
 ### Windows
@@ -49,7 +49,7 @@ To inspect the script first and pin a version:
 ```powershell
 Invoke-WebRequest https://basedef.sh/install.ps1 -OutFile install.ps1
 Get-Content .\install.ps1
-$env:BASEDEF_VERSION = 'v0.13.1'
+$env:BASEDEF_VERSION = 'v0.14.0'
 .\install.ps1
 Remove-Item Env:BASEDEF_VERSION
 ```
@@ -60,7 +60,7 @@ Use a local absolute path in `$env:BASEDEF_INSTALL_DIR` for a custom installatio
 
 Both installers check the compressed archive's SHA-256 and the binary's reported version before replacing an existing installation. The checksum comes from the same release, so it detects corruption, not a compromised publisher. Releases are not signed with Apple Developer ID or Windows Authenticode. Follow your device's software approval policy. You can also build from source below.
 
-For the installers and [CLI upgrades](upgrading.md#update-the-local-cli), `BASEDEF_DOWNLOAD_BASE` accepts an HTTPS mirror or a local `file:///` URL. Preserve the release layout: `latest/download/VERSION` and `download/v0.13.1/basedef-<target>.gz` with a matching `.gz.sha256`. With `BASEDEF_VERSION` set, no `latest` file is needed. Each gzip archive contains one executable, not a directory or a second helper program. Only use a mirror you trust to supply executable code.
+For the installers and [CLI upgrades](upgrading.md#update-the-local-cli), `BASEDEF_DOWNLOAD_BASE` accepts an HTTPS mirror or a local `file:///` URL. Preserve the release layout: `latest/download/VERSION` and `download/v0.14.0/basedef-<target>.gz` with a matching `.gz.sha256`. With `BASEDEF_VERSION` set, no `latest` file is needed. Each gzip archive contains one executable, not a directory or a second helper program. Only use a mirror you trust to supply executable code.
 
 ## What goes where
 
@@ -76,7 +76,7 @@ On macOS or Windows, `address: local` can target Docker Desktop with Linux conta
 
 ### Which agent runs on the Host?
 
-Each release includes the CLI binaries and a matching multi-architecture [GHCR image](https://github.com/kush-js/basedef/pkgs/container/basedef). When creating a new agent, the CLI asks the target Docker Engine for its platform and pulls the matching tag, for example `ghcr.io/kush-js/basedef:v0.13.1`. There is no need to run the image yourself or copy the CLI to the Host. Repeating bootstrap without `--replace` reuses the existing agent.
+Each release includes the CLI binaries and a matching multi-architecture [GHCR image](https://github.com/kush-js/basedef/pkgs/container/basedef). When creating a new agent, the CLI asks the target Docker Engine for its platform and pulls the matching tag, for example `ghcr.io/kush-js/basedef:v0.14.0`. There is no need to run the image yourself or copy the CLI to the Host. Repeating bootstrap without `--replace` reuses the existing agent.
 
 If the pull fails, basedef falls back to its local payload. To skip GHCR entirely for the agent, use `basedef --host dev host bootstrap --offline`. Official macOS and Windows releases contain compressed imports for **both** Linux architectures and stream the matching one to Docker. Linux packages its running executable on matching Hosts. See [offline distribution](upgrading.md#without-a-registry-pull) for a different Linux architecture or a custom build. This doesn't change how applications or proxies are pulled.
 
@@ -184,6 +184,10 @@ The example uses `--skip-apply` because you already applied and checked the conf
 | Control policy, agent environment or Host Tailscale address/port binding | `basedef --host api host bootstrap --replace`, including **all** required `--env NAME` options again, then apply. |
 
 Replacement interrupts agent-managed traffic. Preserve the state volume and verify the returned pins. A new operator performing `host bootstrap --replace` becomes an admin; include other intended controllers in the enrollment policy. Never replace the agent just to restart an application. See [access](control-and-ci.md) and [operations](operations.md) before changing a production Host.
+
+### Upgrade from v0.13.x to v0.14.0
+
+`basedef upgrade` updates only your local CLI. If you want to opt into private relays, follow the [Base migration procedure](upgrading.md#from-v013x-to-v0140). Existing transports don't change automatically.
 
 ### Upgrade from v0.12.x to v0.13.1
 
