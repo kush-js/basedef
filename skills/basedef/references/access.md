@@ -8,7 +8,7 @@
 - `basedef auth id` creates or reads `$HOME/.basedef/controller.key` (Windows: `%USERPROFILE%\.basedef\controller.key`) and prints the public ID. Only the public ID is shareable. Creating or re-enrolling an agent with `--replace` enrolls the current controller as admin **in addition to** configured grants. Installing the CLI grants no access.
 - Review and commit `basedef/<base>.pins.yml` after trusted bootstrap. It stores control and Wire public keys. Never commit key files, tokens or agent state. If keys change unexpectedly, stop and verify the actual target, Engine and state backup through a trusted channel. Don't delete pins or re-enroll on suspicion alone.
 - `manifest apply` approves runtime settings and installs scoped dotenv keys, not new controller policy. An operator `deploy` now includes this admin step. Use `--skip-apply` with a scoped controller key. Deploy tokens and OIDC skip it automatically.
-- [Agent upgrades](operations.md#agent-upgrades) use `host upgrade` without adding a controller. To change policy, enrolled environment, Switchboard version or Host Tailscale binding, get separate approval for `host bootstrap --replace` with the authorized enrollment identity and **all** required `--env NAME` flags again. This recreates both containers and interrupts private connections. Preserve `bd-<base>-state` and companion volumes.
+- [Agent upgrades](operations.md#agent-upgrades) use `host upgrade` without adding a controller. To change policy, enrolled environment, Switchboard version, Host Tailscale binding or [private iroh settings](traffic.md#private-iroh), get separate approval for `host bootstrap --replace` with the authorized enrollment identity and **all** required `--env NAME` flags again. This recreates both containers and interrupts private connections. Preserve `bd-<base>-state` and companion volumes.
 
 ## Private SSH with opkssh and Pigeons
 
@@ -23,6 +23,8 @@ Check `basedef host --help` for `access` and `cloud-init` (v0.11.0+). [Full guid
 ## Control path and grants
 
 Default remote control is relay-based iroh. The explicit `local`, `ssh` and `tailscale` control modes use Docker access; the last is Docker over SSH to a tailnet destination, not automatic node enrollment. Those modes bypass reduced iroh permissions and cannot be used with CI credentials. Application `wire.transport` is independent.
+
+With [private iroh](traffic.md#private-iroh), operators and CI runners need the approved Manifest, public pins, a matching CLI and DNS and HTTPS access to the private relays. Relay admission is not a control grant. With GitHub OIDC, the runner still needs the job token service and the agent needs GitHub's public signing keys.
 
 `control.policy.controllers` is a list of `{id, scopes, service?, wire?, expires?}`. Use an actual public ID, optional Service key and optional Unix expiry. A single grant must cover the requested action and Service. Use `wire` for [developer TCP access](traffic.md#join-from-a-laptop); the optional `wire` field requires a wire-only grant. Use `read` for scoped Status, logs or history; an unscoped reader can inspect routes, audit, locks and secrets status. `exec` can see workload secrets. `deploy` permits registry pull and prebuilt rollout only. Administration, including `manifest apply`, rollback, pruning, changing locks, secret checks, pairing, ingress sync and `--local-image`, requires broader authority.
 

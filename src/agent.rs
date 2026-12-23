@@ -39,6 +39,7 @@ pub struct Context {
     pub agent: String,
     pub root: PathBuf,
     pub policy: control::Policy,
+    pub(crate) iroh: Option<Arc<crate::iroh_config::PrivateIroh>>,
     pub http: reqwest::Client,
     pub live: Arc<RwLock<BTreeMap<String, Vec<String>>>>,
     pub switchboard: Arc<Mutex<wire::Switchboard>>,
@@ -64,6 +65,7 @@ pub(crate) fn test_context(root: &Path) -> Result<Context> {
         wire: Default::default(),
         root: root.into(),
         policy: Default::default(),
+        iroh: None,
         http: reqwest::Client::new(),
         live: Default::default(),
         switchboard: Default::default(),
@@ -142,6 +144,10 @@ impl Context {
         ensure!(
             m.base == self.base && m.hosts.contains_key(&self.host),
             "Manifest does not match enrolled Base and Host"
+        );
+        ensure!(
+            m.iroh == self.iroh,
+            "Manifest iroh settings differ from Host enrollment; use host bootstrap --replace"
         );
         if let Some(id) = &m.hosts[&self.host].endpoint {
             ensure!(
@@ -308,6 +314,9 @@ pub(crate) async fn context(switchboard: bool) -> Result<Context> {
     let root = PathBuf::from("/state");
     let enrollment: Enrollment = serde_json::from_slice(&fs::read(root.join("host.json"))?)?;
     enrollment.policy.validate()?;
+    if let Some(private) = &enrollment.iroh {
+        private.validate()?;
+    }
     let prefix = format!("bd-{}", enrollment.base);
     let docker = Docker::new()?;
     let component = if switchboard { "switchboard" } else { "agent" };
@@ -321,6 +330,7 @@ pub(crate) async fn context(switchboard: bool) -> Result<Context> {
         base: enrollment.base,
         host: enrollment.host,
         policy: enrollment.policy,
+        iroh: enrollment.iroh,
         root,
         http: reqwest::Client::builder()
             .no_proxy()

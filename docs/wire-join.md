@@ -6,6 +6,8 @@ Run a database client, browser or local application against the **same TCP names
 
 You need the v0.13.1 or newer CLI, the project Manifest, verified public pins and a controller authorized by a compatible Switchboard. If you're the original enrolling administrator on that workstation, you already have a controller grant. For a new laptop or developer, [authorize its controller](#give-a-developer-access) first. **An older Switchboard needs a [planned update](upgrading.md#from-v012x-to-v0131)** even if the agent has been upgraded.
 
+`wire join` uses iroh, not WireGuard or Tailscale enrollment. Join those networks separately with their own clients if needed; a VPN connection alone doesn't provide `.wire` names or publish container ports. With [private iroh](iroh.md#use-your-own-relays), both join modes need matching v0.14.0 or newer builds, the approved Manifest and pins and DNS and HTTPS access to the configured relays. There is no public relay fallback.
+
 ## Temporary: disconnect with Ctrl-C
 
 From the project directory, as your normal developer account:
@@ -94,7 +96,7 @@ To revoke access, remove all overlapping grants and re-enroll the affected Hosts
 - The normal CLI signs a fresh session identity for the selected Base, Wire and pinned gateway. The privileged worker gets a delegated key, not your controller private key. It connects outbound over iroh, even when the existing Host-to-Host transport is WireGuard or Tailscale. The gateway checks the enrolled grant and routes only authorized, explicitly registered TCP Callsigns. No arbitrary IP forwarding, UDP VPN or default-route change.
 - Each name gets a distinct loopback IP and the original TCP port. basedef adds a marked block to the OS hosts file after binding the listeners. Use the **name**, not the loopback IP. `dig`, DNS-over-HTTPS, remote HTTP proxies, containers and applications with their own resolvers may bypass the laptop's hosts file. Test using the actual client. The container DNS endpoints `dns.wire` and `switchboard.wire` aren't application routes.
 - Linux and macOS use local administrator privileges via sudo or doas. Start as your developer user so basedef signs with the correct controller. macOS also needs loopback aliases. On Windows, use an Administrator terminal under the same account. Persistent mode requires systemd or OpenRC on Linux, launchd on macOS, or Task Scheduler on Windows.
-- Persistent mode installs a protected copy of the executable and a delegated profile. Leave and rejoin to update that copy or change the approved gateway pins. Keep a trusted backup of the controller key, not the session profile.
+- Persistent mode installs a protected copy of the executable and a delegated profile. Leave and rejoin to update that copy, change the approved gateway pins or pick up changed private relay settings after the gateways are re-enrolled. Keep a trusted backup of the controller key, not the session profile.
 
 ## Automation and recovery
 

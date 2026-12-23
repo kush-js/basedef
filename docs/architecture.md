@@ -4,7 +4,7 @@
 
 The operator runs `basedef` on a workstation or in CI. The same executable runs in **two containers per Base on each enrolled Host**. The agent handles commands, Releases, health checks, secrets and ingress configuration. Switchboard serves private DNS and routes TCP. Keeping Switchboard running lets the agent [upgrade](upgrading.md#upgrade-an-enrolled-host) without dropping Wire connections. There is no leader, central database or container per Callsign.
 
-Here an HTTPS request reaches the API on Host `api`. The API reads from the `redis` accessory on `db` using its Callsign, `cache`. Solid arrows trace the request and cache lookup. Dashed arrows show how the operator and agents manage the deployment.
+Here an HTTPS request reaches the API on Host `api`. The API reads from the `redis` accessory on `db` using its Callsign, `cache`. Solid arrows trace the request and cache lookup. Dashed arrows show how the operator and agents manage the deployment. Arrows between iroh peers show logical connections: with [private iroh](iroh.md#use-your-own-relays) they traverse only the enrolled HTTPS relays, with no public discovery or direct path. Relay TLS trust is separate from the peer pins and grants, which still control access.
 
 ```mermaid
 flowchart TD
@@ -107,7 +107,7 @@ docker inspect -f '{{.Name}} {{.Config.Cmd}} {{.HostConfig.RestartPolicy.Name}}'
 | `basedef/basedef.yml`, destination overlays | Application repository. These are desired state, not the live Release history. |
 | `basedef/<base>.pins.yml` | Public Host control and Wire keys. Review identity changes like SSH host-key changes. |
 | `$HOME/.basedef/controller.key` or `%USERPROFILE%\.basedef\controller.key` on Windows | Private operator identity. Never share or commit it. |
-| `bd-<base>-state` | Private volume shared by the agent and Switchboard at `/state`. Includes enrollment policy, Host keys, approved Manifest, optional plaintext dotenv snapshot, Release journals, locks, audit, agent ACME state and optional Deadbolt unlock key. |
+| `bd-<base>-state` | Private volume shared by the agent and Switchboard at `/state`. Includes enrollment policy and relay settings, Host keys, approved Manifest, optional plaintext dotenv snapshot, Release journals, locks, audit, agent ACME state and optional Deadbolt unlock key. |
 | Service and accessory containers | Labeled by Base, Host, component, workload, Callsign and Release. Stopped retained containers keep image IDs available for rollback. |
 | Application volumes and binds | Defined by the operator. The same name on two Hosts is **not** replicated storage. |
 | Per-Release secret volumes | Read-only in workloads; removed when that Release is discarded. |

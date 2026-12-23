@@ -72,6 +72,7 @@ Here `port` enables TCP readiness, not a Wire address. Add `callsign: api` to re
 | `boot` | Host batching, drain, stop and retention settings. |
 | `registry` | Optional `server` (hostname with optional port, no scheme), `username` and `password` reference. All three required together. [Registry behavior](deployments.md#registry-access). |
 | `control` | `transport` and `policy.controllers` / `policy.github`. For [laptop access](wire-join.md#give-a-developer-access), a controller can use `scopes: [wire]` with optional `wire`, `service` and `expires`. [Access reference](control-and-ci.md). |
+| `iroh` | Optional [private iroh relay settings](#iroh-relay-settings) for control, Switchboard and laptop iroh connections. Omit to keep public discovery and relay defaults. |
 | `wire` | Common transport for the Base (default `iroh`) and same-Base `peers` pins. [Wire fields](networking.md). |
 | `wires` | Map of additional named Wires, e.g. `{asia: {}, africa: {}}`. The implicit `default` Wire must not be declared here. Named Wires can have [foreign peers](networking.md#connect-two-bases). |
 | `ingress` | Optional public routing. No ingress by default. Once enabled, defaults to Caddy. [TLS and tunnel fields](ingress.md). |
@@ -119,6 +120,15 @@ Use these fields under `services.<name>` or `accessories.<name>`. No shorthand `
 | `health` | Optional HTTP path and readiness timing below. |
 | `env` | `clear` string map, `secret` list or reference map, `files` reference map. Local entries override inherited names in the same map. Do not mix clear and secret definitions for the same variable. |
 | `builder` | Buildx settings below. Accessories use prebuilt images; the `build` commands target Services. |
+
+## iroh relay settings
+
+| Field | Meaning |
+| --- | --- |
+| `iroh.relays` | Required when `iroh` is present. Nonempty list of HTTPS relay origins, optionally with a port, e.g. `[https://relay.example.org/]`. No userinfo, query, fragment or path other than `/`. |
+| `iroh.ca_pem` | Optional inline public CA certificate PEM bundle. Replaces the embedded public roots for relay TLS, rather than adding to them. Not a path, secret reference or private key. |
+
+This block enables strict relay-only iroh without public endpoint discovery or direct paths. It doesn't select a control or same-Base Wire transport and doesn't replace pins. Install changes at enrollment, not with Apply. See [private iroh](iroh.md#use-your-own-relays) for compatible versions, setup and migration.
 
 ## Wire transport
 

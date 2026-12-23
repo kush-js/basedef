@@ -869,7 +869,7 @@ frontend service
                 base: m.base.clone(), prefix: format!("bd-test-{}", &id[..12]),
                 host: "edge".into(), network: "bridge".into(), agent: "localhost".into(),
                 wire: Default::default(),
-                root: dir.clone(), policy: Default::default(), http: reqwest::Client::new(),
+                root: dir.clone(), policy: Default::default(), iroh: None, http: reqwest::Client::new(),
                 live: Default::default(), switchboard: Default::default(), gate: Default::default(),
                 lease: Default::default(), logs: Default::default(),
             };

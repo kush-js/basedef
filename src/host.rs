@@ -10,6 +10,7 @@ pub(crate) use provision::setup;
 
 use crate::{
     control,
+    iroh_config::PrivateIroh,
     manifest::{Host, Manifest, Transport},
     output, report,
     rpc::{LeaseId, Request},
@@ -21,6 +22,7 @@ use crate::{
 use anyhow::{Context as _, Result, bail, ensure};
 use ipnet::Ipv4Net;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
     fs,
@@ -28,6 +30,7 @@ use std::{
     net::Ipv4Addr,
     path::{Path, PathBuf},
     process::{Command, Stdio},
+    sync::Arc,
     time::Duration,
 };
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -37,6 +40,8 @@ pub(crate) struct Enrollment {
     pub base: String,
     pub host: String,
     pub policy: control::Policy,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub iroh: Option<Arc<PrivateIroh>>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -171,8 +176,34 @@ fn agent_image(host: &Host, base: &str, offline: bool) -> Result<String> {
     Ok(id)
 }
 
+fn iroh_profile(m: &Manifest) -> Result<String> {
+    Ok(match &m.iroh {
+        Some(private) => hex::encode(Sha256::digest(serde_json::to_vec(private)?)),
+        None => String::new(),
+    })
+}
+
+fn check_iroh_profile(host: &Host, container: &str, expected: &str) -> Result<()> {
+    let enrolled = execute(
+        host,
+        &[
+            "inspect",
+            "-f",
+            r#"{{index .Config.Labels "basedef.iroh-profile"}}"#,
+            container,
+        ],
+        None,
+    )?;
+    ensure!(
+        enrolled == expected,
+        "{container}: iroh settings differ from Host enrollment; use host bootstrap --replace"
+    );
+    Ok(())
+}
+
 pub(crate) fn upgrade_agents(m: &Manifest, hosts: &[String], offline: bool) -> Result<()> {
     ensure!(!ci_auth(), "CI Deploy credentials cannot use host upgrade");
+    let profile = iroh_profile(m)?;
     let activity = Activity::new("Upgrade", Some(hosts.len()));
     for name in hosts {
         activity.detail(format_args!("{name}"));
@@ -182,6 +213,7 @@ pub(crate) fn upgrade_agents(m: &Manifest, hosts: &[String], offline: bool) -> R
                 "{name}: host upgrade requires pinned control and Wire keys; bootstrap the Host first"
             );
         };
+        check_iroh_profile(host, &format!("bd-{}-agent", m.base), &profile)?;
         output::note(format_args!(
             "[{name}] preparing basedef {}",
             env!("CARGO_PKG_VERSION")
@@ -356,9 +388,12 @@ fn install(
         !exists(&format!("{agent}-next"))? && !exists(&format!("{agent}-previous"))?,
         "Host upgrade in progress or interrupted; resolve it before enrollment"
     );
+    let profile = iroh_profile(m)?;
     if !replace && current {
         ensure!(env.is_empty(), "use --replace to update agent environment");
+        check_iroh_profile(host, &agent, &profile)?;
         if routing {
+            check_iroh_profile(host, &switchboard, &profile)?;
             execute(host, &["start", &switchboard], None)?;
         }
         execute(host, &["start", &agent], None)?;
@@ -379,6 +414,7 @@ fn install(
         base: m.base.clone(),
         host: name.into(),
         policy,
+        iroh: m.iroh.clone(),
     };
     let mut archive = tar::Builder::new(Vec::new());
     archive::append_file(
@@ -447,6 +483,7 @@ fn install(
     }
     let label = format!("basedef.host={name}");
     let base = format!("basedef.base={}", m.base);
+    let profile_label = format!("basedef.iroh-profile={profile}");
     let volume = format!("{prefix}-state:/state");
     let binding =
         wire::tailnet_binding(m, name).map(|address| format!("{address}:{}", wire::PEER_PORT));
@@ -477,6 +514,9 @@ fn install(
             "-v",
             &volume,
         ];
+        if !profile.is_empty() {
+            args.extend(["--label", &profile_label]);
+        }
         if container == &switchboard {
             args.extend(["--network", &wire_network, "--cap-add", "NET_ADMIN"]);
             if let Some(binding) = &binding {
@@ -613,7 +653,7 @@ pub async fn call(m: &Manifest, name: &str, req: &Request) -> Result<()> {
                 .endpoint
                 .as_deref()
                 .with_context(|| format!("{name}: no pinned endpoint; bootstrap the Host first"))?;
-            control::call(id, req, emit)
+            control::call(id, m.iroh.as_deref(), req, emit)
                 .await
                 .with_context(|| format!("Host {name}"))
         }

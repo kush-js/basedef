@@ -8,6 +8,7 @@ mod startup;
 
 use crate::{
     host,
+    iroh_config::PrivateIroh,
     manifest::{Manifest, label},
     report, terminal,
     wire::join::{Credential, Route},
@@ -22,6 +23,7 @@ use std::{
     io::{self, IsTerminal, Write},
     net::Ipv4Addr,
     path::PathBuf,
+    sync::Arc,
 };
 
 pub(crate) use admin::{admin, daemon};
@@ -71,12 +73,17 @@ struct Gateway {
 struct Profile {
     base: String,
     wire: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    iroh: Option<Arc<PrivateIroh>>,
     gateways: Vec<Gateway>,
 }
 
 impl Profile {
     fn validate(&self) -> Result<()> {
         validate_names(&self.base, &self.wire)?;
+        if let Some(private) = &self.iroh {
+            private.validate()?;
+        }
         ensure!(
             !self.gateways.is_empty(),
             "no pinned Switchboard for this Wire"
@@ -282,6 +289,7 @@ impl Wire {
                     profile: Profile {
                         base: m.base.clone(),
                         wire: wire.clone(),
+                        iroh: m.iroh.clone(),
                         gateways,
                     },
                     persist: *persist,

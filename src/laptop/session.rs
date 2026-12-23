@@ -83,7 +83,7 @@ async fn listen(
 async fn connect(profile: &Profile) -> Result<(&str, Session)> {
     let mut failure = None;
     for gateway in &profile.gateways {
-        match gateway.credential.connect().await {
+        match gateway.credential.connect(profile.iroh.as_deref()).await {
             Ok(session) => {
                 ensure!(
                     !session.routes.is_empty(),

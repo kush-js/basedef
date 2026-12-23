@@ -18,9 +18,11 @@ For a complete worked example, [grant a reader access for one hour](access-polic
 
 The local, SSH and Tailscale paths invoke the agent's private control socket via Docker exec. They have Host-admin privileges, **not** the reduced permissions of an iroh grant. Use `iroh` for scoped access. CI credential variables disable Docker-based control and bootstrap. `wire.transport` governs application traffic separately.
 
+With [private iroh](iroh.md#use-your-own-relays), both ends of iroh control use only the configured HTTPS relays. Give each operator and runner the approved Manifest and verified pins, use matching builds and make sure the runner can resolve and reach those relays. Use a runner inside the approved network if the relay isn't reachable from your hosted runner. Relay access doesn't replace a controller, Deploy token or OIDC grant.
+
 ### Bootstrap with Tailscale, then deploy over iroh
 
-Leave `hosts.api.address` set to the tailnet SSH destination, such as `deploy@api`. Use `control.transport: iroh` and `wire.transport: iroh`. From a laptop on the tailnet, run `basedef host bootstrap` with Docker installed. Review the public pins and distribute the approved Manifest and pins to CI. Configure a scoped Deploy grant before using it. The runner doesn't need SSH, tailnet access or a public IP for the Host. Keep the SSH path for intentional bootstrap or replacement.
+Leave `hosts.api.address` set to the tailnet SSH destination, such as `deploy@api`. Use `control.transport: iroh` and `wire.transport: iroh`. From a laptop on the tailnet, run `basedef host bootstrap` with Docker installed. Review the public pins and distribute the approved Manifest and pins to CI. Configure a scoped Deploy grant before using it. The runner doesn't need SSH or a public IP for the Host. It only needs tailnet access if that's how it reaches your relay or another CI dependency. Keep the SSH path for intentional bootstrap or replacement.
 
 Separately, configure public DNS at your provider or opt into [Cloudflare address management](cloudflare.md#manage-public-dns-automatically). Public IP discovery runs on the ingress agent, not the CI runner. A private application or Cloudflare Tunnel doesn't need public origin address records.
 

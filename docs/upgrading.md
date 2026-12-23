@@ -159,6 +159,8 @@ The upgrade preserves policy, environment, state, bindings and the installed Man
 
 **To update Switchboard itself**, change control policy, replace enrolled environment values or change a Host Tailscale binding, schedule `basedef --host api host bootstrap --replace`. This re-enrolls the Host and recreates both containers, interrupting private connections. Review the policy and use the approved enrollment identity: the current controller becomes an administrator. Repeat **every required `--env NAME`** with its value exported, even if unchanged. Verify both pins, versions and traffic. Apply reviewed Manifest changes separately.
 
+**To adopt, change or remove private iroh**, follow the [coordinated migration](iroh.md#enroll-or-migrate-a-base) with matching v0.14.0 or newer builds. `host upgrade` preserves the existing relay enrollment and doesn't update a separate Switchboard. Re-enroll affected Hosts with `--replace`, including foreign peers using the relay set, and refresh persistent laptop joins after the gateways are ready.
+
 For the historical v0.5.x to v0.6.0 upgrade, install the CLI first. No Manifest migration, vault setup or application Deploy is required.
 
 ### Without a registry pull

@@ -34,7 +34,7 @@ Already operating a Base? Jump to the [CLI reference](commands.md), [troubleshoo
 | Produce an Artifact | [Buildx and multi-platform images](builders.md) · [Push and pull credentials](registry.md) |
 | Ship a Release | [Deploy and rollback](deployments.md) · [Hooks](hooks.md) · [Readiness, batching and canaries](rollout.md) |
 | Connect from a laptop | [Temporary and persistent Wire sessions](wire-join.md) · [Developer grants](wire-join.md#give-a-developer-access) |
-| Connect workloads | [Callsigns, Switchboard and cross-Base contracts](networking.md) · [iroh](iroh.md) · [WireGuard](wireguard.md) · [Tailscale and Headscale](tailscale.md) |
+| Connect workloads | [Callsigns and Switchboard](networking.md) · [iroh](iroh.md) · [Private iroh relays](iroh.md#use-your-own-relays) · [WireGuard](wireguard.md) · [Tailscale and Headscale](tailscale.md) |
 | Publish HTTPS | [Ingress choices](ingress.md) · [Certificates and rotation](certificates.md) · [Cloudflare proxy or Tunnel](cloudflare.md) · [Dedicated load balancers](load-balancers.md) · [Automatic DNS](cloudflare.md#manage-public-dns-automatically) |
 | Bootstrap private SSH access | [Existing SSH server](opkssh.md#existing-server) · [New VPS with cloud-init](opkssh.md#new-vps-with-cloud-init) · [Developer login](opkssh.md#developer-login) |
 | Authorize operators and CI | [Control paths](control-and-ci.md) · [Controller grants and revocation](access-policy.md) · [GitHub Actions and other CI systems](ci-recipes.md) |

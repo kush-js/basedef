@@ -17,11 +17,7 @@ use anyhow::{Context as _, Result, anyhow, bail, ensure};
 use iroh::endpoint::Incoming;
 #[cfg(any(target_os = "linux", test))]
 use iroh::endpoint::{QuicTransportConfig, SendStream};
-use iroh::{
-    Endpoint, PublicKey,
-    address_lookup::{DnsAddressLookup, PkarrResolver},
-    endpoint::{Connection, presets},
-};
+use iroh::{Endpoint, PublicKey, endpoint::Connection};
 #[cfg(target_os = "linux")]
 use tokio::sync::{Semaphore, mpsc};
 use tokio::{
@@ -29,9 +25,12 @@ use tokio::{
     time::timeout,
 };
 
-use crate::rpc::Request;
 #[cfg(target_os = "linux")]
 use crate::{Context, rpc};
+use crate::{
+    iroh_config::{self, PrivateIroh},
+    rpc::Request,
+};
 use auth::Proof;
 #[cfg(target_os = "linux")]
 pub use auth::agent_id;
@@ -69,7 +68,7 @@ fn transport() -> QuicTransportConfig {
 #[cfg(target_os = "linux")]
 pub async fn bind(ctx: &Context) -> Result<Endpoint> {
     ctx.policy.validate()?;
-    Ok(Endpoint::builder(presets::N0)
+    Ok(iroh_config::host(ctx.iroh.as_deref())?
         .clear_ip_transports()
         .secret_key(auth::agent_key(ctx)?)
         .alpns(vec![ALPN.to_vec()])
@@ -225,23 +224,28 @@ async fn execute(
     Ok(())
 }
 
-pub async fn call(endpoint: &str, req: &Request, emit: impl FnMut(&str) + Send) -> Result<()> {
+pub async fn call(
+    endpoint: &str,
+    private: Option<&PrivateIroh>,
+    req: &Request,
+    emit: impl FnMut(&str) + Send,
+) -> Result<()> {
     let host = endpoint
         .parse::<PublicKey>()
         .context("invalid Host control endpoint")?;
-    let client = Endpoint::builder(presets::N0)
+    let client = iroh_config::client(private)?
         .clear_ip_transports()
-        .clear_address_lookup()
-        .address_lookup(PkarrResolver::n0_dns())
-        .address_lookup(DnsAddressLookup::n0_dns())
         .bind()
         .await?;
     let result = async {
         // connect authenticates the peer's TLS identity against the pinned id;
         // neither the address lookup service nor the relay is trusted with it.
-        let connection = timeout(HANDSHAKE, client.connect(host, ALPN))
-            .await
-            .context("control connection timed out")??;
+        let connection = timeout(
+            HANDSHAKE,
+            client.connect(iroh_config::address(private, host), ALPN),
+        )
+        .await
+        .context("control connection timed out")??;
         let proof = Proof::create(&channel(&connection)?, req.scope().0).await?;
         let bytes = serde_json::to_vec(&(proof, req))?;
         ensure!(bytes.len() <= MAX_REQUEST, "control request too large");
@@ -289,7 +293,7 @@ async fn receive(reader: &mut (impl AsyncRead + Unpin), mut emit: impl FnMut(&st
 #[cfg(test)]
 mod tests {
     use super::*;
-    use iroh::SecretKey;
+    use iroh::{SecretKey, endpoint::presets};
 
     #[tokio::test]
     async fn missing_status_and_oversize_frames_fail_closed() {

@@ -11,9 +11,11 @@ use std::{
 };
 
 use anyhow::{Context as _, Result, bail, ensure};
+#[cfg(test)]
+use iroh::endpoint::presets;
 use iroh::{
-    Endpoint, EndpointId, SecretKey,
-    endpoint::{Connection, RecvStream, SendStream, presets},
+    Endpoint, EndpointAddr, EndpointId, SecretKey,
+    endpoint::{Connection, RecvStream, SendStream},
 };
 use tokio::{
     io::{self, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, copy_bidirectional},
@@ -29,7 +31,7 @@ use super::{
     sidecars::{Destination, Topology},
     tls,
 };
-use crate::{Context, manifest::Manifest};
+use crate::{Context, iroh_config, manifest::Manifest};
 
 const SETUP: Duration = Duration::from_secs(8);
 // Two DNS labels, separators, the Wire suffix and the declared TCP port.
@@ -113,7 +115,7 @@ async fn socks_connect<S: AsyncRead + AsyncWrite + Unpin>(
 enum Peer {
     Iroh {
         endpoint: Endpoint,
-        id: EndpointId,
+        address: EndpointAddr,
         alpn: Arc<[u8]>,
         connection: Mutex<Option<Connection>>,
     },
@@ -168,7 +170,7 @@ impl Peer {
         match self {
             Self::Iroh {
                 endpoint,
-                id,
+                address,
                 alpn,
                 connection,
             } => {
@@ -196,7 +198,7 @@ impl Peer {
                 // Serialize handshakes, not streams. Dropping the cache entry
                 // must not close other streams on the old connection.
                 if cached.as_ref().is_none_or(|c| c.close_reason().is_some()) {
-                    *cached = Some(endpoint.connect(*id, alpn).await?);
+                    *cached = Some(endpoint.connect(address.clone(), alpn).await?);
                 }
                 let conn = cached.as_ref().unwrap().clone();
                 drop(cached);
@@ -558,7 +560,7 @@ impl Switchboard {
         let endpoint = match &self.endpoint {
             Some(ep) if ep.id() == id_here && !ep.is_closed() => ep.clone(),
             _ => {
-                Endpoint::builder(presets::N0)
+                iroh_config::host(ctx.iroh.as_deref())?
                     .secret_key(key)
                     .alpns(vec![alpn.to_vec(), join::ALPN.to_vec()])
                     .transport_config(join::transport()?)
@@ -586,7 +588,7 @@ impl Switchboard {
                         (scope.as_str(), host.as_str()),
                         Arc::new(Peer::Iroh {
                             endpoint: endpoint.clone(),
-                            id,
+                            address: iroh_config::address(ctx.iroh.as_deref(), id),
                             alpn: format!("basedef/wire/2/{}", peer.base).into_bytes().into(),
                             connection: Mutex::new(None),
                         }),
@@ -603,7 +605,7 @@ impl Switchboard {
             let peer = match &tls {
                 None => Peer::Iroh {
                     endpoint: endpoint.clone(),
-                    id,
+                    address: iroh_config::address(ctx.iroh.as_deref(), id),
                     alpn: alpn.clone(),
                     connection: Mutex::new(None),
                 },
@@ -884,7 +886,7 @@ mod tests {
 
             let peer = Peer::Iroh {
                 endpoint: client,
-                id: server.id(),
+                address: server.id().into(),
                 alpn: alpn.into(),
                 connection: Mutex::new(None),
             };
@@ -1021,7 +1023,7 @@ mod tests {
             let worker = tokio::spawn(serve_iroh(server.clone(), routes));
             let peer = Peer::Iroh {
                 endpoint: client.clone(),
-                id: server.id(),
+                address: server.id().into(),
                 alpn: alpn.as_slice().into(),
                 connection: Mutex::new(Some(outgoing)),
             };
@@ -1096,7 +1098,7 @@ mod tests {
                 let worker = tokio::spawn(serve_iroh(ep.clone(), routes));
                 let peer = Arc::new(Peer::Iroh {
                     endpoint: client.clone(),
-                    id: ep.id(),
+                    address: ep.id().into(),
                     alpn: alpn.clone(),
                     connection: Mutex::new(None),
                 });

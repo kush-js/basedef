@@ -131,7 +131,7 @@ basedef wire status
 basedef wire leave
 ```
 
-This uses machine-wide loopback mappings and needs local administrator approval. It doesn't expose your computer to inbound Wire traffic or publish the database on a Host.
+This uses iroh and machine-wide loopback mappings, and needs local administrator approval. It doesn't join a WireGuard or Tailscale network, expose your computer to inbound Wire traffic or publish the database on a Host.
 
 ## Deploy your own application
 
@@ -215,7 +215,7 @@ Use your own OTLP/HTTP endpoint and store the complete header value in `basedef/
 | Set up a Host or upgrade an agent | [SSH and Docker](docs/hosts.md) · [Upgrades](docs/upgrading.md) |
 | Configure applications and data | [Manifest](docs/manifest.md) · [Destinations](docs/destinations.md) · [Workers](docs/services.md) · [Accessories](docs/accessories.md) |
 | Build and deploy | [Buildx](docs/builders.md) · [Registries](docs/registry.md) · [Hooks](docs/hooks.md) · [Canaries](docs/rollout.md) |
-| Connect private Services | [Callsigns](docs/networking.md) · [iroh](docs/iroh.md) · [WireGuard](docs/wireguard.md) · [Tailscale and Headscale](docs/tailscale.md) |
+| Connect private Services | [Callsigns](docs/networking.md) · [iroh](docs/iroh.md) · [Private iroh relays](docs/iroh.md#use-your-own-relays) · [WireGuard](docs/wireguard.md) · [Tailscale and Headscale](docs/tailscale.md) |
 | Expose a public endpoint | [Certificates](docs/certificates.md) · [Cloudflare](docs/cloudflare.md) · [Load balancing](docs/load-balancers.md) |
 | Deploy from CI without storing SSH keys | [Controller grants](docs/access-policy.md) · [GitHub OIDC and Deploy tokens](docs/ci-recipes.md) |
 | Supply runtime credentials | [Environment and files](docs/environment.md) · [Set up Deadbolt](docs/deadbolt.md) · [1Password Connect](docs/secret-providers.md#use-1password-connect-instead) |

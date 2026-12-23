@@ -6,10 +6,7 @@ use std::time::Duration;
 use anyhow::{Context as _, Result, ensure};
 use iroh::{
     Endpoint, EndpointId, PublicKey, SecretKey, Signature,
-    address_lookup::{DnsAddressLookup, PkarrResolver},
-    endpoint::{
-        Connection, PortmapperConfig, QuicTransportConfig, RecvStream, SendStream, presets,
-    },
+    endpoint::{Connection, PortmapperConfig, QuicTransportConfig, RecvStream, SendStream},
 };
 use serde::{Deserialize, Serialize};
 use tokio::{
@@ -18,7 +15,11 @@ use tokio::{
     time::timeout,
 };
 
-use crate::{control, manifest::label};
+use crate::{
+    control,
+    iroh_config::{self, PrivateIroh},
+    manifest::label,
+};
 
 pub(super) const ALPN: &[u8] = b"basedef/wire-join/1";
 pub(super) const SETUP: Duration = Duration::from_secs(30);
@@ -126,23 +127,21 @@ impl Credential {
             .verify(base, self.delegation.gateway, self.key.public())
     }
 
-    pub(crate) async fn connect(&self) -> Result<Session> {
+    pub(crate) async fn connect(&self, private: Option<&PrivateIroh>) -> Result<Session> {
         // Outgoing only: resolve the enrolled gateway without publishing the
         // laptop, accepting connections, or requesting a router port mapping.
-        let client = Endpoint::builder(presets::N0)
+        let client = iroh_config::client(private)?
             .secret_key(self.key.clone())
             .portmapper_config(PortmapperConfig::Disabled)
-            .clear_address_lookup()
-            .address_lookup(PkarrResolver::n0_dns())
-            .address_lookup(DnsAddressLookup::n0_dns())
             .transport_config(transport()?)
             .bind()
             .await?;
-        self.join(client).await
+        self.join(client, private).await
     }
 
-    async fn join(&self, client: Endpoint) -> Result<Session> {
-        let connection = timeout(SETUP, client.connect(self.delegation.gateway, ALPN))
+    async fn join(&self, client: Endpoint, private: Option<&PrivateIroh>) -> Result<Session> {
+        let gateway = iroh_config::address(private, self.delegation.gateway);
+        let connection = timeout(SETUP, client.connect(gateway, ALPN))
             .await
             .context("Wire gateway connection timed out")??;
         let routes = timeout(SETUP, async {

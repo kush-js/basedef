@@ -79,6 +79,60 @@ fn machine(root: &Path, args: &[&str], code: i32) -> Value {
 }
 
 #[test]
+fn invalid_private_iroh_relay_settings_fail_before_a_deploy_plan() {
+    for (settings, reason) in [
+        ("{relays: []}", "at least one HTTPS relay"),
+        ("{relays: [http://relay.example.org]}", "HTTPS origins"),
+        (
+            "{relays: ['https://user@relay.example.org/']}",
+            "HTTPS origins",
+        ),
+        (
+            "{relays: ['https://relay.example.org/?token=value']}",
+            "HTTPS origins",
+        ),
+        (
+            "{relays: ['https://relay.example.org/#fragment']}",
+            "HTTPS origins",
+        ),
+        (
+            "{relays: [https://relay.example.org/custom]}",
+            "HTTPS origins",
+        ),
+        (
+            "{relays: [https://relay.example.org], ca_pem: invalid}",
+            "PEM certificate bundle",
+        ),
+    ] {
+        let dir = project(&format!(
+            "base: lab\nhosts: {{api: {{}}}}\nservices: {{api: {{hosts: [api], artifact: app}}}}\niroh: {settings}\n"
+        ));
+        let result = machine(
+            dir.path(),
+            &[
+                "--json",
+                "deploy",
+                "api",
+                "-P",
+                "--version",
+                "v1",
+                "--dry-run",
+            ],
+            1,
+        );
+        assert!(
+            result["error"].as_str().unwrap().contains(reason),
+            "{result}"
+        );
+    }
+
+    let dir = project(
+        "base: lab\nhosts: {api: {}}\niroh: {relays: [https://relay.example.org:8443, https://backup.example.org]}\n",
+    );
+    let result = machine(dir.path(), &["--json", "manifest", "check"], 0);
+    assert_eq!(result["results"][0]["valid"], true);
+}
+#[test]
 fn upgrade_checks_the_target_without_downloading_a_binary_or_loading_a_manifest() {
     let dir = project("bad: [");
     let root = dir.path();

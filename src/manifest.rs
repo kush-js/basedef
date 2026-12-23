@@ -27,6 +27,8 @@ pub struct Manifest {
     pub accessories: BTreeMap<String, Service>,
     #[serde(default)]
     pub control: Control,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) iroh: Option<std::sync::Arc<crate::iroh_config::PrivateIroh>>,
     #[serde(default)]
     pub wire: wire::Wire,
     #[serde(default)]
@@ -426,6 +428,9 @@ impl Manifest {
             );
         }
         self.control.policy.validate()?;
+        if let Some(private) = &self.iroh {
+            private.validate()?;
+        }
         for grant in &self.control.policy.controllers {
             if let Some(name) = &grant.wire {
                 ensure!(

@@ -38,7 +38,10 @@ fn delegated_key_is_bound_to_purpose_base_wire_gateway_and_tls_identity() -> Res
 mod loopback {
     use std::{net::Ipv4Addr, sync::Arc};
 
-    use iroh::{address_lookup::memory::MemoryLookup, endpoint::NetReportConfig};
+    use iroh::{
+        address_lookup::memory::MemoryLookup,
+        endpoint::{NetReportConfig, presets},
+    };
     use serde_json::json;
     use tokio::{net::TcpListener, task::JoinHandle};
 
@@ -102,7 +105,7 @@ mod loopback {
 
     async fn join(credential: &Credential, lookup: &MemoryLookup) -> Result<Arc<Session>> {
         let client = endpoint(&credential.key, lookup).await?;
-        Ok(Arc::new(credential.join(client).await?))
+        Ok(Arc::new(credential.join(client, None).await?))
     }
 
     async fn open(
@@ -201,7 +204,7 @@ mod loopback {
                 assert!(join(&denied, &lookup).await.is_err());
             }
             let impostor = endpoint(&SecretKey::generate(), &lookup).await?;
-            assert!(scoped.join(impostor).await.is_err());
+            assert!(scoped.join(impostor, None).await.is_err());
             let session = join(&scoped, &lookup).await?;
             assert_eq!(session.routes, [
                 route("cache.api.team.wire"), route("cache.db.team.wire"), route("cache.team.wire")

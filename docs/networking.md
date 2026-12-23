@@ -16,7 +16,7 @@ basedef accessory exec redis redis-cli ping
 
 The first two commands compute `cache.wire:6379` and `cache.db.wire:6379` from the local Manifest. `switchboard routes` shows the selected agent's installed directory, local ready targets and remote peer assignments. A peer entry isn't a reachability check. The last command tests Redis locally, not the hop from the API. Follow the [three-Host lab](multi-host.md) to test both an allowed and a denied connection from real callers.
 
-To use these same names from local tools, [join from your laptop](wire-join.md) with `basedef wire join` or `basedef wire join --persist`. Joining a Wire is independent of SSH, deploying and application credentials.
+To use these same names from local tools, [join from your laptop](wire-join.md) with `basedef wire join` or `basedef wire join --persist`. Laptop joins always use iroh, even if Hosts use WireGuard or Tailscale. Join those VPNs separately with their native clients; that alone doesn't configure `.wire` names or publish a container port. Joining a Wire is independent of SSH, deploying and application credentials.
 
 ## Addressing and traffic
 
@@ -118,7 +118,7 @@ To add a Host, define it, bootstrap it with `--host`, verify the new public iden
 
 Separate applications don't require separate Bases. For one environment, [put the API and inference Services on one Wire](multiple-apps.md). Use the peer configuration below when the Bases have separate administration or configuration.
 
-A named Wire is private to its Base until both operators explicitly connect their Hosts. Giving two Wires the same name doesn't connect them. Foreign peers use **iroh only**, never `default`, and grant no Deploy or other control access.
+A named Wire is private to its Base until both operators explicitly connect their Hosts. Giving two Wires the same name doesn't connect them. Foreign peers use **iroh only**, never `default`, and grant no Deploy or other control access. For [private iroh](iroh.md#use-your-own-relays), coordinate a reachable relay set across both Bases as well as the peer pins.
 
 Here `shop` on `api` calls Redis in `storage` on `db1`. In the reverse direction `db1` can reach the `shop` API. Both join `africa` only. This example uses a disposable nginx server and Redis instance; add application credentials, storage and backups before using real data.
 
@@ -200,7 +200,7 @@ This choice governs **same-Base** traffic. Foreign peers always use iroh, even i
 
 | Transport | Public inbound requirement | Credentials |
 | --- | --- | --- |
-| `iroh` (default) | No published Host port. Direct connectivity where possible, relay fallback. | Enrolled Wire pins |
+| `iroh` (default) | No published Host port. Direct connectivity and relay fallback by default; [relay-only with private iroh](iroh.md#use-your-own-relays). | Enrolled Wire pins |
 | `tailscale`, userspace | No published Host port. Managed node, independent of Host Tailscale. | Auth key, node state, Wire pins |
 | `tailscale`, host | Only on an existing tailnet IPv4 address. | Existing Host node, Wire pins |
 | `wireguard`, direct | A reachable **UDP** endpoint on each Host. | Per-Host WireGuard keypairs, Wire pins |
@@ -213,7 +213,7 @@ wire:
   transport: iroh
 ```
 
-Switchboard accepts streams only from pinned peers. Allow outbound connectivity to discovery and relay services. Restrictive NAT or egress filtering can affect latency or prevent a connection. No separate Tailscale login is required for application traffic.
+Switchboard accepts streams only from pinned peers. By default allow outbound connectivity to discovery and relay services; restrictive NAT or egress filtering can affect latency or prevent a connection. To use only approved HTTPS relays, opt into [private iroh](iroh.md#use-your-own-relays) at enrollment. No separate Tailscale login is required for iroh itself, but clients must already be on any private network that carries their relay connection.
 
 When Switchboard stops normally, it notifies peers that its iroh connections are closing. A sudden outage can leave a cached connection looking live. If a new route stalls, Switchboard can open a fresh authenticated connection within the original setup deadline. This happens **before** any application bytes are forwarded. An explicit refusal is not a timeout, and established TCP sessions are never replayed.
 
