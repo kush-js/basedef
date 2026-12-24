@@ -23,7 +23,7 @@ basedef [GLOBAL OPTIONS] COMMAND [SUBCOMMAND] [ARGUMENTS] [OPTIONS]
 | Start or stop containers | `service`, `accessory` | [Worker lifecycle](services.md) · [Stateful workloads](accessories.md) |
 | Trace a request on a single Host | `status`, `logs`, `service exec`, `accessory exec` | [Inspect a time window and a replica](logging.md) |
 | Test a private address | `callsign`, `switchboard routes` | [Cross-Host protocol checks](multi-host.md#test-from-the-actual-callers) |
-| Check public traffic | `ingress sync`, `ingress logs` | [HTTPS origin](certificates.md) · [Cloudflare](cloudflare.md) · [Load balancer](load-balancers.md) |
+| Check public traffic | `ingress sync`, `ingress logs` (`--tunnel` or `--alderson`) | [HTTPS origin](certificates.md) · [Cloudflare](cloudflare.md) · [Load balancer](load-balancers.md) · [Alderson sidecar](ingress.md#experimental-alderson) |
 | Grant access or pair a vault | `auth`, `secrets` | [Controller policy](access-policy.md) · [CI](ci-recipes.md) · [Secret providers](secret-providers.md) |
 | Resolve a failed operation | `audit`, `lock`, `prune` | [Incident recovery](recovery.md) · [Retirement](operations.md#move-or-retire-a-workload) |
 
@@ -46,7 +46,7 @@ Host, Site and tag filters intersect. They select where a command runs; they don
 
 ## Local CLI updates
 
-`basedef upgrade [--check] [--version TAG]` updates only the executable you invoked. No Manifest or Host access. Default: latest stable release. Use `--check` to compare versions without installing, `--version v0.14.0` or `BASEDEF_VERSION` to pin a target, and `BASEDEF_DOWNLOAD_BASE` for a trusted HTTPS or local `file:///` mirror. No automatic downgrades. For v0.13.0 or older, [rerun the installer once](upgrading.md#update-the-local-cli). For a Host, use `basedef --host api host upgrade` instead.
+`basedef upgrade [--check] [--version TAG]` updates only the executable you invoked. No Manifest or Host access. Default: latest stable release. Use `--check` to compare versions without installing, `--version v0.15.0` or `BASEDEF_VERSION` to pin a target, and `BASEDEF_DOWNLOAD_BASE` for a trusted HTTPS or local `file:///` mirror. No automatic downgrades. For v0.13.0 or older, [rerun the installer once](upgrading.md#update-the-local-cli). For a Host, use `basedef --host api host upgrade` instead.
 
 ## Project and Manifest
 
@@ -55,7 +55,7 @@ Host, Site and tag filters intersect. They select where a command runs; they don
 | `basedef init` | Create the Manifest and parents, `basedef/secrets` (0600), inactive hook samples and Git/Docker ignore rules. Preserve existing files; fail if the Manifest exists. See [project layout](getting-started.md#initialize-a-project). |
 | `basedef manifest` | Print the normalized, merged local Manifest including public pins. Does not fetch a live Host's copy. |
 | `basedef manifest check` | [Lint the selected Manifest](manifest.md#validate-before-deploying) locally. Exits nonzero on error. Commands using a Manifest also validate automatically. No Host, vault or registry access. |
-| `basedef manifest apply` | Admin: send the entire approved Manifest and Host-specific dotenv values to selected enrolled agents. Reconcile Wire, adapters and applicable ingress. Does not create new application Releases. |
+| `basedef manifest apply` | Admin: send the entire approved Manifest and Host-specific dotenv values to selected enrolled agents. Reconcile Wire, adapters and applicable ingress (including optional `ingress.alderson` sidecar and mount). Sets desired config on the selected Hosts only. Does not create new application Releases. |
 | `basedef setup [service]` | Admin: bootstrap selected Hosts, apply, boot missing accessories only and deploy the selected Service or all Services. Accepts Deploy flags, repeated `--env NAME` and `--offline` for the agent. Not an ordinary redeploy. |
 
 `setup api` requires `api` to be assigned to at least one selected Host. A miss fails before enrollment or Apply. The name limits only the **Service** step, not enrollment, Apply or the accessory step. `basedef --host db setup` without a Service name is valid on an accessory-only Host: it boots missing dependencies and keeps existing ones. All forms assume Docker works. For precise ordering use `host setup --yes` or `host bootstrap`, `manifest apply`, `accessory boot` and individual Deploys.
@@ -175,9 +175,12 @@ Services overlap old and new replicas during rollout. Accessories are stop-first
 | `basedef callsign <name> [--wire NAME]` | Compute nearest addresses locally, one per joined Wire. Use `--wire` to select one and `--host` for an exact placement. Errors without an explicit Callsign. No port means no DNS or TCP target. |
 | `basedef switchboard routes` | Show the installed Wire directory, local ready targets and remote peer assignments. A listed peer isn't a live connection test. |
 | `basedef switchboard logs` | Read the stable Wire networking container's logs. Requires a v0.12.0 or newer agent and `read` covering `@switchboard`. |
-| `basedef ingress sync` | Reconcile the installed proxy, routes, certificates and optional tunnel on ingress Hosts. With [managed DNS](cloudflare.md#manage-public-dns-automatically) enabled this can create or update public A/AAAA records. |
-| `basedef ingress logs [--tunnel]` | Active proxy logs, or connector logs with `--tunnel`. |
+| `basedef ingress sync` | Admin: reconcile the installed proxy, routes, certificates, optional tunnel and optional `ingress.alderson` sidecar and mount on selected ingress Hosts from the **installed** Manifest. Does not upload local YAML edits (use `manifest apply` for those). With [managed DNS](cloudflare.md#manage-public-dns-automatically) enabled this can create or update public A/AAAA records. |
+| `basedef ingress logs [--tunnel]` | Active proxy logs, or `cloudflared` connector logs with `--tunnel`. Conflicts with `--alderson`. |
+| `basedef ingress logs --alderson` | Managed experimental Alderson sidecar logs on selected ingress Hosts. Requires v0.15.0 or newer and `ingress.alderson` in the local Manifest; conflicts with `--tunnel`. [Details](ingress.md#experimental-alderson) |
 | `basedef audit` | Print the selected Hosts' local audit journals. |
+
+`ingress` commands act on Hosts in `ingress.hosts` after global selectors (`--host`, `--site`, `--tag`) filter them, and require `ingress` to exist in the local Manifest. `ingress logs` variants accept all [log options](#log-options) and use normal protected read access: `read` covering the selected internal component (`@ingress`, `@cloudflared` or `@alderson`). An unscoped `read` grant covers these component names; a `read` grant scoped to an application Service such as `service: api`, or a Deploy-only credential, does not. `manifest apply` and `ingress sync` require unscoped `admin` or Docker admin access. For `ingress.alderson` lifecycle rules and verification, see the [Alderson sidecar guide](ingress.md#experimental-alderson).
 
 **Agent image:** `host setup`, `host bootstrap`, `host upgrade` and `setup` use `ghcr.io/kush-js/basedef:v<CLI version>`, never `latest`. A failed pull falls back to the running Linux binary or, on macOS and Windows releases, the embedded Linux payload selected by the target Engine architecture. `--offline` skips the pull; `BASEDEF_AGENT_BINARY` selects a specific matching static binary and also bypasses GHCR. These options only change how the agent is obtained. They do not prevent OS package installs, application pulls or other network access. `--local-image` refers to workload images instead.
 

@@ -70,11 +70,15 @@ The [production overlay](examples/basedef.prod.yml) uses two API replicas and Cl
 ```sh
 basedef -d prod --host api ingress logs -t -n 80
 basedef -d prod --host api ingress logs --tunnel -t -n 80
+# With experimental ingress.alderson enabled on v0.15.0 or newer:
+basedef -d prod --host api ingress logs --alderson -t -n 80
 basedef -d prod --host api service releases api
 basedef -d prod --host api logs api -t -n 80
 ```
 
-`ingress logs` reads the configured proxy (Caddy or HAProxy); `--tunnel` selects `cloudflared`, only useful with a running connector. Both target ingress Hosts and accept the same log options. A healthy connector doesn't establish that the proxy could contact a backend. Check proxy errors, API readiness and the actual request path.
+`ingress logs` reads the configured proxy (Caddy or HAProxy); `--tunnel` selects `cloudflared`; `--alderson` selects the experimental sidecar when `ingress.alderson` is enabled on v0.15.0 or newer. **`--alderson` and `--tunnel` conflict.** All three target selected ingress Hosts and use the same log options and protected `read` access. The grant must cover `@ingress`, `@cloudflared` or `@alderson`: unscoped `read` covers them, but a grant scoped to `service: api` or a Deploy token does not. `--alderson` fails locally with `no Alderson sidecar configured` if `alderson` is omitted from local YAML.
+
+Sidecar input is path and metadata only (method, path without query string, route hostname and normalized trusted client IP), so sidecar logs reflect those fields and scoring outcomes rather than request bodies or query strings. Sidecar logs include `aldersond` startup/scorer output and bridge JSON events: `alderson_finding` (with `tier` and `blocked: true` only for an enforced `auto_block`), and `alderson_score_unavailable` / `alderson_score_recovered` transitions when scoring requests to the local scorer fail or recover (50 ms scoring timeout, non-200 reply or connection failure). In `enforce` only actual sidecar 403s block; timeout, overload or sidecar-down errors fail open. With HAProxy and Alderson enabled, HTTP access logs include `status=` and `alderson=` per request: `alderson=blocked` is a sidecar block, `alderson=checked` means the bridge returned success (queued in `shadow`, non-blocked verdict in `enforce`) and `alderson=unavailable` marks a failed/unavailable check (fail-open in `enforce`, skipped in `shadow`, or `-` where no route check ran). With Caddy and Alderson enabled, JSON access logs add an `alderson` field on non-clean outcomes (`blocked` for sidecar denials, `degraded` with `alderson_status` for non-204/non-403 bridge replies such as queue-full `503`, or `unavailable` when the socket check fails or times out); requests that pass normally have no block marker. A healthy connector, sidecar or clean log tail doesn't establish that the proxy could contact a backend or that blocking is active. Check proxy errors, sidecar fail-open errors, API readiness and the actual request path. See the [Alderson sidecar guide](ingress.md#experimental-alderson) for packaging, modes and removal.
 
 Match each log prefix to a container ID in the `current` entry. There's no replica or historical Release selector. To isolate the second replica locally, copy the second **container** ID, not the image ID, and paste it at `read`:
 

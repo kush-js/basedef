@@ -31,10 +31,11 @@ basedef --host db accessory logs redis -n 20
 basedef host logs --lines 30
 basedef ingress logs -f
 basedef ingress logs --tunnel -n 40
+basedef ingress logs --alderson -n 40
 basedef --host db accessory exec redis redis-cli ping
 ```
 
-Use `--tunnel` only with Cloudflare Tunnel. `host logs` means the agent container, not the Host journal. Docker stdout and stderr from the current replicas are prefixed with Host and container. Following attaches to the containers selected at command start; reconnect after a rollout. Use bounded output before following. `--grep` is a case-sensitive substring filter, not a regex. Scrub private values before sharing logs.
+Use `--tunnel` only with Cloudflare Tunnel. Use `--alderson` on v0.15.0 or newer when `ingress.alderson` is enabled in local YAML; `--alderson` and `--tunnel` conflict. Like `ingress logs`, both use normal protected `read` access covering their internal component (`@ingress`, `@cloudflared` or `@alderson`; an unscoped `read` grant covers them). In proxy logs with Alderson enabled, check error/fail-open reasons and HAProxy `alderson=` outcomes alongside `ingress logs --alderson` and real requests; see [Alderson verification](ingress.md#verify-logs-and-actual-traffic). `host logs` means the agent container, not the Host journal. Docker stdout and stderr from the current replicas are prefixed with Host and container. Following attaches to the containers selected at command start; reconnect after a rollout. Use bounded output before following. `--grep` is a case-sensitive substring filter, not a regex. Scrub private values before sharing logs.
 
 `exec` runs on the first current replica **on each selected Host**. It is non-interactive, returns stdout on success and reports failure status without forwarding stderr. Put basedef flags before the command; trailing arguments belong to the executable. Do not use `exec` to print secret values or run a one-time migration across all Hosts by mistake.
 

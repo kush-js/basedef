@@ -190,7 +190,7 @@ async fn logs(
     out: &Sender<String>,
 ) -> Result<()> {
     let containers = match name {
-        "@agent" | "@switchboard" | "@cloudflared" => vec![ctx.component(&name[1..])],
+        "@agent" | "@switchboard" | "@cloudflared" | "@alderson" => vec![ctx.component(&name[1..])],
         "@ingress" => {
             let ingress = m
                 .ingress

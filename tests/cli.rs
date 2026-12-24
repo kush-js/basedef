@@ -53,6 +53,25 @@ fn rejected(cmd: &mut Command, reason: &str) {
 }
 
 #[test]
+fn ingress_log_targets_are_exclusive_and_alderson_requires_opt_in() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    fs::write(
+        manifest_path(root),
+        "base: demo\nhosts: {api: {}}\nservices: {api: {artifact: nginx, hosts: [api], port: 80}}\ningress: {hosts: [api], routes: {api.example.org: api}}\n",
+    )
+    .unwrap();
+    rejected(
+        basedef(root).args(["ingress", "logs", "--alderson", "--tunnel"]),
+        "cannot be used with",
+    );
+    rejected(
+        basedef(root).args(["ingress", "logs", "--alderson"]),
+        "no Alderson sidecar configured",
+    );
+}
+
+#[test]
 fn init_creates_a_usable_manifest_and_never_overwrites_local_edits() {
     let dir = tempdir().unwrap();
     let cli = || basedef(dir.path());

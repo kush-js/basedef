@@ -1,6 +1,6 @@
 [package]
 name = "basedef"
-version = "0.14.0"
+version = "0.15.0"
 edition = "2024"
 description = "Deploy containerized services on Linux hosts with plain Docker"
 license = "MIT"
@@ -41,9 +41,13 @@ tempfile = "3"
 tokio = { version = "1", features = ["full"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+http-body-util = "0.1"
+hyper = { version = "1", features = ["http1", "server"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
 instant-acme = { version = "0.8.6", default-features = false, features = ["ring", "rcgen"] }
 rcgen = "0.14"
 rtnetlink = "0.23"
+serde_urlencoded = "0.7"
 simple-dns = "0.13.1"
 time = { version = "0.3", features = ["parsing"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }

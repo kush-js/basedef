@@ -125,14 +125,16 @@ impl Context {
         secrets::reconcile(self, m).await?;
         let report = deploy::scan(self, m).await?;
         wire::reconcile(self, m).await?;
-        // Only issue certificates when a route is first needed or this Host is a dedicated LB.
+        // Defer first ingress setup until needed, but remove an installed
+        // scorer's socket mount even after the last local Release is gone.
         if let Some(ing) = &m.ingress
             && ing.hosts.contains(&self.host)
-            && ing.routes.values().any(|s| {
+            && (ing.routes.values().any(|s| {
                 m.workload(s)
                     .is_ok_and(|svc| svc.hosts.iter().any(|h| h != &self.host))
                     || deploy::history(self, s).is_ok_and(|h| !h.releases.is_empty())
-            })
+            }) || (ing.alderson.is_none()
+                && ingress::alderson::has_socket_volume(self).await?))
         {
             ingress::reconcile(self, m).await?;
         }

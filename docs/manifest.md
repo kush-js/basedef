@@ -75,7 +75,7 @@ Here `port` enables TCP readiness, not a Wire address. Add `callsign: api` to re
 | `iroh` | Optional [private iroh relay settings](#iroh-relay-settings) for control, Switchboard and laptop iroh connections. Omit to keep public discovery and relay defaults. |
 | `wire` | Common transport for the Base (default `iroh`) and same-Base `peers` pins. [Wire fields](networking.md). |
 | `wires` | Map of additional named Wires, e.g. `{asia: {}, africa: {}}`. The implicit `default` Wire must not be declared here. Named Wires can have [foreign peers](networking.md#connect-two-bases). |
-| `ingress` | Optional public routing. No ingress by default. Once enabled, defaults to Caddy. [TLS and tunnel fields](ingress.md). |
+| `ingress` | Optional public routing. No ingress by default. Once enabled, defaults to Caddy. [TLS, tunnel and Alderson fields](ingress.md). |
 | `secrets` | Optional `env_file`, `provider`, `onepassword`. No default manager. [Reference syntax](secrets.md). |
 | `aliases` | Map of command names to argument lists. See [CLI aliases](commands.md#aliases). |
 
@@ -166,11 +166,27 @@ Omit `ingress` for private-only Services. Otherwise set `ingress.hosts`, `ingres
 - **Host TCP 443:** use automatic TLS, `ingress.tls.cloudflare` for DNS-01 or `ingress.tls.certificate_pem` and `private_key_pem` for a supplied certificate.
 - **Outbound Cloudflare Tunnel:** set `ingress.tunnel` to the connector token reference and omit `ingress.tls`. A DNS API token is not a connector token.
 
-`ingress.upstream_only: true` reserves each ingress Host for the agent and a proxy, with remote HTTP backends over iroh. It rejects local workloads and companion requirements. Use `proxy: haproxy` for the [two-backend example](load-balancers.md#haproxy-in-upstream-only-mode). Omission preserves mixed placement.
+`ingress.upstream_only: true` reserves each ingress Host for the agent and a proxy, with remote HTTP backends over iroh. It rejects local workloads and companion requirements. Basedef's managed [Alderson sidecar](#alderson-fields) is an ingress component rather than a workload and may run on an `upstream_only: true` Host while that Host still runs no application containers. Use `proxy: haproxy` for the [two-backend example](load-balancers.md#haproxy-in-upstream-only-mode). Omission preserves mixed placement.
 
 `ingress.tls.cloudflare.manage_dns: true` opts into creating and updating public A/AAAA records for route hostnames. It defaults to `false`, independently of `proxied` and `set_strict`. Read [address discovery, ownership and cleanup](cloudflare.md#manage-public-dns-automatically) before enabling it. A local check doesn't inspect provider records.
 
-See [Ingress and certificates](ingress.md) for remote backends, Cloudflare source checks and certificate renewal.
+### Alderson fields
+
+`ingress.alderson` is experimental since v0.15.0 and **off by default**: omit the whole block to disable it. The CLI, agent and Switchboard must be v0.15.0 or newer on every Host receiving the Manifest, even if that Host does not run ingress. [Upgrade existing Hosts before Apply](upgrading.md#from-v014x-to-v0150).
+
+| Field | Type, default and behavior |
+| --- | --- |
+| `ingress.alderson.image` | Required string when `alderson` is present. OCI digest-pinned reference such as `registry.example.org/security/alderson@sha256:<64 lowercase hex>` (replace `<64 lowercase hex>` with 64 real lowercase hex digits `0-9a-f`). Repository path components must be lowercase (a registry port such as `:5000` is fine); tag-only references, short digests or uppercase hex fail `manifest check` with `ingress.alderson.image must be pinned to an OCI sha256 digest`. The image must contain `/usr/local/bin/aldersond`, `/models/onnx` (bundle files directly inside) and CPU ONNX Runtime libraries. Public or already-preloaded pinned images come from the Host Engine; private registries must be pre-pulled on every selected ingress Host. |
+| `ingress.alderson.mode` | `shadow` (default when omitted) or `enforce`. Any other value (including `block`) or unknown keys under `alderson` fail validation. |
+
+- **Supported ingress paths:** `proxy: caddy` or `haproxy`; direct HTTPS, supplied PEM certificates, Cloudflare proxied DNS (`tls.cloudflare.proxied: true`) or Cloudflare Tunnel (`tunnel`); and `upstream_only: true` (which still requires iroh Wire and no Tunnel on that ingress block). Applies to all hostnames in `ingress.routes` on selected `ingress.hosts`, not per route.
+- **Placement and isolation:** one sidecar container per selected ingress Host. Dedicated or `upstream_only: true` ingress Hosts can run it and still run **no application Service or accessory containers**. The sidecar has no Docker socket, no published host ports and Docker network `none` (loopback only). basedef stages its bridge binary from the enrolled agent into a sidecar-only runtime volume and mounts only the socket volume (`bd-<base>-alderson-check` at `/basedef-inspect`) **read-only** into the proxy; only proxy and sidecar share `/basedef-inspect/check.sock`. Sidecar rootfs is read-only with all Linux capabilities dropped and a 768 MiB memory limit. No Envoy is deployed.
+- **Input scope and privacy:** the proxy sends `GET /{shadow|enforce}?method=...&path=...&route=...&client=...` over the Unix socket with individually URL-encoded values: HTTP method, URL path **without query string**, configured route hostname and already-normalized trusted direct/Cloudflare client IP. No headers, cookies, bodies or query strings cross; the check never modifies the application request. Scores and state stay on the Host with no external uploads or outbound hooks. Wire traffic, non-proxy traffic and Cloudflare edge-cached responses are not scanned.
+- **Modes, failures and state:** `shadow` queues blindly without waiting on inference and never blocks. `enforce` denies only an actual sidecar HTTP 403 and **fails open** (forwards the request) on timeout, overload or sidecar down, recording the error reason in proxy and sidecar logs. Entity state is local to each sidecar on each ingress Host and resets when the sidecar container is replaced (on an `image` change or agent upgrade that re-stages the bridge, or disable/re-enable), not on a `mode` toggle.
+- **Apply, sync and disruption:** `manifest apply` on selected ingress Hosts sets desired config; `ingress sync` reconciles installed config without uploading local YAML. First enable or disable adds/removes the proxy's read-only mount and can replace the proxy and briefly interrupt the Host listener. `mode` toggles hot-reload.
+- **Not an auth boundary:** neither a WAF nor an authentication/authorization substitute. Path-only metadata cannot see query strings, bodies or headers, and timeout/overload failures let requests through. No latency, throughput or detection-rate guarantees. Pin upstream Git commit, weights revision, image digest and trusted registry; package and evaluate in `shadow` first.
+
+See [Ingress and certificates](ingress.md) for remote backends, Cloudflare source checks, certificate renewal and the full [Alderson packaging, verification and removal procedure](ingress.md#experimental-alderson).
 
 ## Readiness and rollout
 

@@ -77,6 +77,90 @@ The agent handles DNS-01 and cleanup for both engines. Use Full (strict), edge H
 
 **Tunnel:** set `ingress.tunnel` to a connector token reference, omit `tls`, retain `hosts` and `routes`. Cloudflare's remotely managed hostname must point at `http://127.0.0.1:8080` and preserve Host. `cloudflared` and the proxy share a network namespace. Allow outbound TCP/UDP 7844. No public proxy port is needed. Forwarded HTTP visitors get 403; redirect at the edge. A connector dialing a `proxied: true` listener on 443 is not a Cloudflare edge IP and can cause 502. Do not disable verification to fix it. Direct WireGuard still needs UDP ingress.
 
+### Experimental Alderson
+
+Experimental, off by default, and available since v0.15.0. Before applying `ingress.alderson`, require v0.15.0 or newer on the CLI, agent and Switchboard of every Host receiving that Manifest. Older Switchboards reject the field, including on non-ingress Hosts. `host upgrade` alone leaves them running. With explicit approval and a maintenance window, use the existing Manifest and `host bootstrap --replace` one Host at a time, verifying both pins and repeating all required `--env NAME` options. This interrupts Wire connections on that Host. Check Status and traffic before enabling the feature. See the [upgrade procedure](https://basedef.sh/docs/upgrading/#from-v014x-to-v0150).
+
+```yaml
+ingress:
+  proxy: haproxy            # caddy (default) or haproxy
+  hosts: [front]
+  routes: {api.example.org: api}
+  alderson:
+    image: registry.example.org/security/alderson@sha256:<64 lowercase hex>
+    mode: shadow            # shadow (default) or enforce
+```
+
+Field and placement rules:
+
+- Replace `<64 lowercase hex>` with 64 real lowercase hex digits (`0-9a-f`). `image` is required and must be digest-pinned: lowercase repository path (registry port `:5000` allowed), `@sha256:` and exact 64 lowercase hex. Tags, short digests or uppercase hex fail `manifest check`. `manifest check` is local format validation only — it never pulls the image or checks `/models/onnx` inside it.
+- `mode` defaults to `shadow` and accepts only `shadow` or `enforce` (`block` and unknown keys are rejected). Omit the entire `alderson` key to disable: `alderson: {}` is invalid without `image`. Disabled means **no sidecar container, no socket mount, no scanning and no sidecar network**.
+- Supported on Caddy and HAProxy with direct HTTPS, supplied PEMs, Cloudflare proxied DNS (`proxied: true`) or Cloudflare Tunnel (`tunnel`), and `upstream_only: true` (`upstream_only` still requires iroh Wire and no Tunnel on that block). Applies to every route in `ingress.routes` on selected `ingress.hosts`.
+- Runs **one sidecar container per selected ingress Host** with **no Docker socket**, **no published host ports** and Docker network **`none`** (loopback only). Dedicated and `upstream_only: true` ingress Hosts can run it alongside agent, Switchboard and proxy and still run **no application Service or accessory containers**.
+- basedef stages its bridge binary from the enrolled agent executable into a sidecar-only volume (`/basedef-runtime`, never mounted into proxy) and overrides the image `ENTRYPOINT` with it. The bridge runs `/usr/local/bin/aldersond --bundle /models/onnx --threads 1 --workers 1` (default precision `encoder.onnx`) and talks to it over loopback `127.0.0.1:8080` inside the sidecar's `network: none` namespace. Only the socket volume (`bd-<base>-alderson-check` at `/basedef-inspect`) is shared with the proxy, mounted **read-only** (`ro`, `NoCopy`) into proxy — narrow, immutable mount scope; only `/basedef-inspect/check.sock` is shared (socket mode `0666`). Sidecar also has read-only rootfs, `CapDrop ALL`, `no-new-privileges`, 768 MiB memory limit, 128 PID limit and `local` logs capped at 3×10 MB. No Envoy is deployed.
+
+Package from pinned sources — basedef publishes **no** Alderson image, and upstream `deploy/Dockerfile.rust` does **not** bake in model weights:
+
+- Image contract: `/usr/local/bin/aldersond`, CPU ONNX Runtime libraries (`libonnxruntime.so*` in `/usr/local/lib`, `ldconfig` run and `ORT_DYLIB_PATH=/usr/local/lib/libonnxruntime.so` set) and the ONNX bundle **directly in `/models/onnx`** (`manifest.json`, `tokenizer.json`, `encoder.onnx`, `encoder_int8.onnx`, `state_step.onnx` — not `/models/onnx/onnx/...`).
+- Upstream `deploy/Dockerfile.rust` is Debian-based (`debian:bookworm-slim` on `rust:1-bookworm`), supports **both `linux/amd64` (`x64`) and `linux/arm64` (`aarch64`)** via `TARGETARCH`, and downloads `onnxruntime-linux-${ARCH}-${ORT_VERSION}.tgz` from GitHub at build time. Its Dockerfile default `ORT_VERSION=1.22.0` must **not** be assumed to work or fail: at observed commit `99fdfd34c02b822418860ffc4a9e75ec4c1eb10d` `aldersond` locks `ort = "2.0.0-rc.15"` with `load-dynamic` (docs target ORT 1.31; older ABI floor may work). Pass `--build-arg ORT_VERSION=...` explicitly (use `1.31.0` for the pins below — Linux x64 and aarch64 `1.31.0` release assets verified in `microsoft/onnxruntime` release API; re-verify if you change Git commit pin) and prove it with an offline `--bench` run.
+- Compact exact recipe (needs `git`, `curl`, `jq`, `sha256sum`, Buildx on the operator workstation; public downloads need no token; build uses network, resulting image is self-contained). Pin upstream Git commit, weights revision, pushed image digest and a trusted registry:
+
+```sh
+set -eu
+ALDERSON_GIT_REV="99fdfd34c02b822418860ffc4a9e75ec4c1eb10d"  # observed commit; or your reviewed pin
+MODEL_REV="a46d307c83140c455e5c640241f201c962e43689"          # observed HF commit; or your reviewed pin
+ORT_VERSION="1.31.0"               # verified for pinned commit below; re-check if Git pin changes
+REGISTRY="registry.example.org/security"   # trusted registry you control
+PLATFORM="linux/amd64"             # or linux/arm64; match ingress Host CPUs
+
+# SHA lookup (inspect before pinning a different commit):
+# git ls-remote https://github.com/divergentlabsxyz/alderson.git refs/heads/main
+# curl -fsSL https://huggingface.co/api/models/divergentlabs/alderson | jq -r .sha
+
+git clone https://github.com/divergentlabsxyz/alderson.git alderson-src
+git -C alderson-src checkout --detach "$ALDERSON_GIT_REV"
+test "$(git -C alderson-src rev-parse HEAD)" = "$ALDERSON_GIT_REV"
+
+mkdir -p bundle/onnx
+for f in manifest.json tokenizer.json encoder.onnx encoder_int8.onnx state_step.onnx; do
+  curl -fsSL "https://huggingface.co/divergentlabs/alderson/resolve/${MODEL_REV}/onnx/${f}" -o "bundle/onnx/${f}"
+done
+(cd bundle/onnx && jq -r '.sha256 | to_entries[] | "\(.value)  \(.key)"' manifest.json | sha256sum -c -)
+
+docker buildx build --platform "$PLATFORM" -f alderson-src/deploy/Dockerfile.rust \
+  --build-arg ORT_VERSION="$ORT_VERSION" -t alderson-base:local --load alderson-src
+printf 'FROM alderson-base:local\nCOPY onnx/ /models/onnx/\n' > bundle/Dockerfile
+TAGGED="$REGISTRY/alderson:preview-$ALDERSON_GIT_REV"
+docker buildx build --platform "$PLATFORM" -t "$TAGGED" --load bundle
+
+# Offline proof of ABI/bundle/checksum/inference: loads ORT + /models/onnx, verifies SHA-256,
+# runs inference before any port bind or hook setup, exits nonzero on failure. Timings here are not prod SLAs.
+docker run --rm --network none --platform "$PLATFORM" --entrypoint /usr/local/bin/aldersond "$TAGGED" \
+  --bundle /models/onnx --precision default --bench --bench-iters 5 --threads 1 --workers 1
+
+docker push "$TAGGED"
+docker buildx imagetools inspect "$TAGGED"
+docker inspect --format '{{index .RepoDigests 0}}' "$TAGGED"
+```
+
+Pin the resulting `...@sha256:<64 lowercase hex>` digest (never the `preview-...` tag) in `ingress.alderson.image`. `image` is one value for all `ingress.hosts`: single-arch digest works when all ingress Hosts share that architecture; for mixed `amd64`/`arm64` Hosts push per-arch images (distinct local base tags per arch), combine with `docker buildx imagetools create` and pin the multi-arch digest. Docker uses public or already-preloaded pinned images on the Host; for a **private registry, pre-pull** the exact `@sha256:...` reference with plain Docker on every selected ingress Host before Apply/sync. No models are downloaded at run time.
+
+Mode semantics, privacy, state and limits:
+
+- The proxy sends `GET /{shadow|enforce}?method=...&path=...&route=...&client=...` over `/basedef-inspect/check.sock`, with each value URL-encoded individually. Only **method**, **path without query string**, **configured route hostname** and **already-normalized trusted direct/Cloudflare client IP** cross. **No query strings, headers, cookies or request/response bodies** cross. The `GET` check never changes the original application request. No external uploads and no outbound hooks: state and scores stay local.
+- `shadow` (default): queues blindly **without waiting on inference** and **never blocks**. `enforce` (must be explicit): denies **only** on an actual sidecar HTTP 403; **timeout, overload or sidecar down fail open** (request forwarded) and the error reason is recorded in proxy and sidecar logs. Only `auto_block` tier maps to 403 in `enforce` (`incident_page`/`verify` are logged in sidecar, never block). Bridge waits are bounded (50 ms scorer timeout, 65 ms verdict timeout; 85 ms proxy check timeout in enforce / 15 ms in shadow, 128-job queue). HAProxy `log-format` includes `status=` and `alderson=` (`blocked` = sidecar denial, `checked` = bridge accepted/non-block, `unavailable` = failed check, `-` = no route check). Caddy JSON access logs add `alderson` on non-clean outcomes (`blocked`, `degraded` with `alderson_status`, or `unavailable`). Sidecar logs carry `aldersond` startup and bridge JSON `alderson_finding` (`"blocked":true` only when enforced) and `alderson_score_unavailable`/`alderson_score_recovered` events.
+- Per-entity state is **local to each ingress Host's sidecar container**, not shared across Hosts and **resets on sidecar replacement** (`image` change, agent upgrade re-staging bridge, sidecar crash/restart or disable/re-enable — **not** on `mode` toggle). `manifest apply` on selected ingress Hosts sets desired config (uploads YAML); `ingress sync` reconciles installed config on the Host (never uploads local YAML).
+- **Not a WAF and not an auth boundary.** Path-only inputs cannot see payloads in query strings, headers or bodies. Baseline Host CPU, request latency and benign traffic in `shadow` first: sidecar CPU inference consumes ingress Host CPU/RAM even when shadow never waits inline. Never promise upstream benchmark timings or detection rates (research preview). In `enforce`, fail-open means an overloaded or dead scorer silently stops blocking while requests still succeed — monitor logs.
+- **Not scanned:** private Wire traffic (Switchboard, Host-to-Host Wire, laptop Wire joins), direct non-proxy container calls, proxy-generated backend health probes, unknown-host rejections and Cloudflare edge-cached responses.
+
+Lifecycle and verification commands (use same selectors; replace `front` and `api.example.org`):
+
+- `basedef manifest apply` on selected ingress Hosts uploads local YAML and sets desired config (needs unscoped `admin` or Docker admin). `basedef ingress sync` reconciles the **installed** Manifest on selected ingress Hosts without uploading local edits — use after pre-pulling a private image or to heal drift.
+- Sidecar reconciles **before** proxy switch on enable/replacement: stages bridge, starts sidecar and polls model health up to 30 s; failure aborts with `Alderson did not load its model; check the pinned image and sidecar logs` (restarts previous sidecar on failed replacement; leaves proxy unswitched). First enable/disable adds/removes the proxy's read-only `/basedef-inspect` mount and can **replace the proxy and briefly interrupt the Host listener** (plan maintenance window). `mode` toggles (`shadow` ↔ `enforce`) **hot-reload** in place without restarting sidecar. Disabling removes sidecar container, socket volume `bd-<base>-alderson-check` and mount, discarding local sidecar state.
+- Read logs: `basedef --host front ingress logs -n 80` (proxy) and `basedef --host front ingress logs --alderson -n 80` (sidecar). `--alderson` **conflicts with `--tunnel`**. All log options apply (`-f`, `-n`, `-t`, `--since` epoch, `--grep`). Needs normal protected read access: `read` covering `@alderson` (an unscoped `read` grant covers it; `service: api` scoped or Deploy-only does not). `--alderson` fails locally with `no Alderson sidecar configured` if omitted from local Manifest.
+- Verify with **actual requests and logs**, not assumptions: `curl -fsS https://api.example.org/health` and a normal API path (for example `/items`) must return normal app responses in `shadow` and for benign traffic in `enforce`. Confirm sidecar/proxy log activity and absence of unexpected timeout/overload fail-open errors; never assume a canned attack string must return 403. On disposable Hosts only, `docker stop bd-<base>-alderson` proves fail-open: requests still succeed and HAProxy logs `alderson=unavailable` (bridge is stopped too, so bridge logs resume after `docker start bd-<base>-alderson` or `ingress sync`).
+- Remove it: delete the whole `alderson:` block from local YAML (including overlays that set it), run `basedef manifest check`, then authorized `basedef --host front manifest apply`, then `curl` and on the Host `docker ps -a --filter 'name=bd-<base>-alderson'` and `docker volume ls --filter 'name=bd-<base>-alderson-check'` (expect no container, no socket volume and normal API responses). Expect possible brief listener interruption on first disable. Use plain Docker on the Host and make no cloud provider changes.
+
 ## Cloudflare token permissions
 
 Read the effective `ingress` settings before recommending [token permissions](https://basedef.sh/docs/cloudflare/#cloudflare-token-permissions). For `ingress.tunnel`, use **only the tunnel connector token**. Direct HTTPS without Cloudflare, SSH and Wire need no Cloudflare token.

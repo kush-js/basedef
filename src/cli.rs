@@ -166,6 +166,12 @@ enum Command {
     #[command(hide = true)]
     InternalRpc,
     #[cfg(target_os = "linux")]
+    #[command(name = "_alderson", hide = true)]
+    InternalAlderson {
+        #[arg(long)]
+        ready: bool,
+    },
+    #[cfg(target_os = "linux")]
     #[command(hide = true)]
     InternalUpgrade {
         base: String,
@@ -331,13 +337,16 @@ impl Enrollment {
 
 #[derive(Subcommand)]
 enum Ingress {
-    /// Reconcile installed routes, certificates, DNS and tunnels.
+    /// Reconcile installed routes, certificates, DNS and ingress sidecars.
     Sync,
-    /// Read proxy or tunnel connector logs.
+    /// Read proxy, tunnel connector or Alderson logs.
     Logs {
         /// Read cloudflared instead of the reverse proxy.
-        #[arg(long)]
+        #[arg(long, conflicts_with = "alderson")]
         tunnel: bool,
+        /// Read the experimental Alderson sidecar instead of the reverse proxy.
+        #[arg(long)]
+        alderson: bool,
         #[command(flatten)]
         options: Logs,
     },
@@ -781,6 +790,8 @@ pub async fn run() -> Result<()> {
         #[cfg(target_os = "linux")]
         Command::InternalRpc => return agent::proxy().await,
         #[cfg(target_os = "linux")]
+        Command::InternalAlderson { ready } => return crate::ingress::alderson::run(ready).await,
+        #[cfg(target_os = "linux")]
         Command::InternalUpgrade {
             base,
             name,
@@ -1028,8 +1039,20 @@ async fn dispatch(cli: Cli, mut m: Manifest) -> Result<()> {
                 .collect::<Vec<_>>();
             let req = match op {
                 Ingress::Sync => Request::Ingress,
-                Ingress::Logs { tunnel, options } => Request::Logs {
-                    service: if tunnel { "@cloudflared" } else { "@ingress" }.into(),
+                Ingress::Logs {
+                    tunnel,
+                    alderson,
+                    options,
+                } => Request::Logs {
+                    service: if alderson {
+                        ensure!(ing.alderson.is_some(), "no Alderson sidecar configured");
+                        "@alderson"
+                    } else if tunnel {
+                        "@cloudflared"
+                    } else {
+                        "@ingress"
+                    }
+                    .into(),
                     options,
                 },
             };

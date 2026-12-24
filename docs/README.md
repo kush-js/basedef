@@ -1,8 +1,10 @@
 # basedef documentation
 
-[basedef v0.14.0](https://github.com/kush-js/basedef/releases/tag/v0.14.0) runs on Linux, macOS and Windows. It deploys Docker services across Linux hosts and connects them by name on a private Wire. Start with the [private nginx demo](examples.md#run-a-private-web-server) or [upgrade an existing installation](getting-started.md#change-or-upgrade).
+[basedef v0.15.0](https://github.com/kush-js/basedef/releases/tag/v0.15.0) runs on Linux, macOS and Windows. It deploys Docker services across Linux hosts and connects them by name on a private Wire. Start with the [private nginx demo](examples.md#run-a-private-web-server) or [upgrade an existing installation](getting-started.md#change-or-upgrade).
 
-**New in v0.14.0:** [Use your own iroh relays](iroh.md#use-your-own-relays) for control, Switchboard traffic and laptop joins without public endpoint discovery or relay fallback. Existing Wires keep their behavior unless you opt in.
+**New in v0.15.0:** [Opt into experimental Alderson inspection](ingress.md#experimental-alderson) with Caddy or HAProxy. Start in `shadow` mode. [Update the agent and Switchboard](upgrading.md#from-v014x-to-v0150) before applying a Manifest that enables it on an existing Base.
+
+**Since v0.14.0:** [Use your own iroh relays](iroh.md#use-your-own-relays) for control, Switchboard traffic and laptop joins without public endpoint discovery or relay fallback. Existing Wires keep their behavior unless you opt in.
 
 **On v0.13.1 and later:**
 

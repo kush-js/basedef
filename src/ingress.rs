@@ -1,3 +1,4 @@
+pub(crate) mod alderson;
 mod caddy;
 #[cfg(test)]
 mod docker_tests;
@@ -8,7 +9,7 @@ use crate::{
     Context,
     manifest::{
         Manifest,
-        ingress::{Ingress, Mode, Proxy},
+        ingress::{AldersonMode, Ingress, Mode, Proxy},
     },
     secrets, tls, wire,
 };
@@ -64,7 +65,13 @@ impl Ingress {
     fn render(&self, agent: &str, pools: &[Pool<'_>], cert: &str) -> Config {
         match self.proxy {
             Proxy::Caddy => caddy::render(self, pools, cert),
-            Proxy::Haproxy => render(self.mode(), agent, pools, cert),
+            Proxy::Haproxy => render(
+                self.mode(),
+                agent,
+                pools,
+                cert,
+                self.alderson.as_ref().map(|settings| settings.mode),
+            ),
         }
     }
 }
@@ -104,12 +111,25 @@ struct Config {
 
 // An empty pool list is the initial, cert-less configuration. In ALPN mode
 // the challenge listener stays in front of the TLS listener across renewals.
-fn render(mode: Mode, agent: &str, pools: &[Pool<'_>], cert: &str) -> Config {
+fn render(
+    mode: Mode,
+    agent: &str,
+    pools: &[Pool<'_>],
+    cert: &str,
+    alderson: Option<AldersonMode>,
+) -> Config {
     let mut cfg = String::from(
         "    stats socket /var/lib/haproxy/worker.sock mode 600 level user
     hard-stop-after 5m
     log stdout format raw local0
-
+",
+    );
+    if alderson.is_some() {
+        writeln!(cfg, "    lua-load-per-thread {}", alderson::LUA_PATH).unwrap();
+        cfg.push_str("    httpclient.timeout.connect 15ms\n    httpclient.retries 0\n");
+    }
+    cfg.push_str(
+        "
 defaults
     log global
     mode tcp
@@ -145,6 +165,9 @@ frontend public_tls
     }
     if !pools.is_empty() {
         cfg.push_str("\nfrontend web\n    mode http\n");
+        if alderson.is_some() {
+            cfg.push_str("    log-format 'status=%ST alderson=%[var(txn.alderson)]'\n");
+        }
         if mode == Mode::Tunnel {
             cfg.push_str("    bind 127.0.0.1:8080\n");
         } else {
@@ -235,6 +258,20 @@ frontend public_tls
                 pool.domain
             )
             .unwrap();
+            if let Some(mode) = alderson {
+                writeln!(
+                    cfg,
+                    "    http-request lua.basedef_alderson {} {}",
+                    mode.as_str(),
+                    pool.domain,
+                )
+                .unwrap();
+                if mode == AldersonMode::Enforce {
+                    cfg.push_str(
+                        "    http-request return status 403 if { var(txn.alderson) -m str blocked }\n",
+                    );
+                }
+            }
             for (index, server) in pool.servers.iter().enumerate() {
                 writeln!(
                     cfg,
@@ -448,7 +485,8 @@ async fn remove_component(ctx: &Context, kind: &str) -> Result<()> {
 pub async fn remove(ctx: &Context) -> Result<()> {
     remove_component(ctx, "cloudflared").await?;
     remove_component(ctx, "caddy").await?;
-    remove_component(ctx, "haproxy").await
+    remove_component(ctx, "haproxy").await?;
+    alderson::remove(ctx).await
 }
 
 // Replace only immutable Docker settings or a rotated connector token. Keep
@@ -457,13 +495,13 @@ async fn provision(
     ctx: &Context,
     kind: &str,
     mut spec: Value,
-    seed: (&str, &[u8], u64),
+    contents: &[u8],
+    stage: impl AsyncFnOnce(&str) -> Result<()>,
     ready: impl AsyncFnOnce(&str) -> Result<()>,
 ) -> Result<()> {
     let docker = &ctx.docker;
     let name = ctx.component(kind);
     let backup = format!("{name}-previous");
-    let (path, contents, uid) = seed;
     let digest = Sha256::new()
         .chain_update(serde_json::to_vec(&spec)?)
         .chain_update(contents)
@@ -483,7 +521,7 @@ async fn provision(
     {
         let id = old["Id"].as_str().context("missing container ID")?;
         if old["State"]["Status"] == "created" {
-            docker.put_owned(id, path, contents, 0o600, uid).await?;
+            stage(id).await?;
         }
         docker.start(id).await?;
         return ready(id).await;
@@ -494,10 +532,10 @@ async fn provision(
     }
     let mut created = false;
     let result = async {
-        // A connector uses a fixed metrics port. Public proxy instances
-        // cannot both bind host TCP/443. Other transitions may overlap.
+        // The connector and scorer each use a fixed socket address. Only
+        // one public proxy can bind TCP/443. Other transitions may overlap.
         if let Some(old) = &current
-            && (kind == "cloudflared"
+            && (matches!(kind, "cloudflared" | "alderson")
                 || (old["HostConfig"]["PortBindings"]["8443/tcp"].is_array()
                     && spec["HostConfig"]["PortBindings"]["8443/tcp"].is_array()))
         {
@@ -505,7 +543,7 @@ async fn provision(
         }
         let id = docker.create(&name, spec).await?;
         created = true;
-        docker.put_owned(&id, path, contents, 0o600, uid).await?;
+        stage(&id).await?;
         docker.start(&id).await?;
         ready(&id).await
     }
@@ -550,7 +588,12 @@ async fn connector(ctx: &Context, m: &Manifest, proxy: &str, reference: &str) ->
         ctx,
         "cloudflared",
         spec,
-        (TOKEN, token.as_bytes(), 65532),
+        token.as_bytes(),
+        async |id| {
+            ctx.docker
+                .put_owned(id, TOKEN, token.as_bytes(), 0o600, 65532)
+                .await
+        },
         async |id| {
             timeout(Duration::from_secs(30), async {
                 loop {
@@ -609,6 +652,13 @@ fn proxy_spec(ctx: &Context, i: &Ingress) -> Value {
             spec["Cmd"] = json!(["-W", "-db", "-f", config]);
         }
     }
+    if i.alderson.is_some() {
+        spec["HostConfig"]["Mounts"] = json!([alderson::mount(ctx, true)]);
+        if i.proxy == Proxy::Haproxy {
+            spec["Labels"]["basedef.ingress.alderson-lua"] =
+                json!(hex::encode(Sha256::digest(alderson::LUA)));
+        }
+    }
     if i.tunnel.is_some() {
         // The joining connector inherits this sandbox's /etc/hosts. No other
         // container on the Base bridge can reach the loopback listener.
@@ -644,7 +694,17 @@ async fn install_proxy(ctx: &Context, m: &Manifest, i: &Ingress, spec: Value) ->
         ctx,
         i.proxy.component(),
         spec,
-        (&config, initial.text.as_bytes(), i.proxy.uid()),
+        initial.text.as_bytes(),
+        async |id| {
+            if i.proxy == Proxy::Haproxy && i.alderson.is_some() {
+                ctx.docker
+                    .put_owned(id, alderson::LUA_PATH, alderson::LUA, 0o600, i.proxy.uid())
+                    .await?;
+            }
+            ctx.docker
+                .put_owned(id, &config, initial.text.as_bytes(), 0o600, i.proxy.uid())
+                .await
+        },
         async |id| configure(ctx, m, i, id).await,
     )
     .await;
@@ -671,7 +731,14 @@ pub async fn reconcile(ctx: &Context, m: &Manifest) -> Result<()> {
     let Some(i) = m.ingress.as_ref().filter(|i| i.hosts.contains(&ctx.host)) else {
         return Ok(());
     };
-    install_proxy(ctx, m, i, proxy_spec(ctx, i)).await
+    if let Some(alderson) = &i.alderson {
+        alderson::reconcile(ctx, alderson).await?;
+    }
+    install_proxy(ctx, m, i, proxy_spec(ctx, i)).await?;
+    if i.alderson.is_none() {
+        alderson::remove(ctx).await?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -751,8 +818,8 @@ frontend service
                     servers: vec![],
                 },
             ];
-            let initial = render(Mode::Alpn, "127.0.0.1", &[], "");
-            let active = render(Mode::Alpn, "127.0.0.1", &pools, "/fixtures/test.pem");
+            let initial = render(Mode::Alpn, "127.0.0.1", &[], "", None);
+            let active = render(Mode::Alpn, "127.0.0.1", &pools, "/fixtures/test.pem", None);
             fs::write(files.join("bootstrap.cfg"), &initial.text)?;
             fs::write(files.join("direct.cfg"), &active.text)?;
             for (index, mode) in [Mode::Direct, Mode::Proxied, Mode::Tunnel]
@@ -761,12 +828,12 @@ frontend service
             {
                 fs::write(
                     files.join(format!("{index}.cfg")),
-                    render(mode, "127.0.0.1", &pools, "/fixtures/test.pem").text,
+                    render(mode, "127.0.0.1", &pools, "/fixtures/test.pem", None).text,
                 )?;
             }
             fs::write(
                 files.join("pending.cfg"),
-                render(Mode::Tunnel, "127.0.0.1", &[], "").text,
+                render(Mode::Tunnel, "127.0.0.1", &[], "", None).text,
             )?;
             fs::set_permissions(&files, fs::Permissions::from_mode(0o755))?;
             for file in fs::read_dir(&files)? {

@@ -14,6 +14,32 @@ pub enum Proxy {
     Haproxy,
 }
 
+#[derive(Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AldersonMode {
+    #[default]
+    Shadow,
+    Enforce,
+}
+
+#[cfg(target_os = "linux")]
+impl AldersonMode {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Shadow => "shadow",
+            Self::Enforce => "enforce",
+        }
+    }
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Alderson {
+    pub image: String,
+    #[serde(default)]
+    pub mode: AldersonMode,
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Ingress {
@@ -26,6 +52,8 @@ pub struct Ingress {
     #[serde(default)]
     pub tls: tls::Tls,
     pub tunnel: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alderson: Option<Alderson>,
 }
 
 pub fn secret_refs<'a>(m: &'a Manifest, host: &str) -> Vec<&'a str> {
@@ -126,6 +154,26 @@ pub fn validate(m: &Manifest) -> Result<()> {
     }
     ensure!(!i.routes.is_empty(), "ingress.routes cannot be empty");
     i.validate_transport()?;
+    if let Some(alderson) = &i.alderson {
+        let pinned = alderson
+            .image
+            .split_once("@sha256:")
+            .is_some_and(|(repository, digest)| {
+                repository.split('/').all(|part| {
+                    part.starts_with(|c: char| c.is_ascii_lowercase() || c.is_ascii_digit())
+                        && part.bytes().all(|b| {
+                            b.is_ascii_lowercase() || b.is_ascii_digit() || b"._-:".contains(&b)
+                        })
+                }) && digest.len() == 64
+                    && digest
+                        .bytes()
+                        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            });
+        ensure!(
+            pinned,
+            "ingress.alderson.image must be pinned to an OCI sha256 digest"
+        );
+    }
     if i.upstream_only {
         ensure!(
             i.tunnel.is_none() && m.wire.transport == wire::Transport::Iroh,
@@ -167,6 +215,50 @@ pub fn validate(m: &Manifest) -> Result<()> {
 mod tests {
     use super::*;
     use serde_json::{Value, json};
+
+    #[test]
+    fn alderson_is_opt_in_and_requires_a_pinned_image() -> Result<()> {
+        let mut config = json!({
+            "base":"demo", "hosts":{"api":{}},
+            "services":{"api":{"artifact":"nginx","hosts":["api"],"port":80}},
+            "ingress":{"hosts":["api"],"routes":{"api.example.org":"api"}}
+        });
+        let manifest: Manifest = serde_json::from_value(config.clone())?;
+        manifest.validate()?;
+        assert!(
+            serde_json::to_value(manifest)?["ingress"]
+                .get("alderson")
+                .is_none()
+        );
+
+        for image in [
+            "alderson:latest",
+            "registry.example.org/alderson@sha256:short",
+            "bad image",
+        ] {
+            config["ingress"]["alderson"] = json!({"image":image});
+            let manifest: Manifest = serde_json::from_value(config.clone())?;
+            assert!(
+                manifest
+                    .validate()
+                    .unwrap_err()
+                    .to_string()
+                    .contains("OCI sha256 digest")
+            );
+        }
+        config["ingress"]["alderson"] = json!({"image":format!("registry.example.org:5000/alderson@sha256:{}", "a".repeat(64))});
+        let manifest: Manifest = serde_json::from_value(config.clone())?;
+        manifest.validate()?;
+        assert!(manifest.ingress.unwrap().alderson.unwrap().mode == AldersonMode::Shadow);
+
+        config["ingress"]["alderson"]["mode"] = json!("enforce");
+        let manifest: Manifest = serde_json::from_value(config.clone())?;
+        manifest.validate()?;
+        assert!(manifest.ingress.unwrap().alderson.unwrap().mode == AldersonMode::Enforce);
+        config["ingress"]["alderson"]["mode"] = json!("block");
+        assert!(serde_json::from_value::<Manifest>(config).is_err());
+        Ok(())
+    }
 
     #[test]
     fn rejects_health_uri_config_breakouts() {
@@ -227,6 +319,7 @@ mod tests {
             routes: BTreeMap::from([("api.example.com".into(), "api".into())]),
             tls: tls::Tls::default(),
             tunnel: None,
+            alderson: None,
         };
         assert!(ingress.validate_transport().is_err());
         ingress.tunnel = Some("env://TUNNEL".into());

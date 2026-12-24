@@ -207,6 +207,17 @@ impl Docker {
             uid,
         )?;
         let dir = path.parent().context("missing directory")?;
+        self.put_archive(name, dir, archive.into_inner()?, uid)
+            .await
+    }
+
+    pub(crate) async fn put_archive(
+        &self,
+        name: &str,
+        dir: &Path,
+        archive: Vec<u8>,
+        uid: u64,
+    ) -> Result<()> {
         // copyUIDGID asks the daemon to use the container's configured user.
         // An explicit non-root file owner on the scratch writer must come from the tar.
         let ownership = if uid == 0 { "true" } else { "false" };
@@ -217,7 +228,7 @@ impl Docker {
                     ("copyUIDGID", ownership),
                 ])
                 .header("Content-Type", "application/x-tar")
-                .body(archive.into_inner()?),
+                .body(archive),
         )
         .await?;
         Ok(())

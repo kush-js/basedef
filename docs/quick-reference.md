@@ -80,7 +80,7 @@ These are alternatives, not a script. Examples use the [API and inference Base](
 | `wire join` / `wire status` / `wire leave` | [Connect a laptop](wire-join.md), list local sessions or disconnect. Use `--wire asia` for a named Wire. `join --persist` reconnects across restarts. |
 | `switchboard routes` | Inspect the installed private directory on selected agents. Doesn't prove the backend works. |
 | `switchboard logs` | Inspect private DNS and Wire forwarding logs. Add `-f` to follow. |
-| `ingress logs` / `ingress sync` | Read proxy logs / reconcile installed proxy settings, including public A/AAAA records if `manage_dns` is enabled. |
+| `ingress logs` / `ingress sync` | Read proxy logs (or select `--tunnel` or `--alderson`; never both) / reconcile installed proxy, tunnel and sidecar settings without uploading YAML edits, including public A/AAAA records if `manage_dns` is enabled. `--alderson` needs v0.15.0 or newer and [`ingress.alderson`](ingress.md#experimental-alderson). |
 | `build` / `registry` | Build, push or prefetch images / manage operator registry login. |
 | `auth` / `secrets` | Manage controller credentials / inspect secret sources or [pair a Deadbolt Host](deadbolt.md). `auth token` prints a secret. |
 | `audit` / `lock` | Read the Host journal / inspect or change the maintenance lock. A held lock blocks your Deploy too. |

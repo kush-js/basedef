@@ -2,7 +2,7 @@
 //! agent; Cloudflare credentials and private key contents never enter JSON.
 
 use super::{Config, EDGE_IPS, Ingress, Mode, Pool};
-use crate::Context;
+use crate::{Context, manifest::ingress::AldersonMode};
 use anyhow::{Context as _, Result};
 use instant_acme::LetsEncrypt;
 use serde_json::{Value, json};
@@ -141,6 +141,78 @@ fn backend(pool: &Pool<'_>) -> Value {
     })
 }
 
+// Only method, path, route domain and trusted client IP reach the scorer GET.
+// reverse_proxy rewrites its cloned request to a bodyless GET and drops cloned
+// headers, while handle_response passes the original request to the next
+// handler. The marker distinguishes that downstream run from a failed scorer
+// round-trip: backend errors after a check are rethrown rather than replayed,
+// and scorer errors fail open to the backend.
+fn alderson_precheck(mode: AldersonMode, domain: &str) -> Value {
+    let (endpoint, timeout) = match mode {
+        AldersonMode::Shadow => ("shadow", "15ms"),
+        AldersonMode::Enforce => ("enforce", "85ms"),
+    };
+    let marker = json!({"handler":"vars", "basedef_alderson":"done"});
+    let mut handle_response = vec![json!({
+        "match":{"status_code":[204]},
+        "routes":[{"handle":[marker.clone()]}]
+    })];
+    if mode == AldersonMode::Enforce {
+        handle_response.push(json!({
+            "match":{"status_code":[403]},
+            "routes":[{"handle":[
+                {"handler":"log_append", "key":"alderson", "value":"blocked", "early":true},
+                {"handler":"static_response", "status_code":403}
+            ]}]
+        }));
+    }
+    handle_response.push(json!({
+        "routes":[{"handle":[
+            marker,
+            {"handler":"log_append", "key":"alderson", "value":"degraded", "early":true},
+            {"handler":"log_append", "key":"alderson_status", "value":"{http.reverse_proxy.status_code}", "early":true}
+        ]}]
+    }));
+    let proxy = json!({
+        "handler":"reverse_proxy",
+        "upstreams":[{"dial":format!("unix/{}", super::alderson::SOCKET)}],
+        "transport":{
+            "protocol":"http",
+            "dial_timeout":timeout,
+            "response_header_timeout":timeout,
+            "compression":false
+        },
+        "rewrite":{
+            "method":"GET",
+            "uri":format!(
+                "/{endpoint}?method={{http.request.method}}&path={{http.request.uri.path}}&route={domain}&client={{http.vars.client_ip}}"
+            )
+        },
+        "headers":{"request":{"delete":["*"], "set":{"User-Agent":[""]}}},
+        "handle_response":handle_response
+    });
+    json!({
+        "handler":"subroute",
+        "routes":[{"handle":[proxy]}],
+        "errors":{"routes":[
+            {
+                "match":[{"vars":{"basedef_alderson":["done"]}}],
+                "handle":[{
+                    "handler":"error",
+                    "status_code":"{http.error.status_code}",
+                    "error":"{http.error.message}"
+                }],
+                "terminal":true
+            },
+            {
+                "handle":[{
+                    "handler":"log_append", "key":"alderson", "value":"unavailable", "early":true
+                }]
+            }
+        ]}
+    })
+}
+
 fn server(i: &Ingress, pools: &[Pool<'_>]) -> Value {
     let mode = i.mode();
     let mut server = json!({
@@ -186,9 +258,13 @@ fn server(i: &Ingress, pools: &[Pool<'_>]) -> Value {
         "True-Client-IP", "CF-Connecting-*", "CF-Pseudo-IPv4", "CF-Visitor"
     ]}}]}));
     for pool in pools {
+        let handle = match &i.alderson {
+            Some(settings) => vec![alderson_precheck(settings.mode, pool.domain), backend(pool)],
+            None => vec![backend(pool)],
+        };
         routes.push(json!({
             "match":[{"host":[pool.domain], "vars":{"{http.request.port}":["", "443"]}}],
-            "handle":[backend(pool)], "terminal":true
+            "handle":handle, "terminal":true
         }));
     }
     routes.push(json!({"handle":[{"handler":"static_response", "status_code":404}]}));
